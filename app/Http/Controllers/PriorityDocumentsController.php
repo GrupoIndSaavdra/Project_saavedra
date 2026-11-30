@@ -645,28 +645,32 @@ class PriorityDocumentsController extends Controller
 
     private function rInternoSalidasFiles(Orden_trabajo $ot): array
     {
-        $disk = Storage::disk('local');
         $files = [];
         $seenNames = [];
 
         $reports = RInternoSalida::query()
-            ->with('pdfs')
             ->where('ot_id', '=', $ot->id, 'and')
             ->get();
 
         foreach ($reports as $report) {
-            foreach ($report->pdfs as $pdf) {
-                $path = str_replace('\\', '/', (string) ($pdf->ruta ?? ''));
-                $available = $path !== '' && $disk->fileExists($path);
-                $name = $pdf->nombre_archivo ?: basename($path);
-                $seenNames[strtolower($name)] = true;
-                $files[] = [
-                    'name' => $name,
-                    'class' => $report->clase ?: 'General',
-                    'detail' => 'PDF generado · Versión '.($pdf->version ?? 1),
-                    'available' => $available,
-                    'url' => $available ? route('calidad.r_interno_salidas.pdf.download', ['id' => $report->id, 'pdf_id' => $pdf->id]) : null,
-                ];
+            // Registrar todos los nombres existentes en BD para no duplicarlos con folderTreeFiles
+            foreach ($report->pdfs()->pluck('nombre_archivo') as $existingName) {
+                if ($existingName) {
+                    $seenNames[strtolower((string) $existingName)] = true;
+                }
+            }
+
+            // Tres versiones iniciales y una fila adicional para detectar si hay más (idéntico a Volumétricos y Dimensionales).
+            $pdfs = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id')->limit(4)->get();
+            $initial = $pdfs->take(3);
+            $versions = $initial->map(fn ($pdf) => $this->rInternoSalidaPdfFile($ot, $report, $pdf))->all();
+
+            if ($versions !== []) {
+                $latest = array_shift($versions);
+                $latest['previous_versions'] = $versions;
+                $latest['more_versions_url'] = $pdfs->count() > 3
+                    ? $this->reportVersionsUrl($ot, $report, 'salidas', $initial->last()) : null;
+                $files['pdf:'.$report->id] = $latest;
             }
         }
 
@@ -677,6 +681,40 @@ class PriorityDocumentsController extends Controller
         }
 
         return collect($files)->sortBy(['class', 'name'])->values()->all();
+    }
+
+    private function rInternoSalidaPdfFile(Orden_trabajo $ot, RInternoSalida $report, $pdf): array
+    {
+        $disk = Storage::disk('local');
+        $path = str_replace('\\', '/', (string) ($pdf->ruta ?? ''));
+        $available = $path !== '' && $disk->fileExists($path);
+        $name = $pdf->nombre_archivo ?: basename($path);
+
+        $url = null;
+        if ($available) {
+            $rootPrefix = 'DOCUMENTACION_GIS/REPORTES_INTERNOS_SALIDAS/';
+            $canSign = false;
+            if (str_starts_with($path, $rootPrefix)) {
+                $relative = substr($path, strlen($rootPrefix));
+                $folder = explode('/', $relative)[0] ?? '';
+                $canSign = $this->isOrderFolder($folder, (string) $ot->id, true);
+            }
+            $url = $canSign
+                ? URL::signedRoute('master.priorities.documents.open', [
+                    'ot' => $ot->id,
+                    'section' => 'r_interno_salidas',
+                    'file' => $path,
+                ])
+                : route('calidad.r_interno_salidas.pdf.download', ['id' => $report->id, 'pdf_id' => $pdf->id]);
+        }
+
+        return [
+            'name' => $name,
+            'class' => $report->clase ?: 'General',
+            'detail' => 'PDF generado · Versión '.($pdf->version ?? 1),
+            'available' => $available,
+            'url' => $url,
+        ];
     }
 
     private function folderTreeFiles(Orden_trabajo $ot, string $root, string $section, string $detailPrefix): array
@@ -797,12 +835,16 @@ class PriorityDocumentsController extends Controller
     public function reportVersions(Request $request, Orden_trabajo $ot, string $type, int $report)
     {
         abort_unless(in_array((string) $request->user()->perfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true), 403);
-        abort_unless(in_array($type, ['volumetricos', 'dimensionales'], true), 404);
+        abort_unless(in_array($type, ['volumetricos', 'dimensionales', 'salidas'], true), 404);
         $cursor = $request->validate([
             'before_version' => 'required|integer|min:0',
             'before_id' => 'required|integer|min:1',
         ]);
-        $model = $type === 'volumetricos' ? RVisual::class : RDimensional::class;
+        $model = match ($type) {
+            'volumetricos' => RVisual::class,
+            'dimensionales' => RDimensional::class,
+            'salidas' => RInternoSalida::class,
+        };
         $record = $model::query()->where('ot_id', '=', $ot->id, 'and')->findOrFail($report);
         $pdfs = $record->pdfs()->reorder()
             ->where(function ($query) use ($cursor) {
@@ -815,7 +857,9 @@ class PriorityDocumentsController extends Controller
 
         return response()->json([
             'success' => true,
-            'files' => $page->map(fn ($pdf) => $this->reportPdfFile($record, $pdf, $type))->values()->all(),
+            'files' => $page->map(fn ($pdf) => $type === 'salidas'
+                ? $this->rInternoSalidaPdfFile($ot, $record, $pdf)
+                : $this->reportPdfFile($record, $pdf, $type))->values()->all(),
             'next_url' => $pdfs->count() > 5 ? $this->reportVersionsUrl($ot, $record, $type, $page->last()) : null,
         ]);
     }
