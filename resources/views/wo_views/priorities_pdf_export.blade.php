@@ -96,14 +96,24 @@
     <table class="header-table" style="width: 100%; border-collapse: collapse; margin-bottom: 0px;">
         <tr>
             <td style="width: 15%; border: 2px solid #000000; background-color: #ffffff; text-align: center; vertical-align: middle; padding: 4px;">
-                <img src="{{ public_path('images/logos/lg_saavedra.png') }}" width="90" height="auto">
+                @if(extension_loaded('gd'))
+                    <img src="{{ public_path('images/logos/lg_saavedra.png') }}" width="90" height="auto">
+                @else
+                    <div style="font-family: Arial, sans-serif; font-weight: bold; font-size: 10px; color: #033966; line-height: 1.2;">
+                        GRUPO INDUSTRIAL<br>SAAVEDRA
+                    </div>
+                @endif
             </td>
             <td style="width: 45%; border: 2px solid #000000; background-color: #033966; color: #ffffff; text-align: center; vertical-align: middle; padding: 4px;">
                 <h1 style="font-family: 'Algerian', serif; font-size: 20px; letter-spacing: 4px; margin: 0;">{{ $pdfTitle ?? 'PRIORIDADES' }}</h1>
             </td>
             <td style="width: 20%; border: 2px solid #000000; background-color: #0A8504; color: #ffffff; text-align: center; vertical-align: middle; padding: 4px;">
                 <h2 style="font-size: 13px; margin: 0; font-family: Arial, sans-serif;">
-                    @if(!empty($startWeek) && !empty($endWeek) && $startWeek == $endWeek)
+                    @if(($weekRange ?? '') === 'current_future')
+                        SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-52
+                    @elseif(($weekRange ?? '') === 'current_past')
+                        SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-1
+                    @elseif(!empty($startWeek) && !empty($endWeek) && $startWeek == $endWeek)
                         SEMANA {{ $startWeek }}
                     @elseif(!empty($startWeek) || !empty($endWeek))
                         SEMANAS {{ $startWeek ?? 1 }}-{{ $endWeek ?? 52 }}
@@ -153,13 +163,53 @@
             @if($totalWosCount === 0)
                 <tr>
                     <td colspan="16" style="padding: 30px 15px; background-color: #ffffff; text-align: center;">
-                        <img src="{{ public_path('images/Color_Icons/Generales/calendario.png') }}" width="45" height="auto" style="margin-bottom: 6px;"><br>
+                        @if(extension_loaded('gd'))
+                            <img src="{{ public_path('images/Color_Icons/Generales/calendario.png') }}" width="45" height="auto" style="margin-bottom: 6px;"><br>
+                        @endif
                         <strong style="color: #dc2626; font-size: 11px;">Esta semana o consulta no tiene ninguna Orden de Trabajo asignada actualmente.</strong>
                     </td>
                 </tr>
             @else
+                @php
+                    $activeCurrentWeek = (int) ($currentWeek ?? \Carbon\Carbon::now()->isoWeek());
+                    $activeRangeMode = (string) ($weekRange ?? 'current_future');
+                    $showSectionDividers = empty($startWeek) && empty($endWeek);
+                    $renderedSectionKey = null;
+                @endphp
                 @foreach($groupedWOs as $semana => $wos)
-                @php $rowColor = getPastelColorForWeek($semana); @endphp
+                @php
+                    $rowColor = getPastelColorForWeek($semana);
+                    if ($showSectionDividers) {
+                        if ($semana === 'Sin Semana') {
+                            $sectionKey = 'unassigned';
+                            $sectionTitle = 'SIN SEMANA ASIGNADA';
+                            $sectionStyle = 'background-color: #e2e8f0; color: #1e293b;';
+                        } elseif ($activeRangeMode === 'current_past') {
+                            $sectionKey = 'current_past';
+                            $sectionTitle = 'SEMANAS ACTUAL A PASADAS (Sem ' . $activeCurrentWeek . ' - 1)';
+                            $sectionStyle = 'background-color: #334155; color: #ffffff;';
+                        } elseif ((int) $semana >= $activeCurrentWeek) {
+                            $sectionKey = 'current_future';
+                            $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' - 52)';
+                            $sectionStyle = 'background-color: #033966; color: #ffffff;';
+                        } else {
+                            $sectionKey = 'past';
+                            $pastMaxWeek = max(1, $activeCurrentWeek - 1);
+                            $sectionTitle = 'SEMANAS PASADAS (Sem ' . $pastMaxWeek . ' - 1)';
+                            $sectionStyle = 'background-color: #475569; color: #ffffff;';
+                        }
+                    } else {
+                        $sectionKey = null;
+                    }
+                @endphp
+                @if($showSectionDividers && $sectionKey !== $renderedSectionKey)
+                    @php $renderedSectionKey = $sectionKey; @endphp
+                    <tr>
+                        <td colspan="16" style="{{ $sectionStyle }} text-align: center; padding: 5px 8px; font-weight: bold; font-size: 11px; letter-spacing: 1px;">
+                            {{ $sectionTitle }}
+                        </td>
+                    </tr>
+                @endif
                 @foreach($wos as $wo)
                     @php
                         $isInactive = ($wo->clases->where('finalizada', 0)->count() === 0);
