@@ -1049,7 +1049,7 @@ function getRoutes(profile) {
             break;
 
         case "9":
-            // ── 9: OPERADOR (Inicio, Proceso de Producción, Herramientas) ──
+            // ── 9: OPERADOR (Inicio, Proceso de Producción) ──
             sections = [
                 {
                     title: null,
@@ -1058,12 +1058,6 @@ function getRoutes(profile) {
                 {
                     title: null,
                     routes: [["processProduction", "Proceso de Producción"]],
-                },
-                {
-                    title: "Herramientas",
-                    routes: [
-                        ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
-                    ],
                 },
             ];
             break;
