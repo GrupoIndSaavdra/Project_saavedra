@@ -15,9 +15,266 @@
     'use strict';
 
     // ─── CONSTANTES ──────────────────────────────────────────────────
-    const DEBOUNCE_CELDA   = 1500; // ms de espera antes de guardar celda
-    const DEBOUNCE_OBS     = 2000; // ms de espera antes de guardar observaciones
-    const DEBOUNCE_HEADER  = 1000; // ms para guardar el encabezado
+    const DEBOUNCE_CELDA   = 500;  // ms de espera por celda individual antes de guardar
+    const DEBOUNCE_OBS     = 700;  // ms de espera antes de guardar observaciones
+    const DEBOUNCE_HEADER  = 600;  // ms para guardar el encabezado
+
+    // Timers independientes por celda (evita que escribir en otra celda cancele el guardado anterior)
+    const pendingCellTimers = new Map();
+    const pendingCellInputs = new Map();
+    let pendingObsTimer = null;
+    let pendingHeaderTimer = null;
+
+    // ─── RESPALDO TEMPORAL DE SESIÓN (sobrevive F5 hasta cerrar sesión) ───
+    const DRAFT_PREFIX = 'ri_salidas_draft_';
+
+    function getDraftKey() {
+        const rep = window.riReporte;
+        if (!rep || !rep.id) return null;
+        const uid = rep.userId ?? 'anon';
+        return `${DRAFT_PREFIX}u${uid}_r${rep.id}`;
+    }
+
+    function readDraft() {
+        const key = getDraftKey();
+        if (!key) return { cells: {}, observaciones: undefined, header: {} };
+        try {
+            const raw = sessionStorage.getItem(key);
+            if (!raw) return { cells: {}, observaciones: undefined, header: {} };
+            const parsed = JSON.parse(raw);
+            return {
+                cells: parsed.cells || {},
+                observaciones: parsed.observaciones,
+                header: parsed.header || {},
+            };
+        } catch (_) {
+            return { cells: {}, observaciones: undefined, header: {} };
+        }
+    }
+
+    function writeDraft(draft) {
+        const key = getDraftKey();
+        if (!key) return;
+        try {
+            const hasCells = draft.cells && Object.keys(draft.cells).length > 0;
+            const hasObs = draft.observaciones !== undefined;
+            const hasHeader = draft.header && Object.keys(draft.header).length > 0;
+            if (!hasCells && !hasObs && !hasHeader) {
+                sessionStorage.removeItem(key);
+            } else {
+                sessionStorage.setItem(key, JSON.stringify(draft));
+            }
+        } catch (_) {
+            // Ignorar si sessionStorage no está disponible
+        }
+    }
+
+    function saveCellDraft(num, campo, valor) {
+        const draft = readDraft();
+        draft.cells[`${num}:${campo}`] = { num: parseInt(num, 10), campo, valor };
+        writeDraft(draft);
+    }
+
+    function clearCellDraft(num, campo) {
+        const draft = readDraft();
+        delete draft.cells[`${num}:${campo}`];
+        writeDraft(draft);
+    }
+
+    function saveObsDraft(valor) {
+        const draft = readDraft();
+        draft.observaciones = valor;
+        writeDraft(draft);
+    }
+
+    function clearObsDraft() {
+        const draft = readDraft();
+        draft.observaciones = undefined;
+        writeDraft(draft);
+    }
+
+    function saveHeaderDraft(campo, valor) {
+        const draft = readDraft();
+        draft.header[campo] = valor;
+        writeDraft(draft);
+    }
+
+    function clearHeaderDraft(campo) {
+        const draft = readDraft();
+        delete draft.header[campo];
+        writeDraft(draft);
+    }
+
+    function clearAllSessionDrafts() {
+        try {
+            const toRemove = [];
+            for (let i = 0; i < sessionStorage.length; i++) {
+                const k = sessionStorage.key(i);
+                if (k && k.startsWith(DRAFT_PREFIX)) {
+                    toRemove.push(k);
+                }
+            }
+            toRemove.forEach((k) => sessionStorage.removeItem(k));
+        } catch (_) {
+            // Ignorar
+        }
+    }
+
+    /** Limpia borradores de otros usuarios y vincula limpieza al cerrar sesión */
+    function initSessionDraftLifecycle() {
+        const rep = window.riReporte;
+        if (rep && rep.userId !== undefined) {
+            const ownPrefix = `${DRAFT_PREFIX}u${rep.userId}_`;
+            try {
+                const foreignKeys = [];
+                for (let i = 0; i < sessionStorage.length; i++) {
+                    const k = sessionStorage.key(i);
+                    if (k && k.startsWith(DRAFT_PREFIX) && !k.startsWith(ownPrefix)) {
+                        foreignKeys.push(k);
+                    }
+                }
+                foreignKeys.forEach((k) => sessionStorage.removeItem(k));
+            } catch (_) {
+                // Ignorar
+            }
+        }
+
+        // Al cerrar sesión, eliminar todos los borradores locales del reporte
+        document.addEventListener('click', function (e) {
+            const logoutLink = e.target.closest('a.btn-close-session, a[href*="logout"]');
+            if (logoutLink) {
+                clearAllSessionDrafts();
+            }
+        }, true);
+
+        // Si el usuario recarga o navega antes de que termine un debounce, enviar con keepalive
+        const flushPendingSaves = () => {
+            pendingCellTimers.forEach((timerId, cellKey) => {
+                clearTimeout(timerId);
+                const input = pendingCellInputs.get(cellKey);
+                if (input) {
+                    guardarCelda(input, { keepalive: true });
+                }
+            });
+            pendingCellTimers.clear();
+            pendingCellInputs.clear();
+
+            if (pendingObsTimer) {
+                clearTimeout(pendingObsTimer);
+                pendingObsTimer = null;
+                const textarea = document.getElementById('campo-observaciones');
+                if (textarea) {
+                    guardarObservaciones(textarea, { keepalive: true });
+                }
+            }
+
+            if (pendingHeaderTimer) {
+                clearTimeout(pendingHeaderTimer);
+                pendingHeaderTimer = null;
+                const inputFecha = document.getElementById('campo-fecha-inicio');
+                if (inputFecha && inputFecha.value) {
+                    guardarHeader('fecha_inicio', inputFecha.value, { keepalive: true });
+                }
+            }
+        };
+
+        window.addEventListener('pagehide', flushPendingSaves);
+        window.addEventListener('beforeunload', flushPendingSaves);
+    }
+
+    /**
+     * Habilita o deshabilita los campos editables de una pieza (90°, LP y Descripción)
+     * según si tiene estado seleccionado (✔ o ✘).
+     */
+    function actualizarInputsPieza(num, isSelected) {
+        const disableInputs = !isSelected;
+        const input90   = document.getElementById(`pieza-${num}-90`);
+        const inputLp   = document.getElementById(`pieza-${num}-lp`);
+        const inputDesc = document.getElementById(`pieza-${num}-desc`);
+
+        if (input90) input90.disabled = disableInputs;
+        if (inputLp) inputLp.disabled = disableInputs;
+        if (inputDesc) inputDesc.disabled = disableInputs;
+    }
+
+    /**
+     * Restaura cualquier cambio pendiente en sessionStorage (por recarga F5 o micro-corte)
+     * y lo sincroniza automáticamente con el servidor.
+     */
+    function restaurarBorradorSesion() {
+        const draft = readDraft();
+        const cellEntries = Object.values(draft.cells || {});
+        let restoredAny = false;
+
+        // 1. Primero restaurar checkboxes (valor_simple) para habilitar 90°/LP/Descripción
+        cellEntries
+            .filter((entry) => entry.campo === 'valor_simple')
+            .forEach((entry) => {
+                const cbA = document.querySelector(`.ri-checkbox-aprobado[data-num="${entry.num}"]`);
+                const cbR = document.querySelector(`.ri-checkbox-rechazado[data-num="${entry.num}"]`);
+                const isA = entry.valor === '1';
+                const isR = entry.valor === '0';
+                if (cbA) cbA.checked = isA;
+                if (cbR) cbR.checked = isR;
+
+                const header = document.getElementById(`molde-num-${entry.num}`);
+                if (header) {
+                    header.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--gray');
+                    header.classList.add(isA ? 'ri-badge-num--green' : (isR ? 'ri-badge-num--red' : 'ri-badge-num--gray'));
+                }
+                actualizarInputsPieza(entry.num, isA || isR);
+
+                const targetCb = isR ? cbR : cbA;
+                if (targetCb) {
+                    guardarCelda(targetCb);
+                    restoredAny = true;
+                }
+            });
+
+        // 2. Restaurar inputs de texto/número (valor_90, valor_lp, descripcion)
+        cellEntries
+            .filter((entry) => entry.campo !== 'valor_simple')
+            .forEach((entry) => {
+                const suffix = entry.campo === 'valor_90' ? '90' : (entry.campo === 'valor_lp' ? 'lp' : 'desc');
+                const input = document.getElementById(`pieza-${entry.num}-${suffix}`);
+                if (!input) return;
+
+                input.value = entry.valor ?? '';
+                const cbA = document.querySelector(`.ri-checkbox-aprobado[data-num="${entry.num}"]`);
+                const cbR = document.querySelector(`.ri-checkbox-rechazado[data-num="${entry.num}"]`);
+                if ((cbA && cbA.checked) || (cbR && cbR.checked)) {
+                    input.disabled = false;
+                }
+                guardarCelda(input);
+                restoredAny = true;
+            });
+
+        // 3. Restaurar observaciones si había borrador pendiente
+        if (draft.observaciones !== undefined) {
+            const textarea = document.getElementById('campo-observaciones');
+            if (textarea) {
+                textarea.value = draft.observaciones ?? '';
+                const counterEl = document.getElementById('obs-chars-used');
+                if (counterEl) counterEl.textContent = textarea.value.length;
+                guardarObservaciones(textarea);
+                restoredAny = true;
+            }
+        }
+
+        // 4. Restaurar encabezado si había borrador pendiente
+        if (draft.header && draft.header.fecha_inicio) {
+            const inputFecha = document.getElementById('campo-fecha-inicio');
+            if (inputFecha) {
+                inputFecha.value = draft.header.fecha_inicio;
+                guardarHeader('fecha_inicio', inputFecha.value);
+                restoredAny = true;
+            }
+        }
+
+        if (restoredAny) {
+            actualizarEstadoBotonesAccion();
+        }
+    }
 
     // ─── HELPERS ─────────────────────────────────────────────────────
 
@@ -104,11 +361,11 @@
      * Envía una petición AJAX para guardar una celda individual.
      * Registra automáticamente en el log de auditoría (lo hace el servidor).
      */
-    async function guardarCelda(input) {
+    async function guardarCelda(input, options = {}) {
         const reporteId   = input.dataset.reporteId;
         const numeroPieza = input.dataset.num;
         const campo       = input.dataset.campo;
-        
+
         let valor;
         if (input.type === 'checkbox') {
             valor = input.checked ? input.value : null;
@@ -118,12 +375,21 @@
 
         if (!reporteId || !numeroPieza || !campo) return;
 
+        const cellKey = `${numeroPieza}:${campo}`;
+        if (pendingCellTimers.has(cellKey)) {
+            clearTimeout(pendingCellTimers.get(cellKey));
+            pendingCellTimers.delete(cellKey);
+            pendingCellInputs.delete(cellKey);
+        }
+
+        saveCellDraft(numeroPieza, campo, valor);
         setInputEstado(input, 'saving');
         setSaveIndicator('saving');
 
         try {
             const response = await fetch(window.routes['calidad.r_interno_salidas.autosave'], {
                 method: 'POST',
+                keepalive: Boolean(options.keepalive),
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': getCsrfToken(),
@@ -142,6 +408,14 @@
                 throw new Error(err.error || `Error HTTP ${response.status}`);
             }
 
+            // Limpiar del borrador solo si el valor actual sigue siendo el que se guardó
+            const valorActual = input.type === 'checkbox'
+                ? (input.checked ? input.value : null)
+                : (input.value.trim() || null);
+            if (valorActual === valor) {
+                clearCellDraft(numeroPieza, campo);
+            }
+
             setInputEstado(input, 'saved');
             setSaveIndicator('saved');
 
@@ -155,8 +429,28 @@
         }
     }
 
-    /** Versión con debounce del guardado de celda */
-    const guardarCeldaDebounce = debounce(guardarCelda, DEBOUNCE_CELDA);
+    /** Programa el autoguardado independiente para una celda específica */
+    function programarGuardadoCelda(input) {
+        const numeroPieza = input.dataset.num;
+        const campo       = input.dataset.campo;
+        if (!numeroPieza || !campo) return;
+
+        const cellKey = `${numeroPieza}:${campo}`;
+        const valor   = input.value.trim() || null;
+
+        saveCellDraft(numeroPieza, campo, valor);
+
+        if (pendingCellTimers.has(cellKey)) {
+            clearTimeout(pendingCellTimers.get(cellKey));
+        }
+        pendingCellInputs.set(cellKey, input);
+        const timerId = setTimeout(() => {
+            pendingCellTimers.delete(cellKey);
+            pendingCellInputs.delete(cellKey);
+            guardarCelda(input);
+        }, DEBOUNCE_CELDA);
+        pendingCellTimers.set(cellKey, timerId);
+    }
 
     /**
      * Inicializa los listeners de autoguardado en todos los inputs del grid.
@@ -170,7 +464,18 @@
 
             setSaveIndicator('dirty');
             setInputEstado(input, 'saving');
-            guardarCeldaDebounce(input);
+            programarGuardadoCelda(input);
+        });
+
+        // Guardado inmediato al salir del campo (evita esperar debounce si el usuario cambia rápido o recarga)
+        document.addEventListener('focusout', function (e) {
+            const input = e.target.closest('.ri-input-autosave');
+            if (!input || input.type === 'checkbox') return;
+
+            const cellKey = `${input.dataset.num}:${input.dataset.campo}`;
+            if (pendingCellTimers.has(cellKey)) {
+                guardarCelda(input);
+            }
         });
 
         // Delegación para checkboxes
@@ -204,10 +509,8 @@
             const cbRechazado = document.querySelector(`.ri-checkbox-rechazado[data-num="${num}"]`);
             const checkedA = cbAprobado ? cbAprobado.checked : false;
             const checkedR = cbRechazado ? cbRechazado.checked : false;
-            
+
             const header = document.getElementById(`molde-num-${num}`);
-            const input90 = document.getElementById(`pieza-${num}-90`);
-            const inputLp = document.getElementById(`pieza-${num}-lp`);
 
             if (header) {
                 header.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--gray');
@@ -220,10 +523,8 @@
                 }
             }
 
-            // Habilitar inputs solo si hay un estado seleccionado (ya sea ✔ o ✘)
-            const disableInputs = !(checkedA || checkedR);
-            if (input90) input90.disabled = disableInputs;
-            if (inputLp) inputLp.disabled = disableInputs;
+            // Habilitar 90°, LP y Descripción cuando hay un estado seleccionado (ya sea ✔ o ✘)
+            actualizarInputsPieza(num, checkedA || checkedR);
 
             actualizarEstadoBotonesAccion();
         });
@@ -231,10 +532,16 @@
 
     // ─── 2. AUTOGUARDADO DE OBSERVACIONES ───────────────────────────
 
-    async function guardarObservaciones(textarea) {
+    async function guardarObservaciones(textarea, options = {}) {
         const reporteId    = textarea.dataset.reporteId;
         const observaciones = textarea.value;
 
+        if (pendingObsTimer) {
+            clearTimeout(pendingObsTimer);
+            pendingObsTimer = null;
+        }
+
+        saveObsDraft(observaciones);
         const statusEl = document.getElementById('obs-status');
 
         if (statusEl) statusEl.textContent = 'Guardando...';
@@ -243,6 +550,7 @@
         try {
             const response = await fetch(window.routes['calidad.r_interno_salidas.observaciones'], {
                 method: 'POST',
+                keepalive: Boolean(options.keepalive),
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': getCsrfToken(),
@@ -255,6 +563,10 @@
             });
 
             if (!response.ok) throw new Error(`Error HTTP ${response.status}`);
+
+            if (textarea.value === observaciones) {
+                clearObsDraft();
+            }
 
             if (statusEl) {
                 statusEl.textContent = '✓ Observaciones guardadas';
@@ -269,26 +581,43 @@
         }
     }
 
-    const guardarObsDebounce = debounce(guardarObservaciones, DEBOUNCE_OBS);
-
     function initObservaciones() {
         const textarea = document.getElementById('campo-observaciones');
         if (!textarea) return;
 
         const counterEl = document.getElementById('obs-chars-used');
 
-        // Contador de caracteres en tiempo real
+        // Contador de caracteres y autoguardado con respaldo de sesión
         textarea.addEventListener('input', function () {
             if (counterEl) counterEl.textContent = this.value.length;
-            guardarObsDebounce(this);
+            saveObsDraft(this.value);
+            setSaveIndicator('dirty');
+            if (pendingObsTimer) clearTimeout(pendingObsTimer);
+            pendingObsTimer = setTimeout(() => {
+                pendingObsTimer = null;
+                guardarObservaciones(this);
+            }, DEBOUNCE_OBS);
+        });
+
+        textarea.addEventListener('blur', function () {
+            if (pendingObsTimer) {
+                guardarObservaciones(this);
+            }
         });
     }
 
     // ─── 3. ACTUALIZACIÓN DE ENCABEZADO ─────────────────────────────
 
-    async function guardarHeader(campo, valor) {
+    async function guardarHeader(campo, valor, options = {}) {
         const reporte = window.riReporte;
         if (!reporte) return;
+
+        if (pendingHeaderTimer) {
+            clearTimeout(pendingHeaderTimer);
+            pendingHeaderTimer = null;
+        }
+
+        saveHeaderDraft(campo, valor);
 
         try {
             const body = { reporte_id: reporte.id };
@@ -296,6 +625,7 @@
 
             const response = await fetch(window.routes['calidad.r_interno_salidas.updateHeader'], {
                 method: 'POST',
+                keepalive: Boolean(options.keepalive),
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRF-TOKEN': getCsrfToken(),
@@ -307,6 +637,7 @@
             if (!response.ok) throw new Error(`Error HTTP ${response.status}`);
 
             const data = await response.json();
+            clearHeaderDraft(campo);
 
             // Si cambió la consignación, actualizar el display de total
             if (campo === 'cantidad_consignacion' && data.total_piezas !== undefined) {
@@ -335,14 +666,18 @@
         }
     }
 
-    const guardarHeaderDebounce = debounce(guardarHeader, DEBOUNCE_HEADER);
-
     function initHeader() {
         // Input de fecha de inicio
         const inputFecha = document.getElementById('campo-fecha-inicio');
         if (inputFecha) {
             inputFecha.addEventListener('change', function () {
-                guardarHeaderDebounce('fecha_inicio', this.value);
+                saveHeaderDraft('fecha_inicio', this.value);
+                setSaveIndicator('dirty');
+                if (pendingHeaderTimer) clearTimeout(pendingHeaderTimer);
+                pendingHeaderTimer = setTimeout(() => {
+                    pendingHeaderTimer = null;
+                    guardarHeader('fecha_inicio', this.value);
+                }, DEBOUNCE_HEADER);
             });
         }
     }
@@ -791,11 +1126,8 @@
                     else badge.classList.add('ri-badge-num--gray');
                 }
 
-                const input90 = document.getElementById(`pieza-${num}-90`);
-                const inputLp = document.getElementById(`pieza-${num}-lp`);
-                const disableInputs = isNinguno;
-                if (input90) input90.disabled = disableInputs;
-                if (inputLp) inputLp.disabled = disableInputs;
+                actualizarInputsPieza(num, !isNinguno);
+                clearCellDraft(num, 'valor_simple');
             }
 
             setSaveIndicator('saved');
@@ -1251,16 +1583,48 @@
         });
     };
 
+    // ─── HISTORIAL DE VERSIONES PDF (ÚLTIMA + VER MÁS) ───────────────
+
+    function initPdfVersionsToggle() {
+        const btn = document.getElementById('btn-toggle-older-pdfs');
+        if (!btn) return;
+
+        const olderRows = document.querySelectorAll('#pdf-versions-tbody tr.pdf-version-older');
+        const olderCount = parseInt(btn.dataset.olderCount || olderRows.length, 10);
+        const chevronEl = btn.querySelector('.ri-older-tab-chevron');
+        const textEl = btn.querySelector('.ri-older-tab-text');
+
+        btn.addEventListener('click', function () {
+            const isExpanded = btn.getAttribute('aria-expanded') === 'true';
+            const nextExpanded = !isExpanded;
+
+            olderRows.forEach((row) => {
+                row.style.display = nextExpanded ? '' : 'none';
+            });
+
+            btn.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+            if (chevronEl) chevronEl.textContent = nextExpanded ? '▴' : '▾';
+
+            const label = olderCount === 1 ? 'versión anterior' : 'versiones anteriores';
+            const nextLabel = nextExpanded ? 'Ver menos' : `Ver más (${olderCount} ${label})`;
+            if (textEl) textEl.textContent = nextLabel;
+            else btn.textContent = nextLabel;
+        });
+    }
+
     // ─── INICIALIZACIÓN PRINCIPAL ────────────────────────────────────
 
     document.addEventListener('DOMContentLoaded', function () {
-        initAutoguardadoCeldas();  // Grid de piezas
-        initObservaciones();       // Textarea observaciones
-        initHeader();              // Campos del encabezado
-        initSelectorOT();          // Selector OT → Clases (index)
-        initLogPanel();            // Panel de historial
-        initHeaderOTSelector();    // Selector de OT en encabezado
-        initBulkActions();         // Acciones masivas por rango
+        initSessionDraftLifecycle(); // Respaldo por sesión (sobrevive F5, se limpia al cerrar sesión)
+        initAutoguardadoCeldas();    // Grid de piezas
+        initObservaciones();         // Textarea observaciones
+        initHeader();                // Campos del encabezado
+        initSelectorOT();            // Selector OT → Clases (index)
+        initLogPanel();              // Panel de historial
+        initHeaderOTSelector();      // Selector de OT en encabezado
+        initBulkActions();           // Acciones masivas por rango
+        initPdfVersionsToggle();     // Mostrar última versión PDF + botón Ver más
+        restaurarBorradorSesion();   // Restaurar y sincronizar cualquier cambio pendiente tras F5
     });
 
 })();
