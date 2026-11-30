@@ -57,7 +57,7 @@ class WOController extends Controller
     //Mostrar la vista para seleccionar o crear una Orden de Trabajo
     public function manage()
     {
-        if (auth()->check() && in_array((string) auth()->user()->perfil, ['2', '4', '8'], true)) {
+        if (auth()->check() && ! in_array((string) auth()->user()->perfil, ['1', '2', '3', '5', '7', '10', '0'], true)) {
             abort(403, 'Acceso denegado: tu perfil no tiene permisos para acceder a esta sección.');
         }
         // Obtener todas las molduras (incluyendo las nuevas), a excepción de aquellas cuyas clases tienen finalizada = 2
@@ -72,8 +72,8 @@ class WOController extends Controller
         $workOrders = null;
 
         $user = auth()->user();
-        $isDiseno = $user && (string) $user->perfil === '5';
-        $isAlmacen = ! $isDiseno && (($user && (string) $user->perfil === '7') || request('almacen_only') == 1);
+        $isOnlyProgramacion = $user && in_array((string) $user->perfil, ['3', '5'], true);
+        $isAlmacen = ! $isOnlyProgramacion && (($user && in_array((string) $user->perfil, ['2', '7'], true)) || request('almacen_only') == 1);
 
         if ($workOrdersAll->isNotEmpty()) {
             $workOrders = [];
@@ -201,9 +201,9 @@ class WOController extends Controller
         // ÚNICAMENTE el perfil 5 (Almacén) debe usar el modo almacén
         // Admin (1) y Master (3) siempre necesitan la vista completa para editar todos los procesos
         $authUser = auth()->user();
-        $isDiseno = $authUser && (string) $authUser->perfil === '5';
-        $userIsAlmacen = $authUser && (string) $authUser->perfil === '7';
-        if (! $isDiseno && ($userIsAlmacen || $request->filled('almacen_only'))) {
+        $isOnlyProgramacion = $authUser && in_array((string) $authUser->perfil, ['3', '5'], true);
+        $userIsAlmacen = $authUser && in_array((string) $authUser->perfil, ['2', '7'], true);
+        if (! $isOnlyProgramacion && ($userIsAlmacen || $request->filled('almacen_only'))) {
             $redirectParams['almacen_only'] = 1;
         }
 
@@ -1559,7 +1559,9 @@ class WOController extends Controller
      */
     public function show($workOrder)
     {
-        if (auth()->check() && (string) auth()->user()->perfil === '8') {
+        $showUser = auth()->user();
+        $showPerfil = $showUser ? (string) $showUser->perfil : '';
+        if ($showUser && (in_array($showPerfil, ['4', '8', '9'], true) || ($showPerfil === '6' && ! request()->filled('from_master')))) {
             abort(403, 'Acceso denegado: tu perfil no tiene permisos para acceder a esta sección.');
         }
         $workOrder = Orden_trabajo::query()->find($workOrder, ['*']);
@@ -1569,10 +1571,10 @@ class WOController extends Controller
         $classes = $this->classController->getClasses($workOrder);
         $classes = $classes->count() == 0 ? null : $classes;
 
-        $showUser = auth()->user();
-        $isDiseno = $showUser && (string) $showUser->perfil === '5';
-        $userIsAlmacen = $showUser && (string) $showUser->perfil === '7';
-        if (! $isDiseno && ($userIsAlmacen || request()->filled('almacen_only'))) {
+        $isOnlyProgramacion = $showUser && in_array((string) $showUser->perfil, ['3', '5'], true);
+        $isFromMaster = request()->filled('from_master');
+        $userIsAlmacen = $showUser && ((string) $showUser->perfil === '7' || ((string) $showUser->perfil === '2' && ! $isFromMaster));
+        if (! $isOnlyProgramacion && ($userIsAlmacen || (! $isFromMaster && request()->filled('almacen_only')))) {
             // Cargar remisiones y parcialidades agrupadas por id_clase
             $claseIds = $classes ? $classes->pluck('id')->toArray() : [];
             $remisiones = RemisionOt::with('usuario')->whereIn('id_clase', $claseIds, 'and', false)->where('visible', '=', 1, 'and')->orderByDesc('created_at')->get()->groupBy('id_clase');

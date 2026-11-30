@@ -115,17 +115,19 @@ Route::controller(WOController::class)->group(function () {
     Route::get('/showWO/{workOrder}', 'show')->name('showWO');
     Route::get('/destroyWO/{wo}', 'destroy')->name('destroyWO');
     Route::get('/generatePDFWO/{wo}', 'generatePDF')->name('generatePDFWO');
-    Route::get('/piecesInProgress', 'showViewPiecesInProgress')->name('showPiecesInProgress');
-    Route::get('/finishOrder/{wOrderName}/{className}', 'finishOrder')->name('finishOrder'); //Finalizar pedido
-    Route::get('/show_panelWO', 'show_panelWO')->name('show_panelWO');
-    Route::get('/piecesInProgress/ptaCard/{otId}/{claseId}', 'getPtaCardData')->name('ptaCardData'); // AJAX endpoint para card PTA
-    Route::get('/piecesInProgress/fundicionChecklist/{otId}/{className?}', 'getFundicionChecklist')->name('fundicionChecklistData'); // AJAX endpoint para checklist de fundición
-    Route::get('/piecesInProgress/planeacionChecklist/{otId}', 'getPlaneacionChecklist')->name('planeacionChecklistData'); // AJAX endpoint para checklist de planeación
-    Route::get('/piecesInProgress/termicoChecklist/{otId}', 'getTermicoChecklist')->name('termicoChecklistData'); // AJAX endpoint para checklist de tratamiento termico
-    Route::get('/piecesInProgress/classesData/{otId}', 'getClassesData')->name('classesData');
-    Route::post('/fundicion/updateFlag', 'markFundicionFlag')->name('fundicionUpdateFlag');
-    Route::get('/piecesInProgress/priorityManager', 'showPriorityManager')->name('showPriorityManager'); // Vista panel de prioridades (perfiles 1 y 3)
-    Route::post('/piecesInProgress/priorities', 'savePriorities')->name('savePriorities');               // AJAX: guardar nuevo orden de prioridades
+    Route::middleware(['auth', 'perfil:1,2,3,4,5,6,7,8,10'])->group(function () {
+        Route::get('/piecesInProgress', 'showViewPiecesInProgress')->name('showPiecesInProgress');
+        Route::get('/finishOrder/{wOrderName}/{className}', 'finishOrder')->name('finishOrder'); //Finalizar pedido
+        Route::get('/show_panelWO', 'show_panelWO')->name('show_panelWO');
+        Route::get('/piecesInProgress/ptaCard/{otId}/{claseId}', 'getPtaCardData')->name('ptaCardData'); // AJAX endpoint para card PTA
+        Route::get('/piecesInProgress/fundicionChecklist/{otId}/{className?}', 'getFundicionChecklist')->name('fundicionChecklistData'); // AJAX endpoint para checklist de fundición
+        Route::get('/piecesInProgress/planeacionChecklist/{otId}', 'getPlaneacionChecklist')->name('planeacionChecklistData'); // AJAX endpoint para checklist de planeación
+        Route::get('/piecesInProgress/termicoChecklist/{otId}', 'getTermicoChecklist')->name('termicoChecklistData'); // AJAX endpoint para checklist de tratamiento termico
+        Route::get('/piecesInProgress/classesData/{otId}', 'getClassesData')->name('classesData');
+        Route::post('/fundicion/updateFlag', 'markFundicionFlag')->name('fundicionUpdateFlag');
+        Route::get('/piecesInProgress/priorityManager', 'showPriorityManager')->name('showPriorityManager'); // Vista panel de prioridades (perfiles 1 y 3)
+        Route::post('/piecesInProgress/priorities', 'savePriorities')->name('savePriorities');               // AJAX: guardar nuevo orden de prioridades
+    });
 
     Route::get('/wo/remision/{id}/serve', [AlmacenWOController::class, 'serveRemision'])->name('wo.remision.serve');
     Route::post('/wo/remision', [AlmacenWOController::class, 'storeRemision'])->name('wo.remision.store');
@@ -152,7 +154,7 @@ Route::middleware(['auth', 'perfil:1,3,5,8,10'])->controller(ProcessesController
     Route::post('/cNominals/store', 'storeCNominalsData')->name('storeCNominals'); //Ruta para la interfaz de los procesos para guardar las cotas nominales y tolerancias
 });
 
-Route::controller(ProcessProductionController::class)->group(function () {
+Route::middleware(['auth', 'perfil:9,10'])->controller(ProcessProductionController::class)->group(function () {
     Route::get('/processProduction', 'show')->name('processProduction'); //Ruta para ver los procesos de producción
     Route::post('/processProduction/selected', 'storeHeaderdata')->name('headerdata'); //Ruta para ver los procesos de producción
     Route::get('/processProduction/format/{meta}/{process}/{edit}', 'showReportFormat')->name('showReportFormat'); //Ruta para ver los procesos de producción
@@ -198,18 +200,18 @@ Route::controller(PzasLiberadasController::class)->group(function () {
     Route::post('/pieces', 'getPiecesRequest')->name('piecesRelease'); //Ruta para ver los procesos de las maquinas
     Route::post('/piezasLiberar', 'liberar_rechazar')->name('liberar_rechazar'); //Ruta para liberar o rechazar
 });
-//Rutas para el controlador de DatosProduccionController (Master, Admin, Supervisor, Sistemas)
-Route::middleware(['auth', 'perfil:1,2,3,10'])->controller(DatosProduccionController::class)->group(function () {
+//Rutas para el controlador de DatosProduccionController (Master, Supervisor, Sistemas)
+Route::middleware(['auth', 'perfil:1,3,10'])->controller(DatosProduccionController::class)->group(function () {
     Route::get('/productionData', 'index')->name('productionData'); //Vista de datos de producción
     Route::post('/productionData', 'show')->name('showProduccion'); //Vista de datos de producción
 });
 
-//Rutas para el controlador de MachinesController (Master, Admin, Supervisor, Sistemas)
-Route::middleware(['auth', 'perfil:1,2,3,10'])->controller(MachinesController::class)->group(function () {
+//Rutas para el controlador de MachinesController (Master, Supervisor, Sistemas; API compartida con Operador en processProduction)
+Route::middleware(['auth', 'perfil:1,3,10'])->controller(MachinesController::class)->group(function () {
     Route::get('/machinesOccupied', 'show')->name('machinesOccupied'); //Vista de máquinas ocupadas
-    Route::get('/machinesOccupied/api', 'getOccupiedApi')->name('machinesOccupiedApi'); //API JSON de máquinas ocupadas
     Route::match(['get', 'post'], '/machinesOccupied/freeUp', 'freeUp')->name('freeUp'); //Desocupar máquina
 });
+Route::middleware(['auth', 'perfil:1,3,9,10'])->get('/machinesOccupied/api', [MachinesController::class, 'getOccupiedApi'])->name('machinesOccupiedApi');
 
 //Rutas para el controlador de PiecesOccupiedController (Master, Supervisor, Diseño y Programación, Sistemas)
 Route::middleware(['auth', 'perfil:1,3,5,10'])->controller(\App\Http\Controllers\PiecesOccupiedController::class)->group(function () {
@@ -498,7 +500,7 @@ Route::middleware(['auth'])->prefix('pta/programas')->name('pta.programas.')->gr
    Vista Almacén — Dibujos de Fundición
    Acceso: Departamentos de Almacén únicamente.
 =========================== */
-Route::middleware(['auth'])->prefix('almacen/fundicion')->name('almacen.fundicion.')->group(function () {
+Route::middleware(['auth', 'perfil:1,2,7,10'])->prefix('almacen/fundicion')->name('almacen.fundicion.')->group(function () {
     // Vista principal con tabla histórica + buscador + filtros de fecha
     Route::get('/', [\App\Http\Controllers\AlmacenFundicionController::class, 'index'])
         ->name('index');
@@ -553,7 +555,7 @@ Route::middleware(['auth'])->prefix('almacen/fundicion')->name('almacen.fundicio
    Vista Calidad — Dibujos de Fundición
    Acceso: Departamentos de Calidad únicamente.
 =========================== */
-Route::middleware(['auth'])->prefix('calidad/fundicion')->name('calidad.fundicion.')->group(function () {
+Route::middleware(['auth', 'perfil:1,8,10'])->prefix('calidad/fundicion')->name('calidad.fundicion.')->group(function () {
     // Vista principal con tabla histórica + buscador + filtros de fecha
     Route::get('/', [\App\Http\Controllers\CalidadFundicionController::class, 'index'])
         ->name('index');
@@ -738,7 +740,7 @@ Route::middleware(['auth'])->group(function () {
    Acceso: Calidad (4) y Administrador (1).
 =========================== */
 
-Route::middleware(['auth'])->prefix('calidad/maquinados')->name('calidad.maquinados.')->group(function () {
+Route::middleware(['auth', 'perfil:1,2,7,8,10'])->prefix('calidad/maquinados')->name('calidad.maquinados.')->group(function () {
     // Vista principal: tres tablas (Dibujos, Ayudas, Inactivos)
     Route::get('/', [\App\Http\Controllers\CalidadMaquinadosController::class, 'index'])
         ->name('index');
@@ -761,7 +763,7 @@ Route::middleware(['auth'])->prefix('calidad/maquinados')->name('calidad.maquina
    Acceso: Administrador (1) y Calidad (4)
 =========================== */
 
-Route::middleware(['auth', 'perfil:1,2,3,5,7,8,9,10'])->prefix('herramientas/tecamac')->name('herramientas.tecamac.')->group(function () {
+Route::middleware(['auth', 'perfil:1,2,3,5,7,8,10'])->prefix('herramientas/tecamac')->name('herramientas.tecamac.')->group(function () {
     // Vista principal
     Route::get('/', [HerramientasTecamacController::class, 'index'])
         ->name('index');
@@ -792,7 +794,7 @@ Route::middleware(['auth', 'perfil:1,2,3,5,7,8,9,10'])->prefix('herramientas/tec
    Registro de trazabilidad de piezas enviadas a RAZA.
    Acceso: Administrador (1), Master (3) y Calidad (4).
 =========================== */
-Route::middleware(['auth'])->prefix('calidad/r-interno-salidas')->name('calidad.r_interno_salidas.')->group(function () {
+Route::middleware(['auth', 'perfil:1,8,10'])->prefix('calidad/r-interno-salidas')->name('calidad.r_interno_salidas.')->group(function () {
     // Vista principal: buscador de OT + tabla de reportes existentes
     Route::get('/', [RInternoSalidasController::class, 'index'])
         ->name('index');
@@ -848,7 +850,7 @@ Route::get('calidad/inspeccion-dimensional/open-file/{id}', [InspeccionDimension
    Vista Calidad — Inspección Visual
    Acceso: Administrador (1), Master (3) y Calidad (4).
 =========================== */
-Route::middleware(['auth'])->prefix('calidad/inspeccion-visual')->name('calidad.inspeccion_visual.')->group(function () {
+Route::middleware(['auth', 'perfil:1,8,10'])->prefix('calidad/inspeccion-visual')->name('calidad.inspeccion_visual.')->group(function () {
     Route::get('/', [InspeccionVisualController::class, 'index'])
         ->name('index');
     Route::get('/pdf/{id}', [InspeccionVisualController::class, 'generatePdf'])
@@ -883,7 +885,7 @@ Route::middleware(['auth'])->prefix('calidad/inspeccion-visual')->name('calidad.
    Vista Calidad — Inspección Dimensional
    Acceso: Administrador (1), Master (3) y Calidad (4).
 =========================== */
-Route::middleware(['auth'])->prefix('calidad/inspeccion-dimensional')->name('calidad.inspeccion_dimensional.')->group(function () {
+Route::middleware(['auth', 'perfil:1,8,10'])->prefix('calidad/inspeccion-dimensional')->name('calidad.inspeccion_dimensional.')->group(function () {
     Route::get('/', [InspeccionDimensionalController::class, 'index'])
         ->name('index');
     Route::get('/pdf/{id}', [InspeccionDimensionalController::class, 'generatePdf'])

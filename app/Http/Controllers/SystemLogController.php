@@ -252,14 +252,15 @@ class SystemLogController extends Controller
 
     public function index(Request $request)
     {
-        if (Auth::check() && in_array((string) Auth::user()->perfil, ['5', '7', '8'], true)) {
+        $isAdminOnly = $request->filled('admin_only') && $request->admin_only == 1;
+        $allowedProfiles = $isAdminOnly ? ['1', '3', '10', '0'] : ['1', '2', '3', '10', '0'];
+        if (Auth::check() && ! in_array((string) Auth::user()->perfil, $allowedProfiles, true)) {
             abort(403, 'Acceso denegado: tu perfil no tiene permisos para acceder a esta sección.');
         }
 
         // 1. Obtener valores ÚNICOS para los filtros usando DB::table() en lugar de Eloquent con Cache por 1 hora.
         // DB::table() devuelve stdClass simples — NUNCA instancia modelos Eloquent ni su
         // GuardsAttributes, evitando el agotamiento de memoria con tablas grandes.
-        $isAdminOnly = $request->filled('admin_only') && $request->admin_only == 1;
         $cacheKey = 'system_logs_filtros_'.($isAdminOnly ? 'admin_only' : 'all');
 
         $filtrosDisponibles = Cache::remember($cacheKey, 3600, function () use ($isAdminOnly) {

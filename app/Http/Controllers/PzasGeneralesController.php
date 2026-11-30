@@ -120,7 +120,7 @@ class PzasGeneralesController extends Controller
 
     public function showPiecesReport_view()
     {
-        if (auth()->check() && in_array((string) auth()->user()->perfil, ['5', '7', '8'], true)) {
+        if (auth()->check() && ! in_array((string) auth()->user()->perfil, ['1', '2', '3', '10', '0'], true)) {
             abort(403, 'Acceso denegado: tu perfil no tiene permisos para acceder a esta sección.');
         }
 
