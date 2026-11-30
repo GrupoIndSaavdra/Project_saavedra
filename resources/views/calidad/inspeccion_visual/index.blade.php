@@ -23,18 +23,11 @@
                 <img src="{{ asset('images/calidad/reporte Volumetrico.png') }}" alt="Reporte Volumétrico" class="ri-header-icon-img">
             </div>
             <div class="alm-header-text">
-                <h1>Reporte de Calidad — Reporte Volumétrico</h1>
-                <p>Inspección y verificación volumétrica de piezas por orden de trabajo. Selecciona una OT para comenzar.</p>
+                <h1>Reporte de Calidad — Reporte Volumétrico y Dimensional</h1>
+                <p>Inspección volumétrica y dimensional de piezas por orden de trabajo. Selecciona una OT para comenzar.</p>
             </div>
         </div>
-        <div class="reportes-nav-tabs">
-            <a href="{{ route('calidad.inspeccion_visual.index') }}" class="reporte-tab active" id="tab-visual">
-                <img src="{{ asset('images/calidad/reporte Volumetrico.png') }}" alt="" class="tab-icon"> Reporte Volumétrico
-            </a>
-            <a href="{{ route('calidad.inspeccion_dimensional.index') }}" class="reporte-tab" id="tab-dimensional">
-                <img src="{{ asset('images/calidad/reporte dimensional.png') }}" alt="" class="tab-icon"> Reporte Dimensional
-            </a>
-        </div>
+
     </div>
 
     {{-- ═══ MENSAJES DE SESIÓN ═══ --}}
@@ -77,10 +70,10 @@
                 </div>
 
                 <div class="ri-form-group-actions" id="grupo-btn-abrir" style="display:none;">
-                    <button type="button" id="btn-abrir-reporte" class="btn-abrir">
+                    <button type="button" id="btn-abrir-reporte" class="btns btn-abrir">
                         <img src="{{ asset('images/calidad/reporte Volumetrico.png') }}" alt="" class="btn-icon"> Abrir Reporte Volumétrico
                     </button>
-                    <button type="button" id="btn-abrir-dimensional" class="btn-abrir btn-abrir-secondary">
+                    <button type="button" id="btn-abrir-dimensional" class="btns btn-abrir btn-abrir-secondary">
                         <img src="{{ asset('images/calidad/reporte dimensional.png') }}" alt="" class="btn-icon"> Abrir Reporte Dimensional
                     </button>
                 </div>
@@ -156,8 +149,8 @@
                         <th>OT</th>
                         <th>Moldura</th>
                         <th>Clase</th>
-                        <th>Inspector</th>
-                        <th>Fecha</th>
+                        <th>Inspector del último reporte</th>
+                        <th>Fecha del último reporte</th>
                         <th>Acción</th>
                     </tr>
                 </thead>
@@ -170,9 +163,16 @@
                         <td>{{ $rep->inspector_nombre_completo }}</td>
                         <td>{{ $rep->fecha_elaboracion ? $rep->fecha_elaboracion->format('d/m/Y') : ($rep->created_at ? $rep->created_at->format('d/m/Y') : '—') }}</td>
                         <td>
-                            <a href="{{ route('calidad.inspeccion_visual.show', ['ot' => $rep->ot_id, 'clase' => $rep->clase]) }}" class="btn-ver-reporte">
-                                <img src="{{ asset('images/calidad/reporte Volumetrico.png') }}" width="16" height="16" style="object-fit: contain;"> Ver Reporte Volumétrico
-                            </a>
+                            <div class="ri-report-actions">
+                                @foreach ([
+                                    ['ruta' => 'calidad.inspeccion_visual.show', 'icono' => 'images/calidad/reporte Volumetrico.png', 'nombre' => 'Volumétrico'],
+                                    ['ruta' => 'calidad.inspeccion_dimensional.show', 'icono' => 'images/calidad/reporte dimensional.png', 'nombre' => 'Dimensional'],
+                                ] as $accion)
+                                        <a href="{{ route($accion['ruta'], ['ot' => $rep->ot_id, 'clase' => $rep->clase]) }}" class="btns {{ $accion['ruta'] === 'calidad.inspeccion_dimensional.show' ? 'blue' : '' }} ri-report-action">
+                                            <img src="{{ asset($accion['icono']) }}" alt="" class="btn-icon"> Ver Reporte {{ $accion['nombre'] }}
+                                        </a>
+                                @endforeach
+                            </div>
                         </td>
                     </tr>
                     @endforeach

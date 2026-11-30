@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Clase;
+use App\Models\RDimensional;
 use App\Models\RVisual;
 use App\Models\RVisualMedida;
 use App\Models\RVisualPdf;
@@ -55,11 +56,32 @@ class InspeccionVisualController extends Controller
             ->orderByDesc('ot.created_at')
             ->get();
 
-        // Obtener reportes visuales registrados
-        $reportesExistentes = RVisual::with('inspector')
-            ->orderByDesc('updated_at')
+        // Unificar las últimas 100 combinaciones de OT y clase de ambos reportes.
+        $reportesBase = DB::table('r_visuales')->select('ot_id', 'clase', 'updated_at')
+            ->unionAll(DB::table('r_dimensionales')->select('ot_id', 'clase', 'updated_at'));
+        $reportesRecientes = DB::query()->fromSub($reportesBase, 'reportes_calidad')
+            ->select('ot_id', 'clase')
+            ->selectRaw('MAX(updated_at) as ultima_actualizacion')
+            ->groupBy('ot_id', 'clase')
+            ->orderByDesc('ultima_actualizacion')
             ->limit(100)
             ->get();
+
+        $otIds = $reportesRecientes->pluck('ot_id')->unique();
+        $claveReporte = static fn ($reporte) => json_encode([(string) $reporte->ot_id, (string) $reporte->clase]);
+        $visuales = RVisual::with('inspector')->whereIn('ot_id', $otIds)->get()->keyBy($claveReporte);
+        $dimensionales = RDimensional::with('inspector')->whereIn('ot_id', $otIds)->get()->keyBy($claveReporte);
+
+        $reportesExistentes = $reportesRecientes->map(function ($fila) use ($visuales, $dimensionales, $claveReporte) {
+            $clave = $claveReporte($fila);
+            $visual = $visuales->get($clave);
+            $dimensional = $dimensionales->get($clave);
+            // Inspector y fecha corresponden al reporte modificado más recientemente.
+            $reporte = $visual && (!$dimensional || $visual->updated_at >= $dimensional->updated_at)
+                ? clone $visual : clone $dimensional;
+
+            return $reporte;
+        });
 
         return view('calidad.inspeccion_visual.index', compact('ordenesTrabajo', 'reportesExistentes'));
     }

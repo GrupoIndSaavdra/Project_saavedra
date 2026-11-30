@@ -39,30 +39,7 @@ class InspeccionDimensionalController extends Controller
             abort(403, 'No tienes permisos para acceder a esta sección.');
         }
 
-        // Obtener OTs activas con sus clases para el selector
-        $ordenesTrabajo = DB::table('orden_trabajo as ot')
-            ->join('clases as cl', 'cl.id_ot', '=', 'ot.id')
-            ->join('molduras as m', 'm.id', '=', 'ot.id_moldura')
-            ->select([
-                'ot.id as ot_id',
-                'm.nombre as nombre_moldura',
-                DB::raw("COALESCE(NULLIF(ot.cliente, ''), (SELECT ot2.cliente FROM orden_trabajo ot2 WHERE ot2.id_moldura = ot.id_moldura AND ot2.cliente IS NOT NULL AND ot2.cliente != '' LIMIT 1), 'Sin cliente') as cliente"),
-                DB::raw('COALESCE(NULLIF(ot.cantidad, 0), (SELECT CAST(SUM(cl2.piezas) AS UNSIGNED) FROM clases cl2 WHERE cl2.id_ot = ot.id), 0) as cantidad'),
-                'cl.id as clase_id',
-                'cl.nombre as clase_nombre',
-                'cl.piezas as clase_piezas',
-                'cl.pedido as clase_pedido',
-            ])
-            ->orderByDesc('ot.created_at')
-            ->get();
-
-        // Obtener reportes dimensionales registrados
-        $reportesExistentes = RDimensional::with('inspector')
-            ->orderByDesc('updated_at')
-            ->limit(100)
-            ->get();
-
-        return view('calidad.inspeccion_dimensional.index', compact('ordenesTrabajo', 'reportesExistentes'));
+        return redirect()->route('calidad.inspeccion_visual.index', $request->query());
     }
 
     /**
