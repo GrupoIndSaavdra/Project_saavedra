@@ -357,8 +357,9 @@ body {
 }
 
 .btn-icon {
-    width: 22px;
-    height: 22px;
+    width: 30px;
+    height: 30px;
+    flex-shrink: 0;
     object-fit: contain;
     vertical-align: middle;
 }
@@ -1633,5 +1634,29 @@ body {
     text-align: center;
     color: #94a3b8;
     font-size: 0.95rem;
+}
+
+
+/* Acciones compartidas de los reportes volumétrico y dimensional. */
+.ri-report-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+}
+
+.ri-report-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-decoration: none;
+    font-size: 0.86rem;
+}
+
+.ri-report-action .btn-icon {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
 }
 

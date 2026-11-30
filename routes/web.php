@@ -96,6 +96,9 @@ Route::controller(WOController::class)->group(function () {
             ->name('master.priorities.documents.availability');
         Route::get('/master/prioridades/{ot}/archivos', [PriorityDocumentsController::class, 'index'])
             ->name('master.priorities.documents');
+        Route::get('/master/prioridades/{ot}/archivos/versiones/{type}/{report}', [PriorityDocumentsController::class, 'reportVersions'])
+            ->whereIn('type', ['volumetricos', 'dimensionales'])->whereNumber('report')
+            ->name('master.priorities.documents.versions');
         Route::get('/master/prioridades/{ot}/archivos/reportes/{type}', [PriorityDocumentsController::class, 'openProductionReport'])
             ->whereIn('type', ['piezas', 'pta'])
             ->name('master.priorities.documents.production');

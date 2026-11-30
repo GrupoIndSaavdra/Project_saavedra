@@ -760,17 +760,19 @@ class PriorityDocumentsController extends Controller
         $attachmentRoute = $type === 'volumetricos' ? 'view_archivo' : 'view_excel';
         $disk = Storage::disk('local');
         $files = [];
-        $reports = $model::query()->where('ot_id', '=', $ot->id, 'and')->with('pdfs')->get();
+        $reports = $model::query()->where('ot_id', '=', $ot->id, 'and')->get();
         foreach ($reports as $report) {
-            foreach ($report->pdfs as $pdf) {
-                $available = $disk->fileExists($pdf->ruta);
-                $files[$pdf->ruta] = [
-                    'name' => $pdf->nombre_archivo,
-                    'class' => $report->clase,
-                    'detail' => 'PDF generado · Versión '.$pdf->version,
-                    'available' => $available,
-                    'url' => $available ? route($prefix.'pdf.view', ['id' => $report->id, 'pdf_id' => $pdf->id]) : null,
-                ];
+            // Tres versiones iniciales y una fila adicional para detectar si hay más.
+            $pdfs = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id')->limit(4)->get();
+            $initial = $pdfs->take(3);
+            $versions = $initial->map(fn ($pdf) => $this->reportPdfFile($report, $pdf, $type))->all();
+
+            if ($versions !== []) {
+                $latest = array_shift($versions);
+                $latest['previous_versions'] = $versions;
+                $latest['more_versions_url'] = $pdfs->count() > 3
+                    ? $this->reportVersionsUrl($ot, $report, $type, $initial->last()) : null;
+                $files['pdf:'.$report->id] = $latest;
             }
 
             foreach ($report->archivos_list as $attachment) {
@@ -790,5 +792,53 @@ class PriorityDocumentsController extends Controller
         }
 
         return collect($files)->sortBy(['class', 'name'])->values()->all();
+    }
+
+    public function reportVersions(Request $request, Orden_trabajo $ot, string $type, int $report)
+    {
+        abort_unless(in_array((string) $request->user()->perfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true), 403);
+        abort_unless(in_array($type, ['volumetricos', 'dimensionales'], true), 404);
+        $cursor = $request->validate([
+            'before_version' => 'required|integer|min:0',
+            'before_id' => 'required|integer|min:1',
+        ]);
+        $model = $type === 'volumetricos' ? RVisual::class : RDimensional::class;
+        $record = $model::query()->where('ot_id', '=', $ot->id, 'and')->findOrFail($report);
+        $pdfs = $record->pdfs()->reorder()
+            ->where(function ($query) use ($cursor) {
+                $query->where('version', '<', $cursor['before_version'], 'and')
+                    ->orWhere(fn ($query) => $query->where('version', '=', $cursor['before_version'], 'and')
+                        ->where('id', '<', $cursor['before_id'], 'and'));
+            })
+            ->orderByDesc('version')->orderByDesc('id')->limit(6)->get();
+        $page = $pdfs->take(5);
+
+        return response()->json([
+            'success' => true,
+            'files' => $page->map(fn ($pdf) => $this->reportPdfFile($record, $pdf, $type))->values()->all(),
+            'next_url' => $pdfs->count() > 5 ? $this->reportVersionsUrl($ot, $record, $type, $page->last()) : null,
+        ]);
+    }
+
+    private function reportPdfFile($report, $pdf, string $type): array
+    {
+        $prefix = $type === 'volumetricos' ? 'calidad.inspeccion_visual.' : 'calidad.inspeccion_dimensional.';
+        $available = Storage::disk('local')->fileExists($pdf->ruta);
+
+        return [
+            'name' => $pdf->nombre_archivo,
+            'class' => $report->clase,
+            'detail' => 'PDF generado · Versión '.$pdf->version,
+            'available' => $available,
+            'url' => $available ? route($prefix.'pdf.view', ['id' => $report->id, 'pdf_id' => $pdf->id]) : null,
+        ];
+    }
+
+    private function reportVersionsUrl($ot, $report, string $type, $last): string
+    {
+        return route('master.priorities.documents.versions', [
+            'ot' => $ot->id, 'type' => $type, 'report' => $report->id,
+            'before_version' => $last->version, 'before_id' => $last->id,
+        ]);
     }
 }
