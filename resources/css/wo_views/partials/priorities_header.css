@@ -1,6 +1,8 @@
 /* ── Encabezado Estilo Excel GIS ────────────────────────────────── */
 .excel-header {
     display: flex;
+    width: 100%;
+    min-width: 1360px;
     border: 2px solid #000000;
     margin-bottom: -1px;
     background-color: #ffffff;
@@ -14,7 +16,8 @@
 }
 
 .header-logo {
-    width: 220px;
+    width: clamp(140px, 14%, 220px);
+    flex-shrink: 0;
     background-color: #ffffff;
     padding: 6px 10px;
     border-right: 2px solid #000000;
@@ -26,63 +29,74 @@
 .header-logo img {
     max-width: 140px;
     max-height: 40px;
+    object-fit: contain;
 }
 
 .header-title {
-    flex-grow: 1;
+    flex: 1 1 auto;
+    min-width: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     border-right: 2px solid #000000;
     background-color: var(--gis-blue);
     color: #ffffff;
+    padding: 0 12px;
 }
 
 .header-title h1 {
     font-family: "Poppins", sans-serif;
-    letter-spacing: 10px;
-    font-size: 26px;
+    letter-spacing: clamp(4px, 0.7vw, 10px);
+    font-size: clamp(18px, 1.8vw, 26px);
     font-weight: 800;
     margin: 0;
+    white-space: nowrap;
 }
 
 .header-week {
-    width: 190px;
+    width: clamp(160px, 15%, 210px);
+    flex-shrink: 0;
     border-right: 2px solid #000000;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 6px;
+    padding: 6px 8px;
     background-color: var(--gis-green);
     color: #ffffff;
+    text-align: center;
 }
 
 .header-week h2 {
-    font-size: 16px;
+    font-size: clamp(13px, 1.1vw, 16px);
     font-weight: 800;
     margin: 0 0 2px 0;
+    white-space: nowrap;
 }
 
 .header-week p {
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 600;
     margin: 0;
-    letter-spacing: 1px;
+    letter-spacing: 0.8px;
+    white-space: nowrap;
 }
 
 .header-date {
-    width: 280px;
+    width: clamp(200px, 18%, 280px);
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 6px;
+    padding: 6px 10px;
     background-color: var(--gis-gray);
     color: #ffffff;
+    text-align: center;
 }
 
 .header-date h3 {
-    font-size: 14px;
+    font-size: clamp(12px, 1vw, 14px);
     font-weight: 600;
     margin: 0;
+    white-space: nowrap;
 }
