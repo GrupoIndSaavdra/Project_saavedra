@@ -194,8 +194,12 @@
     </div> {{-- FIN DEL RD-SHEET-CONTAINER --}}
 
     {{-- TABLA DE VERSIONES DE PDF --}}
+    @php
+        $pdfsOrdenados = $pdfs->sortByDesc('version')->sortByDesc('created_at')->values();
+        $olderPdfsCount = max(0, $pdfsOrdenados->count() - 1);
+    @endphp
     <div class="alm-table-card" id="pdf-versions-container"
-        style="margin-top: 1.5rem; margin-bottom: 2rem; {{ $pdfs->count() > 0 ? '' : 'display: none;' }}">
+        style="margin-top: 1.5rem; margin-bottom: 2rem; {{ $pdfsOrdenados->count() > 0 ? '' : 'display: none;' }}">
         <div class="alm-table-header">
             <h2>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="vertical-align: middle; margin-right: 8px;"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
@@ -215,8 +219,8 @@
                         </tr>
                     </thead>
                     <tbody id="pdf-versions-tbody">
-                        @foreach($pdfs as $pdf)
-                            <tr>
+                        @foreach($pdfsOrdenados as $pdf)
+                            <tr class="{{ $loop->first ? 'pdf-version-latest' : 'pdf-version-older' }}" {!! $loop->first ? '' : 'style="display: none;"' !!}>
                                 <td style="font-weight: bold; color: #d32f2f;">V{{ $pdf->version }}</td>
                                 <td>{{ $pdf->nombre_archivo }}</td>
                                 <td>{{ $pdf->creador ? $pdf->creador->nombre . ' ' . $pdf->creador->a_paterno : 'Sistema' }}</td>
@@ -234,6 +238,19 @@
                     </tbody>
                 </table>
             </div>
+
+            @if($olderPdfsCount > 0)
+                <div class="ri-older-versions-bar">
+                    <button type="button"
+                        id="btn-toggle-older-pdfs"
+                        class="ri-older-versions-tab"
+                        data-older-count="{{ $olderPdfsCount }}"
+                        aria-expanded="false">
+                        <span class="ri-older-tab-chevron">▾</span>
+                        <span class="ri-older-tab-text">Ver más ({{ $olderPdfsCount }} {{ $olderPdfsCount === 1 ? 'versión anterior' : 'versiones anteriores' }})</span>
+                    </button>
+                </div>
+            @endif
         </div>
     </div>
 
@@ -262,6 +279,7 @@
     @endif
     window.riReporte = {
         id:          {{ $reporte->id }},
+        userId:      {{ (int) auth()->id() }},
         formato:     @json($reporte->formato),
         totalPiezas: {{ $totalPiezas }},
     };

@@ -12,6 +12,22 @@ function initAppMenu() {
     let profile = profileEl.value;
     createMenu(profile);
 
+    // Limpiar borradores temporales de sesión al cerrar sesión desde cualquier pantalla
+    document.querySelectorAll("a.btn-close-session").forEach((link) => {
+        if (link.href && link.href.includes("logout")) {
+            link.addEventListener("click", () => {
+                try {
+                    const keys = [];
+                    for (let i = 0; i < sessionStorage.length; i++) {
+                        const k = sessionStorage.key(i);
+                        if (k && k.startsWith("ri_salidas_draft_")) keys.push(k);
+                    }
+                    keys.forEach((k) => sessionStorage.removeItem(k));
+                } catch (_) { }
+            });
+        }
+    });
+
     let closeTimer = null;
 
     if (btn_open && nav) {

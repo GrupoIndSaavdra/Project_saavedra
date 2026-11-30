@@ -1183,3 +1183,37 @@ table.alm-table {
 
 .hidden { display: none !important; }
 .d-text-center { text-align: center; }
+
+/* Pestañita inferior izquierda para versiones anteriores de PDF */
+.ri-older-versions-bar {
+    display: flex;
+    justify-content: flex-start;
+    margin: 10px -15px -15px -15px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.ri-older-versions-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 16px;
+    border: none;
+    border-right: 1px solid rgba(3, 57, 102, 0.22);
+    border-radius: 0 10px 0 7px;
+    background: linear-gradient(135deg, #033966 0%, #05508f 100%);
+    color: #ffffff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.18s ease, padding-right 0.18s ease;
+}
+
+.ri-older-versions-tab:hover {
+    background: linear-gradient(135deg, #022a4d 0%, #033966 100%);
+    padding-right: 20px;
+}
+
+.ri-older-tab-chevron {
+    font-size: 0.88rem;
+    line-height: 1;
+}

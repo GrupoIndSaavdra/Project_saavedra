@@ -252,11 +252,13 @@ class RInternoSalidasController extends Controller
             return response()->json(['error' => 'Sin permisos'], 403);
         }
 
+        $maxValor = $request->input('campo') === 'descripcion' ? 250 : 100;
+
         $request->validate([
             'reporte_id' => 'required|integer|exists:r_interno_salidas,id',
             'numero_pieza' => 'required|integer|min:1',
             'campo' => 'required|in:valor_simple,valor_90,valor_lp,descripcion',
-            'valor' => 'nullable|string|max:100',
+            'valor' => "nullable|string|max:{$maxValor}",
         ]);
 
         try {
