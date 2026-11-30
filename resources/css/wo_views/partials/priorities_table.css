@@ -5,6 +5,7 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     border-radius: 12px;
     box-shadow: none;
     background-color: transparent;
@@ -31,6 +32,7 @@
 
 .excel-table {
     width: 100%;
+    min-width: 1360px;
     border-collapse: collapse;
     border: 2px solid #000000;
     table-layout: fixed;
@@ -110,37 +112,40 @@
     width: 170px;
 }
 .col-cantidades {
-    width: 75px;
+    width: 82px;
 }
 .col-piezas {
-    width: 110px;
+    width: 112px;
 }
 .col-forma {
-    width: 65px;
+    width: 68px;
 }
 .col-prov {
-    width: 85px;
+    width: 96px;
 }
 .col-material {
-    width: 80px;
+    width: 84px;
 }
 .col-fecha-fund {
-    width: 85px;
+    width: 90px;
 }
 .col-fecha-tec {
-    width: 85px;
+    width: 86px;
 }
 .col-semana {
-    width: 58px;
+    width: 66px;
 }
 .col-fecha-mex {
-    width: 85px;
+    width: 86px;
 }
 .col-fecha-prom {
-    width: 85px;
+    width: 92px;
 }
 .col-obs {
-    width: 90px;
+    width: 106px;
+}
+.col-documents {
+    width: 96px;
 }
 .col-pzas {
     width: 45px;

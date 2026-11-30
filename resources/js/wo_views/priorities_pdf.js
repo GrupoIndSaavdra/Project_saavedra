@@ -35,7 +35,7 @@ function exportTableToExcel(tableID, filename = '') {
     thead.querySelectorAll('.no-print, .col-drag, .col-select').forEach(function(el) {
         el.remove();
     });
-    tbody.querySelectorAll('.no-print, .cell-drag, .col-select').forEach(function(el) {
+    tbody.querySelectorAll('.no-print, .cell-drag, .col-select, tr.week-section-divider').forEach(function(el) {
         el.remove();
     });
 
@@ -177,9 +177,9 @@ function exportTableToExcel(tableID, filename = '') {
         <col style="width: 120px;">  <!-- 11. FECHA ENTREGA PROV FUNDICION -->
         <col style="width: 110px;">  <!-- 12. FECHA ENTREGA TECAMAC -->
         <col style="width: 75px;">   <!-- 13. N° DE SEMANA -->
-        <col style="width: 110px;">  <!-- 14. FECHA ENTREGA MEXICO -->
-        <col style="width: 115px;">  <!-- 15. FECHA PROMETIDA ENTREGA -->
-        <col style="width: 180px;">  <!-- 16. OBSERVACIONES -->
+        <col style="width: 115px;">  <!-- 14. FECHA ENTREGA MEXICO -->
+        <col style="width: 130px;">  <!-- 15. FECHA PROMETIDA ENTREGA -->
+        <col style="width: 185px;">  <!-- 16. OBSERVACIONES -->
     `;
     finalTable.appendChild(colgroup);
     finalTable.appendChild(thead);
@@ -215,7 +215,7 @@ function exportTableToExcel(tableID, filename = '') {
             <![endif]-->
             <style>
                 table { border-collapse: collapse; font-family: 'Calibri', Arial, sans-serif; font-size: 9.5pt; width: 100%; }
-                th, td { border: 1px solid #b0b0b0; vertical-align: middle; padding: 5px 6px; }
+                th, td { border: 1px solid #b0b0b0; vertical-align: middle; padding: 5px 6px; mso-number-format: "\@"; }
             </style>
         </head>
         <body>

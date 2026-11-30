@@ -169,7 +169,10 @@ if (!function_exists('safeDateParseDisplay')) {
                 @endphp
                 @if ($totalWosCount === 0)
                     <tr>
-                        <td colspan="{{ 17 + (int) $canEditPriorities + (int) (!$isReadOnly) }}" class="text-center p-4"
+                        @if ($canEditPriorities)
+                            <td class="col-select no-print" style="background-color: #ffffff; border-right: none;"></td>
+                        @endif
+                        <td colspan="{{ 17 + (int) (!$isReadOnly) }}" class="text-center p-4"
                             style="background-color: #ffffff; padding: 48px 20px !important;">
                             <div
                                 style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;">
@@ -186,10 +189,51 @@ if (!function_exists('safeDateParseDisplay')) {
                         </td>
                     </tr>
                 @else
+                    @php
+                        $activeCurrentWeek = (int) ($currentWeek ?? \Carbon\Carbon::now()->isoWeek());
+                        $activeRangeMode = (string) ($weekRange ?? 'current_future');
+                        $showSectionDividers = empty($startWeek) && empty($endWeek) && empty($otId);
+                        $tableVisibleCols = 17 + (int) (!$isReadOnly);
+                        $renderedSectionKey = null;
+                    @endphp
                     @foreach ($groupedWOs as $semana => $wos)
                         @php
                             $rowColor = getPastelColorForWeek($semana);
+                            if ($showSectionDividers) {
+                                if ($semana === 'Sin Semana') {
+                                    $sectionKey = 'unassigned';
+                                    $sectionTitle = 'SIN SEMANA ASIGNADA';
+                                    $sectionStyle = 'background: #e2e8f0; color: #1e293b; border-left: 5px solid #64748b;';
+                                } elseif ($activeRangeMode === 'current_past') {
+                                    $sectionKey = 'current_past';
+                                    $sectionTitle = 'SEMANAS ACTUAL A PASADAS (Sem ' . $activeCurrentWeek . ' → 1)';
+                                    $sectionStyle = 'background: #334155; color: #ffffff; border-left: 5px solid #f59e0b;';
+                                } elseif ((int) $semana >= $activeCurrentWeek) {
+                                    $sectionKey = 'current_future';
+                                    $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' → 52)';
+                                    $sectionStyle = 'background: #033966; color: #ffffff; border-left: 5px solid #0A8504;';
+                                } else {
+                                    $sectionKey = 'past';
+                                    $pastMaxWeek = max(1, $activeCurrentWeek - 1);
+                                    $sectionTitle = 'SEMANAS PASADAS (Sem ' . $pastMaxWeek . ' → 1)';
+                                    $sectionStyle = 'background: #475569; color: #ffffff; border-left: 5px solid #f59e0b;';
+                                }
+                            } else {
+                                $sectionKey = null;
+                            }
                         @endphp
+                        @if ($showSectionDividers && $sectionKey !== $renderedSectionKey)
+                            @php $renderedSectionKey = $sectionKey; @endphp
+                            <tr class="week-section-divider" data-section="{{ $sectionKey }}">
+                                @if ($canEditPriorities)
+                                    <td class="col-select no-print" style="{{ $sectionStyle }} border-right: none; padding: 0;"></td>
+                                @endif
+                                <td colspan="{{ $tableVisibleCols }}"
+                                    style="{{ $sectionStyle }} text-align: center; padding: 10px 14px; font-weight: 800; font-size: 15px; letter-spacing: 1.5px; text-transform: uppercase;">
+                                    {{ $sectionTitle }}
+                                </td>
+                            </tr>
+                        @endif
                         @foreach ($wos as $wo)
                             @php
                                 $isInactive = $wo->clases->where('finalizada', 0)->count() === 0;

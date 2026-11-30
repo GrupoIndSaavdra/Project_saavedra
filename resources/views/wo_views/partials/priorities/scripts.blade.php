@@ -1154,8 +1154,24 @@
 
                 renumberRows();
 
-                var prevRow = activeDragRow.previousElementSibling;
-                var nextRow = activeDragRow.nextElementSibling;
+                function getPrevDataRow(el) {
+                    var cur = el ? el.previousElementSibling : null;
+                    while (cur && !cur.classList.contains('pm-table-row')) {
+                        cur = cur.previousElementSibling;
+                    }
+                    return cur;
+                }
+
+                function getNextDataRow(el) {
+                    var cur = el ? el.nextElementSibling : null;
+                    while (cur && !cur.classList.contains('pm-table-row')) {
+                        cur = cur.nextElementSibling;
+                    }
+                    return cur;
+                }
+
+                var prevRow = getPrevDataRow(activeDragRow);
+                var nextRow = getNextDataRow(activeDragRow);
 
                 function extractWeek(r) {
                     if (!r) return null;
@@ -1195,24 +1211,105 @@
 
                 var targetW = sameTargetWeek || wNext || wPrev || currentW || 1;
 
-                // Calcular rango lógico permitido de semanas para la posición donde se soltó la OT
+                // Permitir asignar cualquier semana (1-52); al confirmar, la fila se acomodará exactamente en su semana
                 var startW = 1;
                 var endW = 52;
 
-                if (wPrev !== null && wNext !== null) {
-                    var minB = Math.min(wPrev, wNext);
-                    var maxB = Math.max(wPrev, wNext);
-                    if (currentW) {
-                        startW = Math.min(minB, currentW);
-                        endW = Math.max(maxB, currentW);
-                    } else {
-                        startW = minB;
-                        endW = maxB;
+                var activeWeekRange = @json($weekRange ?? 'current_future');
+                var currentIsoWeek = @json($currentWeek ?? (int) now()->isoWeek());
+                var hasManualWeekRange = @json(!empty($startWeek) || !empty($endWeek));
+                var manualStartWeek = @json(!empty($startWeek) ? (int) $startWeek : null);
+                var manualEndWeek = @json(!empty($endWeek) ? (int) $endWeek : null);
+
+                function weekSortKey(w) {
+                    if (w === null || isNaN(w) || w <= 0) return 9999;
+                    if (hasManualWeekRange) return w;
+                    if (activeWeekRange === 'current_past') return 100 - w;
+                    if (activeWeekRange === 'all') {
+                        return (w >= currentIsoWeek) ? w : (200 - w);
                     }
-                } else {
-                    // Si se coloca como primera, antes de la semana 1, o junto a una fila con "-", permitir todas las semanas (1-52)
-                    startW = 1;
-                    endW = 52;
+                    return w; // current_future: ascendente (actual → 52)
+                }
+
+                function isWeekOutsideActiveView(targetWeekNum) {
+                    if (hasManualWeekRange) {
+                        if (manualStartWeek !== null && targetWeekNum < manualStartWeek) return true;
+                        if (manualEndWeek !== null && targetWeekNum > manualEndWeek) return true;
+                        return false;
+                    }
+                    if (activeWeekRange === 'current_future' && targetWeekNum < currentIsoWeek) {
+                        return true;
+                    }
+                    if (activeWeekRange === 'current_past' && targetWeekNum > currentIsoWeek) {
+                        return true;
+                    }
+                    return false;
+                }
+
+                function repositionRowByWeek(movedRow, assignedWeek) {
+                    var targetWeekNum = parseInt(assignedWeek, 10);
+                    if (isNaN(targetWeekNum) || targetWeekNum <= 0) return;
+
+                    var targetKey = weekSortKey(targetWeekNum);
+                    var prevDataRow = getPrevDataRow(movedRow);
+                    var nextDataRow = getNextDataRow(movedRow);
+                    var prevW = extractWeek(prevDataRow);
+                    var nextW = extractWeek(nextDataRow);
+
+                    var prevOk = (prevDataRow === null) || (weekSortKey(prevW) <= targetKey);
+                    var nextOk = (nextDataRow === null) || (weekSortKey(nextW) >= targetKey);
+
+                    if (prevOk && nextOk) {
+                        renumberRows();
+                        return;
+                    }
+
+                    // Reubicar automáticamente en el bloque de assignedWeek respetando el orden activo
+                    var tbody = movedRow.parentNode;
+                    var rows = Array.from(tbody.querySelectorAll('tr.pm-table-row')).filter(function(r) {
+                        return r !== movedRow;
+                    });
+
+                    var insertBeforeRow = null;
+                    for (var i = 0; i < rows.length; i++) {
+                        var rw = extractWeek(rows[i]);
+                        if (weekSortKey(rw) > targetKey) {
+                            insertBeforeRow = rows[i];
+                            break;
+                        }
+                    }
+
+                    if (insertBeforeRow) {
+                        tbody.insertBefore(movedRow, insertBeforeRow);
+                    } else {
+                        tbody.appendChild(movedRow);
+                    }
+                    renumberRows();
+                }
+
+                function applyWeekMoveResult(movedRow, targetOtId, assignedWeek) {
+                    var targetWeekNum = parseInt(assignedWeek, 10);
+                    if (isWeekOutsideActiveView(targetWeekNum)) {
+                        movedRow.remove();
+                        renumberRows();
+                        var destLabel = (activeWeekRange === 'current_future' && !hasManualWeekRange)
+                            ? 'Semana actual a pasadas'
+                            : ((activeWeekRange === 'current_past' && !hasManualWeekRange)
+                                ? 'Semana actual a futuras'
+                                : 'Todas las semanas');
+                        if (typeof window.gisToast === 'function') {
+                            window.gisToast('OT #' + targetOtId + ' movida a Semana ' + targetWeekNum + ' (visible en "' + destLabel + '")', 'info');
+                        }
+                        autoSaveTablePriorities(targetOtId, targetWeekNum, 1200);
+                        return;
+                    }
+
+                    if (semanaCell) {
+                        semanaCell.textContent = targetWeekNum;
+                    }
+                    applyRowBg(movedRow, targetWeekNum);
+                    repositionRowByWeek(movedRow, targetWeekNum);
+                    autoSaveTablePriorities(targetOtId, targetWeekNum);
                 }
 
                 var optionsHtml = '';
@@ -1306,12 +1403,7 @@
                         }
                     }).then(function(result) {
                         if (result.isConfirmed && result.value) {
-                            var newWeek = result.value;
-                            if (semanaCell) {
-                                semanaCell.textContent = newWeek;
-                            }
-                            applyRowBg(activeDragRow, newWeek);
-                            autoSaveTablePriorities(otId, newWeek);
+                            applyWeekMoveResult(activeDragRow, otId, result.value);
                         } else {
                             // Revertir cambio si se cancela
                             if (originalNextSibling) {
@@ -1328,9 +1420,7 @@
                     if (promptWeek && promptWeek.trim() !== '') {
                         var parsedW = parseInt(promptWeek.replace(/[^0-9]/g, ''), 10);
                         if (parsedW > 0 && parsedW <= 52) {
-                            if (semanaCell) semanaCell.textContent = parsedW;
-                            applyRowBg(activeDragRow, parsedW);
-                            autoSaveTablePriorities(otId, parsedW);
+                            applyWeekMoveResult(activeDragRow, otId, parsedW);
                         } else {
                             alert("Semana inválida. Se cancela el movimiento.");
                             if (originalNextSibling) {
@@ -1354,17 +1444,17 @@
             row.addEventListener('dragend', function() {
                 row.draggable = false;
                 row.classList.remove('is-row-dragging');
-                document.querySelectorAll('#prioritiesTable tbody tr').forEach(function(r) {
+                document.querySelectorAll('#prioritiesTable tbody tr.pm-table-row').forEach(function(r) {
                     r.classList.remove('drag-over-top', 'drag-over-bottom', 'is-row-dragging');
                 });
                 draggedRow = null;
             });
         }
 
-        document.querySelectorAll('#prioritiesTable tbody tr').forEach(initRowDrag);
+        document.querySelectorAll('#prioritiesTable tbody tr.pm-table-row').forEach(initRowDrag);
 
         function renumberRows() {
-            var rows = document.querySelectorAll('#prioritiesTable tbody tr');
+            var rows = document.querySelectorAll('#prioritiesTable tbody tr.pm-table-row');
             rows.forEach(function(r, index) {
                 var numCell = r.querySelector('.cell-row-num');
                 if (numCell) {
@@ -1373,7 +1463,7 @@
             });
         }
 
-        function autoSaveTablePriorities(updatedOtId, updatedWeek) {
+        function autoSaveTablePriorities(updatedOtId, updatedWeek, reloadDelayMs) {
             if (isSavingPriorities) {
                 savePrioritiesPending = true;
                 return;
@@ -1383,7 +1473,7 @@
 
             updateTableStatus('saving');
 
-            var rows = document.querySelectorAll('#prioritiesTable tbody tr');
+            var rows = document.querySelectorAll('#prioritiesTable tbody tr.pm-table-row');
             var priorities = [];
             rows.forEach(function(r, index) {
                 var otId = r.dataset.otId;
@@ -1398,6 +1488,16 @@
                     priorities.push(item);
                 }
             });
+
+            if (updatedOtId && updatedWeek && !priorities.some(function(p) {
+                return String(p.ot_id) === String(updatedOtId);
+            })) {
+                priorities.push({
+                    ot_id: updatedOtId,
+                    prioridad: priorities.length + 1,
+                    semana_entrega_cliente: updatedWeek
+                });
+            }
 
             var csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
 
@@ -1421,7 +1521,7 @@
                         updateTableStatus('saved');
                         setTimeout(function() {
                             window.location.reload();
-                        }, 300);
+                        }, typeof reloadDelayMs === 'number' ? reloadDelayMs : 300);
                     } else {
                         updateTableStatus('error');
                     }

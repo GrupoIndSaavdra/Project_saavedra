@@ -11,7 +11,11 @@
         <h1>PRIORIDADES</h1>
     </div>
     <div class="header-week">
-        @if (!empty($startWeek) && !empty($endWeek) && $startWeek == $endWeek)
+        @if (($weekRange ?? '') === 'current_future')
+            <h2>SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-52</h2>
+        @elseif(($weekRange ?? '') === 'current_past')
+            <h2>SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-1</h2>
+        @elseif (!empty($startWeek) && !empty($endWeek) && $startWeek == $endWeek)
             <h2>SEMANA {{ $startWeek }}</h2>
         @elseif(!empty($startWeek) || !empty($endWeek))
             <h2>SEMANAS {{ $startWeek ?? 1 }}-{{ $endWeek ?? 52 }}</h2>
