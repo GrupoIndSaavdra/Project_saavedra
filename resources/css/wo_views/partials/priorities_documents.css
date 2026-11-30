@@ -37,6 +37,22 @@
     line-clamp: unset;
 }
 .priority-document-detail { color: var(--gis-gray); text-align: center; overflow-wrap: anywhere; }
+.priority-document-history { width: 100%; text-align: left; }
+.priority-document-history > summary { color: var(--gis-blue); }
+.priority-document-history-grid { grid-template-columns: minmax(0, 1fr); }
+.priority-version-load-more {
+    display: block;
+    margin: 0 16px 16px;
+    padding: 6px 0;
+    border: 0;
+    background: transparent;
+    color: var(--gis-blue);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.priority-version-load-more:disabled { cursor: wait; opacity: 0.6; }
 .priority-document-card .file-actions a { text-decoration: none; }
 .priority-document-card .file-actions a:focus-visible { outline: 3px solid var(--gis-blue); outline-offset: 3px; }
 .priority-missing-alert {
