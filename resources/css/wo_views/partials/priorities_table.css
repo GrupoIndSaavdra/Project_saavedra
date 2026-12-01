@@ -72,6 +72,8 @@
     text-align: center;
     font-size: 10.5px;
     letter-spacing: 0.5px;
+    overflow-wrap: break-word;
+    word-break: break-word;
 }
 
 .excel-table th.col-fecha-prom {
@@ -94,10 +96,10 @@
 
 /* Ancho de columnas */
 .col-drag {
-    width: 38px;
+    width: 48px;
 }
 .col-num {
-    width: 28px;
+    width: 32px;
 }
 .col-ot {
     width: 68px;
@@ -275,6 +277,29 @@ tr.drag-over-bottom td {
 
 .cell-semana {
     font-weight: 800;
+    line-height: 1.15;
+}
+
+.cell-semana-editable {
+    cursor: pointer;
+    transition: box-shadow 0.15s ease;
+}
+
+.cell-semana-editable:hover {
+    box-shadow: inset 0 0 0 9999px rgba(3, 57, 102, 0.08);
+}
+
+.week-year-badge {
+    display: inline-block;
+    margin-top: 2px;
+    padding: 1px 5px;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    color: #ffffff;
+    background-color: #033966;
+    border-radius: 4px;
+    line-height: 1.25;
 }
 
 /* Columna de selección en la tabla */

@@ -152,7 +152,16 @@
                                 @endforeach
                             </div>
                         </td>
-                        <td data-sort-value="{{ $rep->inspector?->nombre ?? '' }}">{{ $rep->inspector?->nombre ?? '—' }}</td>
+                        @php
+                            $repInspectorFull = $rep->inspector
+                                ? trim(implode(' ', array_filter([
+                                    $rep->inspector->nombre ?? '',
+                                    $rep->inspector->a_paterno ?? '',
+                                    $rep->inspector->a_materno ?? '',
+                                ])))
+                                : '';
+                        @endphp
+                        <td data-sort-value="{{ $repInspectorFull }}">{{ $repInspectorFull ?: '—' }}</td>
                         <td data-sort-value="{{ $rep->fecha_inicio ?? '9999-99-99' }}">
                             @if($rep->fecha_inicio)
                                 {{ \Carbon\Carbon::parse($rep->fecha_inicio)->format('d/m/Y') }}

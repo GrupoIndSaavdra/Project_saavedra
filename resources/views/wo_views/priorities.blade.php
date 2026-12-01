@@ -190,7 +190,9 @@ if (!function_exists('safeDateParseDisplay')) {
                     </tr>
                 @else
                     @php
-                        $activeCurrentWeek = (int) ($currentWeek ?? \Carbon\Carbon::now()->isoWeek());
+                        $activeCurrentYear = (int) ($currentYear ?? \Carbon\Carbon::now()->year);
+                        $activeCurrentWeek = (int) ($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
+                        $activeCurrentKey = (int) ($currentWeekKey ?? (($activeCurrentYear * 100) + $activeCurrentWeek));
                         $activeRangeMode = (string) ($weekRange ?? 'current_future');
                         $showSectionDividers = empty($startWeek) && empty($endWeek) && empty($otId);
                         $tableVisibleCols = 17 + (int) (!$isReadOnly);
@@ -199,6 +201,11 @@ if (!function_exists('safeDateParseDisplay')) {
                     @foreach ($groupedWOs as $semana => $wos)
                         @php
                             $rowColor = getPastelColorForWeek($semana);
+                            $semanaGroupParsed = ($semana === 'Sin Semana')
+                                ? null
+                                : \App\Models\Orden_trabajo::parsePriorityWeek((string) $semana, null, $activeCurrentYear);
+                            $semanaGroupKey = $semanaGroupParsed['key'] ?? null;
+
                             if ($showSectionDividers) {
                                 if ($semana === 'Sin Semana') {
                                     $sectionKey = 'unassigned';
@@ -208,9 +215,9 @@ if (!function_exists('safeDateParseDisplay')) {
                                     $sectionKey = 'current_past';
                                     $sectionTitle = 'SEMANAS ACTUAL A PASADAS (Sem ' . $activeCurrentWeek . ' → 1)';
                                     $sectionStyle = 'background: #334155; color: #ffffff; border-left: 5px solid #f59e0b;';
-                                } elseif ((int) $semana >= $activeCurrentWeek) {
+                                } elseif ($semanaGroupKey !== null && $semanaGroupKey >= $activeCurrentKey) {
                                     $sectionKey = 'current_future';
-                                    $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' → 52)';
+                                    $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' ' . $activeCurrentYear . ' → ' . ($activeCurrentYear + 1) . ')';
                                     $sectionStyle = 'background: #033966; color: #ffffff; border-left: 5px solid #0A8504;';
                                 } else {
                                     $sectionKey = 'past';
@@ -683,8 +690,28 @@ if (!function_exists('safeDateParseDisplay')) {
                                         </td>
                                     @endif
                                 @endif
-                                <td class="text-center font-large font-bold cell-semana">
-                                    {{ $wo->semana_entrega_cliente }}</td>
+                                @php
+                                    $woWeekDisplay = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
+                                        $wo->semana_entrega_cliente,
+                                        $wo->fecha_entrega_cliente,
+                                        $activeCurrentYear
+                                    );
+                                @endphp
+                                <td class="text-center font-large font-bold cell-semana {{ !$isReadOnly ? 'cell-semana-editable' : '' }}"
+                                    data-week-code="{{ $woWeekDisplay['code'] ?? '' }}"
+                                    data-week-num="{{ $woWeekDisplay['week'] ?? '' }}"
+                                    data-week-year="{{ $woWeekDisplay['year'] ?? '' }}"
+                                    @if (!$isReadOnly)
+                                        title="Clic para cambiar semana y año"
+                                        onclick="openDirectWeekModal(this, '{{ $wo->id }}')"
+                                    @endif>
+                                    @if ($woWeekDisplay)
+                                        <span class="week-num-val">{{ $woWeekDisplay['week'] }}</span>
+                                        @if ($woWeekDisplay['showYear'])
+                                            <span class="week-year-badge">{{ $woWeekDisplay['year'] }}</span>
+                                        @endif
+                                    @endif
+                                </td>
                                 @php
                                     $classMexDates = $sortedClases
                                         ->map(function ($cl) use ($wo) {

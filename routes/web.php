@@ -121,7 +121,6 @@ Route::controller(WOController::class)->group(function () {
     Route::middleware(['auth', 'perfil:1,2,3,4,5,6,7,8,10'])->group(function () {
         Route::get('/piecesInProgress', 'showViewPiecesInProgress')->name('showPiecesInProgress');
         Route::get('/finishOrder/{wOrderName}/{className}', 'finishOrder')->name('finishOrder'); //Finalizar pedido
-        Route::get('/show_panelWO', 'show_panelWO')->name('show_panelWO');
         Route::get('/piecesInProgress/ptaCard/{otId}/{claseId}', 'getPtaCardData')->name('ptaCardData'); // AJAX endpoint para card PTA
         Route::get('/piecesInProgress/fundicionChecklist/{otId}/{className?}', 'getFundicionChecklist')->name('fundicionChecklistData'); // AJAX endpoint para checklist de fundición
         Route::get('/piecesInProgress/planeacionChecklist/{otId}', 'getPlaneacionChecklist')->name('planeacionChecklistData'); // AJAX endpoint para checklist de planeación
@@ -228,9 +227,6 @@ Route::middleware(['auth', 'perfil:1,3,5,10'])->controller(\App\Http\Controllers
     Route::post('/piecesOccupied/destroy', 'destroy')->name('piecesOccupied.destroy');
     Route::post('/piecesOccupied/logs', 'getLogs')->name('piecesOccupied.logs');
 });
-
-//Rutas para el controlador de ProgressPanelController
-Route::middleware(['auth', 'perfil:1,2,3,10'])->get('/panel-progreso', fn() => view('wo_views.progressPanel_wo'))->name('panelProgreso');
 
 /* ===========================
    Tracking Soldadura - NUEVO SISTEMA

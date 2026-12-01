@@ -2,11 +2,12 @@
 
 namespace App\Models;
 
-use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
+use App\Models\Moldura;
 use App\Models\PtaResultado;
 use App\Models\SoldaduraPTA;
-use App\Models\Moldura;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * @property string           $id
@@ -96,5 +97,110 @@ class Orden_trabajo extends Model
     public function clases()
     {
         return $this->hasMany(\App\Models\Clase::class, 'id_ot');
+    }
+
+    /**
+     * Calcula el número de semana calendario (1..53) para una fecha dada
+     * bajo el esquema lunes–domingo acotado al año (1 ene → primer domingo = Semana 1).
+     */
+    public static function calendarWeekForDate(?Carbon $date = null): int
+    {
+        $d = ($date ? $date->copy() : Carbon::now())->startOfDay();
+        $jan1 = Carbon::create($d->year, 1, 1)->startOfDay();
+        $jan1Dow = $jan1->dayOfWeekIso; // 1 = lun .. 7 = dom
+        $firstSundayDay = 1 + (7 - $jan1Dow);
+
+        if ($d->month === 1 && $d->day <= $firstSundayDay) {
+            return 1;
+        }
+
+        $week2Start = Carbon::create($d->year, 1, $firstSundayDay)->addDay()->startOfDay();
+
+        return 2 + intdiv((int) $week2Start->diffInDays($d), 7);
+    }
+
+    /**
+     * Devuelve la cantidad total de semanas calendario (52 o 53) de un año dado.
+     */
+    public static function calendarWeeksInYear(int $year): int
+    {
+        return self::calendarWeekForDate(Carbon::create($year, 12, 31));
+    }
+
+    /**
+     * Parsea un valor de `semana_entrega_cliente` en formato con año ("2027-S01", "1/2027")
+     * o legado ("49", "Semana 49"), devolviendo ['year', 'week', 'key', 'code'] o null.
+     */
+    public static function parsePriorityWeek(?string $raw, ?string $fechaEntrega = null, ?int $defaultYear = null): ?array
+    {
+        $str = trim((string) ($raw ?? ''));
+        if ($str === '') {
+            return null;
+        }
+
+        $year = null;
+        $week = null;
+
+        // Formatos explícitos con año: "2027-S01", "2027-W01", "2027-01", "2027/01"
+        if (preg_match('/^(\d{4})[\-\/\s]?[SWsw]?(\d{1,2})$/', $str, $m)) {
+            $year = (int) $m[1];
+            $week = (int) $m[2];
+        } elseif (preg_match('/^(\d{1,2})\s*[\/\-]\s*(\d{4})$/', $str, $m)) {
+            // Formato "1/2027" o "01-2027"
+            $week = (int) $m[1];
+            $year = (int) $m[2];
+        } else {
+            // Formato legado solo número: "49" o "Semana 49"
+            $digits = preg_replace('/[^0-9]/', '', $str);
+            if ($digits === '' || (int) $digits <= 0) {
+                return null;
+            }
+            $week = (int) $digits;
+
+            // Inferir año desde fecha_entrega_cliente si existe y es válida
+            if (! empty($fechaEntrega)) {
+                try {
+                    $cleanDate = str_replace('/', '-', trim($fechaEntrega));
+                    $year = (int) Carbon::parse($cleanDate)->year;
+                } catch (\Throwable $e) {
+                    $year = null;
+                }
+            }
+
+            if ($year === null) {
+                $year = $defaultYear ?? (int) Carbon::now()->year;
+            }
+        }
+
+        if ($week < 1 || $week > 53 || $year < 2000 || $year > 2100) {
+            return null;
+        }
+
+        return [
+            'year' => $year,
+            'week' => $week,
+            'key' => ($year * 100) + $week,
+            'code' => sprintf('%04d-S%02d', $year, $week),
+        ];
+    }
+
+    /**
+     * Formatea datos de visualización para una semana de prioridad.
+     * Muestra insignia de año solo si pertenece a un año distinto al actual.
+     */
+    public static function formatPriorityWeekDisplay(?string $raw, ?string $fechaEntrega = null, ?int $currentYear = null): ?array
+    {
+        $refYear = $currentYear ?? (int) Carbon::now()->year;
+        $parsed = self::parsePriorityWeek($raw, $fechaEntrega, $refYear);
+        if (! $parsed) {
+            return null;
+        }
+
+        $parsed['showYear'] = ($parsed['year'] !== $refYear);
+        $parsed['label'] = $parsed['showYear']
+            ? "Semana {$parsed['week']} ({$parsed['year']})"
+            : "Semana {$parsed['week']}";
+
+        return $parsed;
     }
 }

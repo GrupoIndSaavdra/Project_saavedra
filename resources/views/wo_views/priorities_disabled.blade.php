@@ -267,9 +267,20 @@
                                         @endif
                                     </div>
                                 </td>
+                                @php
+                                    $disabledWeekDisplay = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
+                                        $wo->semana_entrega_cliente,
+                                        $wo->fecha_entrega_cliente,
+                                        (int) ($currentYear ?? now()->year)
+                                    );
+                                @endphp
                                 <td class="text-center col-semana">
                                     <span class="week-pill-badge" style="background-color: rgba(0,0,0,0.06); padding: 2px 8px; border-radius: 4px; font-weight: 700;">
-                                        {{ $semana }}
+                                        @if ($disabledWeekDisplay)
+                                            {{ $disabledWeekDisplay['week'] }}@if ($disabledWeekDisplay['showYear']) <small style="font-size: 0.78em; color: #033966;">({{ $disabledWeekDisplay['year'] }})</small>@endif
+                                        @else
+                                            {{ $semana }}
+                                        @endif
                                     </span>
                                 </td>
                                 <td class="col-fecha-mex text-center">

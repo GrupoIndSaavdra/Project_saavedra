@@ -108,17 +108,26 @@
                 <h1 style="font-family: 'Algerian', serif; font-size: 20px; letter-spacing: 4px; margin: 0;">{{ $pdfTitle ?? 'PRIORIDADES' }}</h1>
             </td>
             <td style="width: 20%; border: 2px solid #000000; background-color: #0A8504; color: #ffffff; text-align: center; vertical-align: middle; padding: 4px;">
+                @php
+                    $pdfCurrentYear = (int) ($currentYear ?? \Carbon\Carbon::now()->year);
+                    $pdfCurrentWeek = (int) ($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
+                    $pdfStart = \App\Models\Orden_trabajo::formatPriorityWeekDisplay($startWeek ?? null, null, $pdfCurrentYear);
+                    $pdfEnd = \App\Models\Orden_trabajo::formatPriorityWeekDisplay($endWeek ?? null, null, $pdfCurrentYear);
+                    $fmtPdfPart = static fn (?array $p, string $fallback) => $p
+                        ? ($p['showYear'] ? "{$p['week']} ({$p['year']})" : (string) $p['week'])
+                        : $fallback;
+                @endphp
                 <h2 style="font-size: 13px; margin: 0; font-family: Arial, sans-serif;">
                     @if(($weekRange ?? '') === 'current_future')
-                        SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-52
+                        SEM {{ $pdfCurrentWeek }} - FUTURAS
                     @elseif(($weekRange ?? '') === 'current_past')
-                        SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-1
-                    @elseif(!empty($startWeek) && !empty($endWeek) && $startWeek == $endWeek)
-                        SEMANA {{ $startWeek }}
-                    @elseif(!empty($startWeek) || !empty($endWeek))
-                        SEMANAS {{ $startWeek ?? 1 }}-{{ $endWeek ?? 52 }}
+                        SEMANAS {{ $pdfCurrentWeek }}-1
+                    @elseif($pdfStart && $pdfEnd && $pdfStart['code'] === $pdfEnd['code'])
+                        SEMANA {{ $fmtPdfPart($pdfStart, '') }}
+                    @elseif($pdfStart || $pdfEnd)
+                        SEMANAS {{ $fmtPdfPart($pdfStart, '1') }}-{{ $fmtPdfPart($pdfEnd, '53') }}
                     @else
-                        SEMANA {{ \Carbon\Carbon::now()->isoWeek() }}
+                        SEMANA {{ $pdfCurrentWeek }}
                     @endif
                 </h2>
                 <p style="font-size: 9px; margin: 2px 0 0 0; font-family: Arial, sans-serif;">REPORTE GENERAL</p>
@@ -171,7 +180,9 @@
                 </tr>
             @else
                 @php
-                    $activeCurrentWeek = (int) ($currentWeek ?? \Carbon\Carbon::now()->isoWeek());
+                    $activeCurrentYear = (int) ($currentYear ?? \Carbon\Carbon::now()->year);
+                    $activeCurrentWeek = (int) ($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
+                    $activeCurrentKey = (int) ($currentWeekKey ?? (($activeCurrentYear * 100) + $activeCurrentWeek));
                     $activeRangeMode = (string) ($weekRange ?? 'current_future');
                     $showSectionDividers = empty($startWeek) && empty($endWeek);
                     $renderedSectionKey = null;
@@ -179,6 +190,11 @@
                 @foreach($groupedWOs as $semana => $wos)
                 @php
                     $rowColor = getPastelColorForWeek($semana);
+                    $pdfGroupParsed = ($semana === 'Sin Semana')
+                        ? null
+                        : \App\Models\Orden_trabajo::parsePriorityWeek((string) $semana, null, $activeCurrentYear);
+                    $pdfGroupKey = $pdfGroupParsed['key'] ?? null;
+
                     if ($showSectionDividers) {
                         if ($semana === 'Sin Semana') {
                             $sectionKey = 'unassigned';
@@ -188,9 +204,9 @@
                             $sectionKey = 'current_past';
                             $sectionTitle = 'SEMANAS ACTUAL A PASADAS (Sem ' . $activeCurrentWeek . ' - 1)';
                             $sectionStyle = 'background-color: #334155; color: #ffffff;';
-                        } elseif ((int) $semana >= $activeCurrentWeek) {
+                        } elseif ($pdfGroupKey !== null && $pdfGroupKey >= $activeCurrentKey) {
                             $sectionKey = 'current_future';
-                            $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' - 52)';
+                            $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' ' . $activeCurrentYear . ' - ' . ($activeCurrentYear + 1) . ')';
                             $sectionStyle = 'background-color: #033966; color: #ffffff;';
                         } else {
                             $sectionKey = 'past';
@@ -307,7 +323,21 @@
                             @php $singleTecDate = $uniqueTecDates->first() ?? $wo->entrega_tecamac; @endphp
                             <td>{{ safeDateParseDisplay($singleTecDate) }}</td>
                         @endif
-                        <td><strong>{{ $wo->semana_entrega_cliente }}</strong></td>
+                        @php
+                            $pdfWoWeek = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
+                                $wo->semana_entrega_cliente,
+                                $wo->fecha_entrega_cliente,
+                                $activeCurrentYear
+                            );
+                        @endphp
+                        <td>
+                            @if($pdfWoWeek)
+                                <strong>{{ $pdfWoWeek['week'] }}</strong>
+                                @if($pdfWoWeek['showYear'])
+                                    <div style="font-size: 6.5px; font-weight: bold; color: #033966; line-height: 1.1;">{{ $pdfWoWeek['year'] }}</div>
+                                @endif
+                            @endif
+                        </td>
                         @php
                             $classMexDates = $wo->clases->map(function($cl) use ($wo) {
                                 return !empty($cl->fecha_real) ? trim($cl->fecha_real) : (!empty($wo->fecha_real) ? trim($wo->fecha_real) : '');

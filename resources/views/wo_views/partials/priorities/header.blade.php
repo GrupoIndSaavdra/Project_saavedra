@@ -10,17 +10,26 @@
         @endif
         <h1>PRIORIDADES</h1>
     </div>
+    @php
+        $hdrCurrentYear = (int) ($currentYear ?? now()->year);
+        $hdrCurrentWeek = (int) ($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
+        $hdrStart = \App\Models\Orden_trabajo::formatPriorityWeekDisplay($startWeek ?? null, null, $hdrCurrentYear);
+        $hdrEnd = \App\Models\Orden_trabajo::formatPriorityWeekDisplay($endWeek ?? null, null, $hdrCurrentYear);
+        $fmtHdrPart = static fn (?array $p, string $fallback) => $p
+            ? ($p['showYear'] ? "{$p['week']} ({$p['year']})" : (string) $p['week'])
+            : $fallback;
+    @endphp
     <div class="header-week">
         @if (($weekRange ?? '') === 'current_future')
-            <h2>SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-52</h2>
+            <h2>SEM {{ $hdrCurrentWeek }} → FUTURAS</h2>
         @elseif(($weekRange ?? '') === 'current_past')
-            <h2>SEMANAS {{ $currentWeek ?? \Carbon\Carbon::now()->isoWeek() }}-1</h2>
-        @elseif (!empty($startWeek) && !empty($endWeek) && $startWeek == $endWeek)
-            <h2>SEMANA {{ $startWeek }}</h2>
-        @elseif(!empty($startWeek) || !empty($endWeek))
-            <h2>SEMANAS {{ $startWeek ?? 1 }}-{{ $endWeek ?? 52 }}</h2>
+            <h2>SEMANAS {{ $hdrCurrentWeek }}-1</h2>
+        @elseif ($hdrStart && $hdrEnd && $hdrStart['code'] === $hdrEnd['code'])
+            <h2>SEMANA {{ $fmtHdrPart($hdrStart, '') }}</h2>
+        @elseif($hdrStart || $hdrEnd)
+            <h2>SEMANAS {{ $fmtHdrPart($hdrStart, '1') }} – {{ $fmtHdrPart($hdrEnd, '53') }}</h2>
         @else
-            <h2>SEMANA {{ \Carbon\Carbon::now()->isoWeek() }}</h2>
+            <h2>SEMANA {{ $hdrCurrentWeek }}</h2>
         @endif
         <p>REPORTE GENERAL</p>
     </div>

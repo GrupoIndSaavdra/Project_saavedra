@@ -129,7 +129,6 @@
         createMasterWO: @json(route('createMasterWO')),
         masterPriorities: @json(route('master.priorities')),
         masterPrioritiesDisabled: @json(route('master.priorities.disabled')),
-        show_panelWO: @json(route('show_panelWO')),
         users: @json(route('users')), // PENDING
         usersOrganigrama: @json(route('users.organigrama')),
         createUser: @json(route('createUser')),
@@ -141,7 +140,6 @@
         showReleasePieces_view: @json(route('showReleasePieces_view')),
         showTimes: @json(route('showTimes')),
         productionData: @json(route('productionData')),
-        panelProgreso: @json(route('panelProgreso')),
         machinesOccupied: @json(route('machinesOccupied')),
         piecesOccupied: @json(route('piecesOccupied')),
         processProduction: @json(route('processProduction')),
