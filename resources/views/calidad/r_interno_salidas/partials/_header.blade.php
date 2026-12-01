@@ -70,7 +70,7 @@
                 <span class="rd-lbl">CONSIGNACIÓN:</span>
                 <span class="rd-val font-bold text-amber">
                     @if($reporte->cantidad_consignacion > 0)
-                        +{{ $reporte->cantidad_consignacion }} pzas
+                        {{ $reporte->cantidad_consignacion }} pzas
                     @else
                         0 pzas
                     @endif
@@ -81,19 +81,23 @@
                 <span class="rd-val">{{ $reporte->cliente ?? '—' }}</span>
             </div>
             <div class="rd-info-cell">
-                <span class="rd-lbl">INSPECTOR:</span>
-                <span class="rd-val font-bold">{{ $inspector->nombre ?? 'N/A' }}</span>
+                <span class="rd-lbl">ENVIADO POR:</span>
+                <span class="rd-val font-bold">{{ $inspectorNombreCompleto ?? trim(implode(' ', array_filter([$inspector->nombre ?? '', $inspector->a_paterno ?? '', $inspector->a_materno ?? '']))) ?: 'N/A' }}</span>
             </div>
         </div>
     </div>
 </div>
 
-{{-- Barra de Total Calculado --}}
+{{-- Barra de Total Calculado y Piezas Enviadas --}}
 <div class="ri-total-bar">
     <div class="ri-total-left">
         <span class="ri-total-lbl">TOTAL DE PIEZAS EN REPORTE:</span>
         <span class="ri-total-num" id="display-total-piezas">{{ $reporte->total_piezas }}</span>
         <span class="ri-total-unit">piezas</span>
+        <span class="ri-total-divider" aria-hidden="true">|</span>
+        <span class="ri-total-lbl">PIEZAS ENVIADAS:</span>
+        <span class="ri-total-num ri-total-num--sent" id="display-piezas-enviadas">{{ $piezasEnviadas ?? 0 }}</span>
+        <span class="ri-total-unit ri-total-unit--sent" id="display-piezas-enviadas-unit">{{ ($piezasEnviadas ?? 0) === 1 ? 'pieza' : 'piezas' }}</span>
     </div>
     <div class="ri-total-right">
         @if($reporte->cantidad_consignacion > 0)

@@ -25,8 +25,24 @@
     let pendingObsTimer = null;
     let pendingHeaderTimer = null;
 
-    // ─── RESPALDO TEMPORAL DE SESIÓN (sobrevive F5 hasta cerrar sesión) ───
+    // ─── RESPALDO TEMPORAL DE SESIÓN (sobrevive recargas F5 hasta salir de la vista) ───
     const DRAFT_PREFIX = 'ri_salidas_draft_';
+    let isLeavingView = false;
+
+    function getNavigationType() {
+        try {
+            const entries = performance.getEntriesByType('navigation');
+            if (entries && entries.length > 0 && entries[0].type) {
+                return entries[0].type;
+            }
+            if (performance.navigation && performance.navigation.type === 1) {
+                return 'reload';
+            }
+        } catch (_) {
+            // Ignorar si la API no está disponible
+        }
+        return 'navigate';
+    }
 
     function getDraftKey() {
         const rep = window.riReporte;
@@ -37,18 +53,19 @@
 
     function readDraft() {
         const key = getDraftKey();
-        if (!key) return { cells: {}, observaciones: undefined, header: {} };
+        if (!key) return { cells: {}, observaciones: undefined, header: {}, ui: null };
         try {
             const raw = sessionStorage.getItem(key);
-            if (!raw) return { cells: {}, observaciones: undefined, header: {} };
+            if (!raw) return { cells: {}, observaciones: undefined, header: {}, ui: null };
             const parsed = JSON.parse(raw);
             return {
                 cells: parsed.cells || {},
                 observaciones: parsed.observaciones,
                 header: parsed.header || {},
+                ui: parsed.ui || null,
             };
         } catch (_) {
-            return { cells: {}, observaciones: undefined, header: {} };
+            return { cells: {}, observaciones: undefined, header: {}, ui: null };
         }
     }
 
@@ -59,13 +76,24 @@
             const hasCells = draft.cells && Object.keys(draft.cells).length > 0;
             const hasObs = draft.observaciones !== undefined;
             const hasHeader = draft.header && Object.keys(draft.header).length > 0;
-            if (!hasCells && !hasObs && !hasHeader) {
+            const hasUi = Boolean(draft.ui);
+            if (!hasCells && !hasObs && !hasHeader && !hasUi) {
                 sessionStorage.removeItem(key);
             } else {
                 sessionStorage.setItem(key, JSON.stringify(draft));
             }
         } catch (_) {
             // Ignorar si sessionStorage no está disponible
+        }
+    }
+
+    function clearCurrentDraft() {
+        const key = getDraftKey();
+        if (!key) return;
+        try {
+            sessionStorage.removeItem(key);
+        } catch (_) {
+            // Ignorar
         }
     }
 
@@ -105,6 +133,48 @@
         writeDraft(draft);
     }
 
+    /** Guarda el estado visual de edición (rangos, scroll y campo enfocado) para recargas */
+    function saveUiProgress() {
+        if (!window.riReporte?.id || isLeavingView) return;
+
+        const desdeInput = document.getElementById('ri-range-desde');
+        const hastaInput = document.getElementById('ri-range-hasta');
+        const tableWrap  = document.querySelector('.ri-table-wrapper-unique');
+        const activeEl   = document.activeElement;
+
+        let activeId = null;
+        let selStart = null;
+        let selEnd   = null;
+        if (
+            activeEl &&
+            activeEl.id &&
+            (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA') &&
+            activeEl.closest('.rd-sheet-container')
+        ) {
+            activeId = activeEl.id;
+            try {
+                if (typeof activeEl.selectionStart === 'number') {
+                    selStart = activeEl.selectionStart;
+                    selEnd   = activeEl.selectionEnd;
+                }
+            } catch (_) {
+                // Algunos inputs numéricos no soportan selectionStart
+            }
+        }
+
+        const draft = readDraft();
+        draft.ui = {
+            rangeDesde: desdeInput ? desdeInput.value : '',
+            rangeHasta: hastaInput ? hastaInput.value : '',
+            scrollY: window.scrollY || document.documentElement.scrollTop || 0,
+            tableScrollLeft: tableWrap ? tableWrap.scrollLeft : 0,
+            activeId,
+            selStart,
+            selEnd,
+        };
+        writeDraft(draft);
+    }
+
     function clearAllSessionDrafts() {
         try {
             const toRemove = [];
@@ -120,66 +190,125 @@
         }
     }
 
-    /** Limpia borradores de otros usuarios y vincula limpieza al cerrar sesión */
-    function initSessionDraftLifecycle() {
-        const rep = window.riReporte;
-        if (rep && rep.userId !== undefined) {
-            const ownPrefix = `${DRAFT_PREFIX}u${rep.userId}_`;
-            try {
-                const foreignKeys = [];
-                for (let i = 0; i < sessionStorage.length; i++) {
-                    const k = sessionStorage.key(i);
-                    if (k && k.startsWith(DRAFT_PREFIX) && !k.startsWith(ownPrefix)) {
-                        foreignKeys.push(k);
-                    }
-                }
-                foreignKeys.forEach((k) => sessionStorage.removeItem(k));
-            } catch (_) {
-                // Ignorar
+    /** Envía cualquier guardado con debounce pendiente (síncrono con keepalive o async) */
+    function flushPendingSaves(keepalive = true) {
+        const promises = [];
+
+        pendingCellTimers.forEach((timerId, cellKey) => {
+            clearTimeout(timerId);
+            const input = pendingCellInputs.get(cellKey);
+            if (input) {
+                promises.push(guardarCelda(input, { keepalive }));
+            }
+        });
+        pendingCellTimers.clear();
+        pendingCellInputs.clear();
+
+        if (pendingObsTimer) {
+            clearTimeout(pendingObsTimer);
+            pendingObsTimer = null;
+            const textarea = document.getElementById('campo-observaciones');
+            if (textarea) {
+                promises.push(guardarObservaciones(textarea, { keepalive }));
             }
         }
 
-        // Al cerrar sesión, eliminar todos los borradores locales del reporte
+        if (pendingHeaderTimer) {
+            clearTimeout(pendingHeaderTimer);
+            pendingHeaderTimer = null;
+            const inputFecha = document.getElementById('campo-fecha-inicio');
+            if (inputFecha && inputFecha.value) {
+                promises.push(guardarHeader('fecha_inicio', inputFecha.value, { keepalive }));
+            }
+        }
+
+        return promises;
+    }
+
+    /** Marca salida explícita de esta vista: envía pendientes al servidor y limpia borrador local */
+    function markLeavingView() {
+        isLeavingView = true;
+        flushPendingSaves(true);
+        clearCurrentDraft();
+    }
+
+    /**
+     * Gestiona el ciclo de vida del respaldo temporal:
+     * - Mantiene el progreso completo al recargar (F5 / Ctrl+R).
+     * - Limpia el borrador local al salir de la vista, cambiar de reporte o cerrar sesión.
+     */
+    function initSessionDraftLifecycle() {
+        const currentKey = getDraftKey();
+
+        // Si estamos fuera de la vista de edición (ej. en el selector index), limpiar borradores previos
+        if (!currentKey) {
+            clearAllSessionDrafts();
+            return;
+        }
+
+        // Limpiar borradores de otros usuarios o de otros reportes/vistas distintas a la actual
+        try {
+            const foreignKeys = [];
+            for (let i = 0; i < sessionStorage.length; i++) {
+                const k = sessionStorage.key(i);
+                if (k && k.startsWith(DRAFT_PREFIX) && k !== currentKey) {
+                    foreignKeys.push(k);
+                }
+            }
+            foreignKeys.forEach((k) => sessionStorage.removeItem(k));
+        } catch (_) {
+            // Ignorar
+        }
+
+        // Si se llegó navegando desde otra vista (no por recarga F5), descartar el borrador previo
+        const navType = getNavigationType();
+        if (navType !== 'reload') {
+            clearCurrentDraft();
+        }
+
+        // Al hacer clic en cualquier enlace que saque al usuario de esta vista, limpiar borrador local
         document.addEventListener('click', function (e) {
             const logoutLink = e.target.closest('a.btn-close-session, a[href*="logout"]');
             if (logoutLink) {
+                isLeavingView = true;
+                flushPendingSaves(true);
                 clearAllSessionDrafts();
+                return;
+            }
+
+            const link = e.target.closest('a[href]');
+            if (!link) return;
+            if (link.target === '_blank' || link.hasAttribute('download')) return;
+
+            const rawHref = (link.getAttribute('href') || '').trim();
+            if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:')) return;
+
+            try {
+                const targetUrl = new URL(link.href, window.location.origin);
+                // Ignorar descargas de PDF que no sacan al usuario de la vista
+                if (targetUrl.pathname.includes('/pdf/') && targetUrl.pathname.endsWith('/download')) {
+                    return;
+                }
+                if (targetUrl.origin !== window.location.origin || targetUrl.pathname !== window.location.pathname) {
+                    markLeavingView();
+                }
+            } catch (_) {
+                // Ignorar URLs no válidas
             }
         }, true);
 
-        // Si el usuario recarga o navega antes de que termine un debounce, enviar con keepalive
-        const flushPendingSaves = () => {
-            pendingCellTimers.forEach((timerId, cellKey) => {
-                clearTimeout(timerId);
-                const input = pendingCellInputs.get(cellKey);
-                if (input) {
-                    guardarCelda(input, { keepalive: true });
-                }
-            });
-            pendingCellTimers.clear();
-            pendingCellInputs.clear();
-
-            if (pendingObsTimer) {
-                clearTimeout(pendingObsTimer);
-                pendingObsTimer = null;
-                const textarea = document.getElementById('campo-observaciones');
-                if (textarea) {
-                    guardarObservaciones(textarea, { keepalive: true });
-                }
-            }
-
-            if (pendingHeaderTimer) {
-                clearTimeout(pendingHeaderTimer);
-                pendingHeaderTimer = null;
-                const inputFecha = document.getElementById('campo-fecha-inicio');
-                if (inputFecha && inputFecha.value) {
-                    guardarHeader('fecha_inicio', inputFecha.value, { keepalive: true });
-                }
+        // Antes de recargar o cerrar pestaña: vaciar pendientes y respaldar estado de edición
+        const handlePageExit = () => {
+            flushPendingSaves(true);
+            if (isLeavingView) {
+                clearCurrentDraft();
+            } else {
+                saveUiProgress();
             }
         };
 
-        window.addEventListener('pagehide', flushPendingSaves);
-        window.addEventListener('beforeunload', flushPendingSaves);
+        window.addEventListener('pagehide', handlePageExit);
+        window.addEventListener('beforeunload', handlePageExit);
     }
 
     /**
@@ -212,19 +341,22 @@
             .forEach((entry) => {
                 const cbA = document.querySelector(`.ri-checkbox-aprobado[data-num="${entry.num}"]`);
                 const cbR = document.querySelector(`.ri-checkbox-rechazado[data-num="${entry.num}"]`);
+                const cbAj = document.querySelector(`.ri-checkbox-ajuste[data-num="${entry.num}"]`);
                 const isA = entry.valor === '1';
                 const isR = entry.valor === '0';
+                const isAj = entry.valor === '2';
                 if (cbA) cbA.checked = isA;
                 if (cbR) cbR.checked = isR;
+                if (cbAj) cbAj.checked = isAj;
 
                 const header = document.getElementById(`molde-num-${entry.num}`);
                 if (header) {
-                    header.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--gray');
-                    header.classList.add(isA ? 'ri-badge-num--green' : (isR ? 'ri-badge-num--red' : 'ri-badge-num--gray'));
+                    header.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--yellow', 'ri-badge-num--gray');
+                    header.classList.add(isA ? 'ri-badge-num--green' : (isR ? 'ri-badge-num--red' : (isAj ? 'ri-badge-num--yellow' : 'ri-badge-num--gray')));
                 }
-                actualizarInputsPieza(entry.num, isA || isR);
+                actualizarInputsPieza(entry.num, isA || isR || isAj);
 
-                const targetCb = isR ? cbR : cbA;
+                const targetCb = isAj ? cbAj : (isR ? cbR : cbA);
                 if (targetCb) {
                     guardarCelda(targetCb);
                     restoredAny = true;
@@ -242,7 +374,8 @@
                 input.value = entry.valor ?? '';
                 const cbA = document.querySelector(`.ri-checkbox-aprobado[data-num="${entry.num}"]`);
                 const cbR = document.querySelector(`.ri-checkbox-rechazado[data-num="${entry.num}"]`);
-                if ((cbA && cbA.checked) || (cbR && cbR.checked)) {
+                const cbAj = document.querySelector(`.ri-checkbox-ajuste[data-num="${entry.num}"]`);
+                if ((cbA && cbA.checked) || (cbR && cbR.checked) || (cbAj && cbAj.checked)) {
                     input.disabled = false;
                 }
                 guardarCelda(input);
@@ -269,6 +402,49 @@
                 guardarHeader('fecha_inicio', inputFecha.value);
                 restoredAny = true;
             }
+        }
+
+        // 5. Restaurar progreso visual de edición tras recarga (rangos, scroll y foco)
+        if (draft.ui) {
+            const ui = draft.ui;
+            const desdeInput = document.getElementById('ri-range-desde');
+            const hastaInput = document.getElementById('ri-range-hasta');
+
+            if (desdeInput && ui.rangeDesde !== undefined) {
+                desdeInput.value = ui.rangeDesde;
+            }
+            if (hastaInput && ui.rangeHasta !== undefined) {
+                hastaInput.value = ui.rangeHasta;
+            }
+
+            requestAnimationFrame(() => {
+                const tableWrap = document.querySelector('.ri-table-wrapper-unique');
+                if (tableWrap && typeof ui.tableScrollLeft === 'number' && ui.tableScrollLeft > 0) {
+                    tableWrap.scrollLeft = ui.tableScrollLeft;
+                }
+                if (typeof ui.scrollY === 'number' && ui.scrollY > 0) {
+                    window.scrollTo({ top: ui.scrollY, behavior: 'auto' });
+                }
+                if (ui.activeId) {
+                    const targetEl = document.getElementById(ui.activeId);
+                    if (targetEl && !targetEl.disabled) {
+                        targetEl.focus({ preventScroll: true });
+                        try {
+                            if (typeof ui.selStart === 'number' && typeof targetEl.setSelectionRange === 'function') {
+                                targetEl.setSelectionRange(ui.selStart, ui.selEnd ?? ui.selStart);
+                            }
+                        } catch (_) {
+                            // Ignorar en inputs numéricos
+                        }
+                    }
+                }
+            });
+
+            // Limpiar ui del borrador una vez restaurado (se volverá a guardar si recarga de nuevo)
+            const freshDraft = readDraft();
+            freshDraft.ui = null;
+            writeDraft(freshDraft);
+            restoredAny = true;
         }
 
         if (restoredAny) {
@@ -486,45 +662,54 @@
             setSaveIndicator('dirty');
             setInputEstado(input, 'saving');
 
-            // ── Lógica de exclusión mutua para ✔ y ✘ ──
+            // ── Lógica de exclusión mutua para ✔, ✘ y ⚠ (Necesita ajuste) ──
             const num = input.dataset.num || input.getAttribute('data-num');
             const isAprobado = input.classList.contains('ri-checkbox-aprobado');
             const isRechazado = input.classList.contains('ri-checkbox-rechazado');
+            const isAjuste = input.classList.contains('ri-checkbox-ajuste');
+
+            const cbAprobado = document.querySelector(`.ri-checkbox-aprobado[data-num="${num}"]`);
+            const cbRechazado = document.querySelector(`.ri-checkbox-rechazado[data-num="${num}"]`);
+            const cbAjuste = document.querySelector(`.ri-checkbox-ajuste[data-num="${num}"]`);
 
             if (input.checked) {
-                // Desmarcar el otro checkbox
+                // Desmarcar los otros checkboxes de esta pieza
                 if (isAprobado) {
-                    const cbRechazado = document.querySelector(`.ri-checkbox-rechazado[data-num="${num}"]`);
                     if (cbRechazado) cbRechazado.checked = false;
+                    if (cbAjuste) cbAjuste.checked = false;
                 } else if (isRechazado) {
-                    const cbAprobado = document.querySelector(`.ri-checkbox-aprobado[data-num="${num}"]`);
                     if (cbAprobado) cbAprobado.checked = false;
+                    if (cbAjuste) cbAjuste.checked = false;
+                } else if (isAjuste) {
+                    if (cbAprobado) cbAprobado.checked = false;
+                    if (cbRechazado) cbRechazado.checked = false;
                 }
             }
 
             guardarCelda(input);
 
             // ── Lógica UI especial para los Checkboxes (Moldes / Bombillos) ──
-            const cbAprobado = document.querySelector(`.ri-checkbox-aprobado[data-num="${num}"]`);
-            const cbRechazado = document.querySelector(`.ri-checkbox-rechazado[data-num="${num}"]`);
             const checkedA = cbAprobado ? cbAprobado.checked : false;
             const checkedR = cbRechazado ? cbRechazado.checked : false;
+            const checkedAj = cbAjuste ? cbAjuste.checked : false;
 
             const header = document.getElementById(`molde-num-${num}`);
 
             if (header) {
-                header.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--gray');
+                header.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--yellow', 'ri-badge-num--gray');
                 if (checkedA) {
                     header.classList.add('ri-badge-num--green');
                 } else if (checkedR) {
                     header.classList.add('ri-badge-num--red');
+                } else if (checkedAj) {
+                    header.classList.add('ri-badge-num--yellow');
                 } else {
                     header.classList.add('ri-badge-num--gray');
                 }
             }
 
-            // Habilitar 90°, LP y Descripción cuando hay un estado seleccionado (ya sea ✔ o ✘)
-            actualizarInputsPieza(num, checkedA || checkedR);
+            // Habilitar 90°, LP y Descripción cuando hay un estado seleccionado (✔, ✘ o ⚠)
+            actualizarInputsPieza(num, checkedA || checkedR || checkedAj);
 
             actualizarEstadoBotonesAccion();
         });
@@ -784,6 +969,8 @@
         if (campo && campo.includes('valor_simple')) {
             if (valor === '1') {
                 return '<span class="log-badge-val log-badge-val--ok">✔ Liberada</span>';
+            } else if (valor === '2') {
+                return '<span class="log-badge-val log-badge-val--ajuste" style="background:#fef9c3;color:#a16207;border:1px solid #facc15;padding:2px 6px;border-radius:4px;font-weight:700;">⚠ Necesita ajuste</span>';
             } else {
                 return '<span class="log-badge-val log-badge-val--no">✘ No liberada</span>';
             }
@@ -1016,6 +1203,7 @@
         if (selectClase) {
             selectClase.addEventListener('change', function () {
                 if (this.value) {
+                    markLeavingView();
                     window.location.href = this.value;
                 }
             });
@@ -1041,6 +1229,7 @@
                 }
 
                 if (clases.length === 1) {
+                    markLeavingView();
                     window.location.href = buildShowUrl(otId, clases[0]);
                 } else if (clases.length > 1) {
                     if (selectClase && container) {
@@ -1052,8 +1241,10 @@
                             selectClase.appendChild(opt);
                         });
                         container.style.display = 'inline-flex';
+                        markLeavingView();
                         window.location.href = selectClase.options[0].value;
                     } else {
+                        markLeavingView();
                         window.location.href = buildShowUrl(otId, clases[0]);
                     }
                 }
@@ -1075,6 +1266,14 @@
 
         setSaveIndicator('saving');
 
+        // Respaldar rango en borrador antes de enviar por si ocurre una recarga en vuelo
+        const dDraft = Math.min(desde, hasta);
+        const hDraft = Math.max(desde, hasta);
+        const valorDraft = valor === 'null' ? null : (valor === '1' ? '1' : (valor === '2' ? '2' : '0'));
+        for (let num = dDraft; num <= hDraft; num++) {
+            saveCellDraft(num, 'valor_simple', valorDraft);
+        }
+
         try {
             const response = await fetch(routeUrl, {
                 method: 'POST',
@@ -1087,7 +1286,7 @@
                     reporte_id: parseInt(reporte.id),
                     desde:      parseInt(desde),
                     hasta:      parseInt(hasta),
-                    valor:      valor === 'null' ? null : (valor === '1' ? '1' : '0'),
+                    valor:      valorDraft,
                 }),
             });
 
@@ -1109,6 +1308,7 @@
             const h = Math.max(desde, hasta);
             const isAprobado = (valor === '1');
             const isRechazado = (valor === '0');
+            const isAjuste = (valor === '2');
             const isNinguno = (valor === 'null');
 
             for (let num = d; num <= h; num++) {
@@ -1118,11 +1318,15 @@
                 const cbRechazado = document.querySelector(`.ri-checkbox-rechazado[data-num="${num}"]`);
                 if (cbRechazado) cbRechazado.checked = isRechazado;
 
+                const cbAjuste = document.querySelector(`.ri-checkbox-ajuste[data-num="${num}"]`);
+                if (cbAjuste) cbAjuste.checked = isAjuste;
+
                 const badge = document.getElementById(`molde-num-${num}`);
                 if (badge) {
-                    badge.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--gray');
+                    badge.classList.remove('ri-badge-num--red', 'ri-badge-num--green', 'ri-badge-num--yellow', 'ri-badge-num--gray');
                     if (isAprobado) badge.classList.add('ri-badge-num--green');
                     else if (isRechazado) badge.classList.add('ri-badge-num--red');
+                    else if (isAjuste) badge.classList.add('ri-badge-num--yellow');
                     else badge.classList.add('ri-badge-num--gray');
                 }
 
@@ -1146,17 +1350,28 @@
         // Contar estados
         const cbsAprobados = document.querySelectorAll('.ri-checkbox-aprobado');
         const cbsRechazados = document.querySelectorAll('.ri-checkbox-rechazado');
+        const cbsAjustes = document.querySelectorAll('.ri-checkbox-ajuste');
         
         let checkedAprobado = 0;
         cbsAprobados.forEach(cb => { if (cb.checked) checkedAprobado++; });
         let checkedRechazado = 0;
         cbsRechazados.forEach(cb => { if (cb.checked) checkedRechazado++; });
+        let checkedAjuste = 0;
+        cbsAjustes.forEach(cb => { if (cb.checked) checkedAjuste++; });
 
-        const checkedNinguno = totalPiezas - (checkedAprobado + checkedRechazado);
+        const checkedNinguno = totalPiezas - (checkedAprobado + checkedRechazado + checkedAjuste);
+
+        // Actualizar contador en vivo de piezas enviadas (liberadas ✔ + con ajuste ⚠) en el encabezado
+        const totalEnviadas = checkedAprobado + checkedAjuste;
+        const enviadasEl = document.getElementById('display-piezas-enviadas');
+        const enviadasUnitEl = document.getElementById('display-piezas-enviadas-unit');
+        if (enviadasEl) enviadasEl.textContent = totalEnviadas;
+        if (enviadasUnitEl) enviadasUnitEl.textContent = totalEnviadas === 1 ? 'pieza' : 'piezas';
 
         // Botones globales
         const btnAll = document.getElementById('btn-select-all');
         const btnDeselect = document.getElementById('btn-deselect-all');
+        const btnAjusteAll = document.getElementById('btn-ajuste-all');
         const btnNoneAll = document.getElementById('btn-none-all');
 
         function setBtnDisabled(btn, disabled) {
@@ -1175,12 +1390,15 @@
         setBtnDisabled(btnAll, checkedAprobado === totalPiezas);
         // Si ya seleccionó "Desmarcar todo", deshabilitar ese botón
         setBtnDisabled(btnDeselect, checkedRechazado === totalPiezas);
+        // Si ya seleccionó "Ajuste todo", deshabilitar ese botón
+        setBtnDisabled(btnAjusteAll, checkedAjuste === totalPiezas);
         // Si ya seleccionó "Ninguno todo", deshabilitar ese botón
         setBtnDisabled(btnNoneAll, checkedNinguno === totalPiezas);
 
         // Rango de piezas
         const btnMark = document.getElementById('btn-apply-range-mark');
         const btnUnmark = document.getElementById('btn-apply-range-unmark');
+        const btnAjusteRange = document.getElementById('btn-apply-range-ajuste');
         const btnNoneRange = document.getElementById('btn-apply-range-none');
 
         const desdeInput = document.getElementById('ri-range-desde');
@@ -1195,6 +1413,7 @@
         if (!isRangeValid) {
             setBtnDisabled(btnMark, true);
             setBtnDisabled(btnUnmark, true);
+            setBtnDisabled(btnAjusteRange, true);
             setBtnDisabled(btnNoneRange, true);
         } else {
             const desde = Math.min(val1, val2);
@@ -1203,6 +1422,7 @@
             
             let rangeAprobado = 0;
             let rangeRechazado = 0;
+            let rangeAjuste = 0;
 
             for (let num = desde; num <= hasta; num++) {
                 const cbAprobado = document.querySelector(`.ri-checkbox-aprobado[data-num="${num}"]`);
@@ -1210,12 +1430,16 @@
 
                 const cbRechazado = document.querySelector(`.ri-checkbox-rechazado[data-num="${num}"]`);
                 if (cbRechazado && cbRechazado.checked) rangeRechazado++;
+
+                const cbAjuste = document.querySelector(`.ri-checkbox-ajuste[data-num="${num}"]`);
+                if (cbAjuste && cbAjuste.checked) rangeAjuste++;
             }
 
-            const rangeNinguno = rangeTotal - (rangeAprobado + rangeRechazado);
+            const rangeNinguno = rangeTotal - (rangeAprobado + rangeRechazado + rangeAjuste);
 
             setBtnDisabled(btnMark, rangeAprobado === rangeTotal);
             setBtnDisabled(btnUnmark, rangeRechazado === rangeTotal);
+            setBtnDisabled(btnAjusteRange, rangeAjuste === rangeTotal);
             setBtnDisabled(btnNoneRange, rangeNinguno === rangeTotal);
         }
     }
@@ -1223,9 +1447,11 @@
     function initBulkActions() {
         const btnMark   = document.getElementById('btn-apply-range-mark');
         const btnUnmark = document.getElementById('btn-apply-range-unmark');
+        const btnAjusteRange = document.getElementById('btn-apply-range-ajuste');
         const btnNoneRange = document.getElementById('btn-apply-range-none');
         const btnAll    = document.getElementById('btn-select-all');
         const btnDeselect = document.getElementById('btn-deselect-all');
+        const btnAjusteAll = document.getElementById('btn-ajuste-all');
         const btnNoneAll = document.getElementById('btn-none-all');
 
         const totalPiezas = window.riReporte?.totalPiezas || 0;
@@ -1272,6 +1498,15 @@
             });
         }
 
+        if (btnAjusteRange) {
+            btnAjusteRange.addEventListener('click', function () {
+                const rango = validarYObtenerRango();
+                if (rango) {
+                    ejecutarUpdateMasivo(rango.desde, rango.hasta, '2');
+                }
+            });
+        }
+
         if (btnNoneRange) {
             btnNoneRange.addEventListener('click', function () {
                 const rango = validarYObtenerRango();
@@ -1292,6 +1527,13 @@
             btnDeselect.addEventListener('click', function () {
                 if (totalPiezas <= 0) return;
                 ejecutarUpdateMasivo(1, totalPiezas, '0');
+            });
+        }
+
+        if (btnAjusteAll) {
+            btnAjusteAll.addEventListener('click', function () {
+                if (totalPiezas <= 0) return;
+                ejecutarUpdateMasivo(1, totalPiezas, '2');
             });
         }
 
@@ -1422,24 +1664,25 @@
         }
     }
 
-    window.generateReportPdf = function() {
+    window.generateReportPdf = async function() {
         if (!window.riReporte || !window.routes['calidad.r_interno_salidas.pdf']) return;
         
         const cbsAprobados = document.querySelectorAll('.ri-checkbox-aprobado:checked');
         const cbsRechazados = document.querySelectorAll('.ri-checkbox-rechazado:checked');
+        const cbsAjustes = document.querySelectorAll('.ri-checkbox-ajuste:checked');
         
-        if (cbsAprobados.length === 0 && cbsRechazados.length === 0) {
+        if (cbsAprobados.length === 0 && cbsRechazados.length === 0 && cbsAjustes.length === 0) {
             if (window.gisAlert) {
                 window.gisAlert({
                     title: 'Reporte Vacío',
-                    text: 'Debe evaluar (Liberar o Rechazar) al menos una pieza antes de generar el reporte en PDF.',
+                    text: 'Debe evaluar (Liberar, Rechazar o marcar Ajuste) al menos una pieza antes de generar el reporte en PDF.',
                     confirmButtonColor: '#033966',
                     confirmButtonText: 'Entendido'
                 });
             } else {
                 Swal.fire({
                     title: 'Reporte Vacío',
-                    text: 'Debe evaluar (Liberar o Rechazar) al menos una pieza antes de generar el reporte en PDF.',
+                    text: 'Debe evaluar (Liberar, Rechazar o marcar Ajuste) al menos una pieza antes de generar el reporte en PDF.',
                     confirmButtonColor: '#033966',
                     confirmButtonText: 'Entendido',
                     customClass: { popup: 'swal2-gis-popup' }
@@ -1455,6 +1698,12 @@
             customClass: { popup: 'swal2-gis-popup' },
             didOpen: () => Swal.showLoading()
         });
+
+        // Asegurar que cualquier edición pendiente en debounce se guarde antes de generar el PDF
+        const pendingPromises = flushPendingSaves(false);
+        if (pendingPromises.length > 0) {
+            await Promise.allSettled(pendingPromises);
+        }
 
         const url = window.routes['calidad.r_interno_salidas.pdf'].replace(':id', window.riReporte.id);
         
@@ -1625,6 +1874,7 @@
         initBulkActions();           // Acciones masivas por rango
         initPdfVersionsToggle();     // Mostrar última versión PDF + botón Ver más
         restaurarBorradorSesion();   // Restaurar y sincronizar cualquier cambio pendiente tras F5
+        actualizarEstadoBotonesAccion(); // Sincronizar contadores tras restaurar borrador
     });
 
 })();

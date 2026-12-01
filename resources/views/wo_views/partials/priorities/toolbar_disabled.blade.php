@@ -1,13 +1,30 @@
-<!-- Barra de Filtros y Herramientas Prioridades Desactivadas (Modo Una Sola Línea — Oculta al imprimir) -->
+@php
+    $tbDisCurrYear = (int) ($currentYear ?? now()->year);
+    $tbDisNextYear = $tbDisCurrYear + 1;
+    $tbDisWeeksCurr = \App\Models\Orden_trabajo::calendarWeeksInYear($tbDisCurrYear);
+    $tbDisWeeksNext = \App\Models\Orden_trabajo::calendarWeeksInYear($tbDisNextYear);
+    $tbDisStartCode = \App\Models\Orden_trabajo::parsePriorityWeek($startWeek ?? null, null, $tbDisCurrYear)['code'] ?? '';
+    $tbDisEndCode = \App\Models\Orden_trabajo::parsePriorityWeek($endWeek ?? null, null, $tbDisCurrYear)['code'] ?? '';
+@endphp
+<!-- Barra de Filtros y Herramientas Prioridades Desactivadas (Adaptable sin empalmes — Oculta al imprimir) -->
 <div class="toolbar no-print">
     <form method="GET" action="{{ route('master.priorities.disabled') }}" class="filters-form">
         <div class="filter-group">
             <label for="start_week">De Semana:</label>
             <select id="start_week" name="start_week" onchange="this.form.submit()">
                 <option value="">Cualquiera</option>
-                @for ($i = 1; $i <= 52; $i++)
-                    <option value="{{ $i }}" {{ $startWeek == $i ? 'selected' : '' }}>Semana {{ $i }}</option>
-                @endfor
+                <optgroup label="{{ $tbDisCurrYear }}">
+                    @for ($i = 1; $i <= $tbDisWeeksCurr; $i++)
+                        @php $code = sprintf('%04d-S%02d', $tbDisCurrYear, $i); @endphp
+                        <option value="{{ $code }}" {{ $tbDisStartCode === $code ? 'selected' : '' }}>Semana {{ $i }}</option>
+                    @endfor
+                </optgroup>
+                <optgroup label="{{ $tbDisNextYear }} (Siguiente año)">
+                    @for ($i = 1; $i <= $tbDisWeeksNext; $i++)
+                        @php $code = sprintf('%04d-S%02d', $tbDisNextYear, $i); @endphp
+                        <option value="{{ $code }}" {{ $tbDisStartCode === $code ? 'selected' : '' }}>Semana {{ $i }} ({{ $tbDisNextYear }})</option>
+                    @endfor
+                </optgroup>
             </select>
         </div>
 
@@ -15,9 +32,18 @@
             <label for="end_week">A Semana:</label>
             <select id="end_week" name="end_week" onchange="this.form.submit()">
                 <option value="">Cualquiera</option>
-                @for ($i = 1; $i <= 52; $i++)
-                    <option value="{{ $i }}" {{ $endWeek == $i ? 'selected' : '' }}>Semana {{ $i }}</option>
-                @endfor
+                <optgroup label="{{ $tbDisCurrYear }}">
+                    @for ($i = 1; $i <= $tbDisWeeksCurr; $i++)
+                        @php $code = sprintf('%04d-S%02d', $tbDisCurrYear, $i); @endphp
+                        <option value="{{ $code }}" {{ $tbDisEndCode === $code ? 'selected' : '' }}>Semana {{ $i }}</option>
+                    @endfor
+                </optgroup>
+                <optgroup label="{{ $tbDisNextYear }} (Siguiente año)">
+                    @for ($i = 1; $i <= $tbDisWeeksNext; $i++)
+                        @php $code = sprintf('%04d-S%02d', $tbDisNextYear, $i); @endphp
+                        <option value="{{ $code }}" {{ $tbDisEndCode === $code ? 'selected' : '' }}>Semana {{ $i }} ({{ $tbDisNextYear }})</option>
+                    @endfor
+                </optgroup>
             </select>
         </div>
 

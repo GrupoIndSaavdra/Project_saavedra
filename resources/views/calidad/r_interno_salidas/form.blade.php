@@ -85,6 +85,8 @@
             'reporte' => $reporte,
             'ordenTrabajo' => $ordenTrabajo,
             'inspector' => $inspector,
+            'inspectorNombreCompleto' => $inspectorNombreCompleto,
+            'piezasEnviadas' => $piezasEnviadas,
         ])
 
         {{-- ── CUERPO PRINCIPAL: TABLA DE PIEZAS ── --}}
@@ -125,6 +127,10 @@
                                 title="Desmarcar rango (✘)">
                                 ✘
                             </button>
+                            <button type="button" id="btn-apply-range-ajuste" class="ri-btn-bulk ri-btn-bulk--ajuste"
+                                title="Marcar rango como necesita ajuste (⚠)">
+                                ⚠
+                            </button>
                             <button type="button" id="btn-apply-range-none" class="ri-btn-bulk ri-btn-bulk--none"
                                 title="Estado Ninguno (—)">
                                 —
@@ -142,6 +148,10 @@
                             <button type="button" id="btn-deselect-all" class="ri-btn-bulk ri-btn-bulk--uncheck"
                                 title="Desmarcar todas las piezas">
                                 Rechazar Todo
+                            </button>
+                            <button type="button" id="btn-ajuste-all" class="ri-btn-bulk ri-btn-bulk--ajuste"
+                                title="Marcar todas las piezas como necesita ajuste">
+                                Ajuste Todo
                             </button>
                             <button type="button" id="btn-none-all" class="ri-btn-bulk ri-btn-bulk--none"
                                 title="Poner todas en Ninguno">
@@ -223,7 +233,7 @@
                             <tr class="{{ $loop->first ? 'pdf-version-latest' : 'pdf-version-older' }}" {!! $loop->first ? '' : 'style="display: none;"' !!}>
                                 <td style="font-weight: bold; color: #d32f2f;">V{{ $pdf->version }}</td>
                                 <td>{{ $pdf->nombre_archivo }}</td>
-                                <td>{{ $pdf->creador ? $pdf->creador->nombre . ' ' . $pdf->creador->a_paterno : 'Sistema' }}</td>
+                                <td>{{ $pdf->creador ? (trim(implode(' ', array_filter([$pdf->creador->nombre ?? '', $pdf->creador->a_paterno ?? '', $pdf->creador->a_materno ?? '']))) ?: ($pdf->creador->matricula ?? 'Sistema')) : 'Sistema' }}</td>
                                 <td>{{ $pdf->created_at->format('d/m/Y H:i A') }}</td>
                                 <td>
                                     <a href="{{ route('calidad.r_interno_salidas.pdf.download', [$reporte->id, $pdf->id]) }}"
