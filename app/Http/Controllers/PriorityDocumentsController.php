@@ -606,16 +606,18 @@ class PriorityDocumentsController extends Controller
         $records = RemisionOt::query()
             ->with('clase')
             ->where('id_ot', '=', $ot->id, 'and')
-            ->where('visible', '=', 1, 'and')
             ->orderByDesc('id')
             ->get();
 
         foreach ($records as $rec) {
             $path = str_replace('\\', '/', (string) ($rec->path ?? ''));
-            $available = $path !== '' && $disk->fileExists($path);
             if ($path !== '') {
                 $seen[strtolower($path)] = true;
             }
+            if ((int) $rec->visible !== 1) {
+                continue;
+            }
+            $available = $path !== '' && $disk->fileExists($path);
             $claseNombre = $rec->clase ? trim($rec->clase->nombre.' '.$rec->clase->tamanio) : 'General';
             $files[] = [
                 'name' => $rec->filename ?: ($path !== '' ? basename($path) : 'Remision_'.$rec->id.'.pdf'),
@@ -626,8 +628,8 @@ class PriorityDocumentsController extends Controller
             ];
         }
 
-        // Complementar con archivos sueltos en DOCUMENTACION_GIS/REMISIONES
-        foreach ($this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/REMISIONES', 'remisiones', 'Remisión en disco') as $extra) {
+        // Solo agregar archivos sin registro; los ocultos no deben reaparecer desde disco.
+        foreach ($this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/REMISIONES', 'remisiones', 'Remisión en disco', $seen) as $extra) {
             $files[] = $extra;
         }
 
@@ -717,7 +719,7 @@ class PriorityDocumentsController extends Controller
         ];
     }
 
-    private function folderTreeFiles(Orden_trabajo $ot, string $root, string $section, string $detailPrefix): array
+    private function folderTreeFiles(Orden_trabajo $ot, string $root, string $section, string $detailPrefix, array $excludedPaths = []): array
     {
         $disk = Storage::disk('local');
         if (! $disk->exists($root)) {
@@ -733,6 +735,9 @@ class PriorityDocumentsController extends Controller
 
             foreach ($disk->allFiles($directory) as $path) {
                 $path = str_replace('\\', '/', $path);
+                if (isset($excludedPaths[strtolower($path)])) {
+                    continue;
+                }
                 $name = basename($path);
                 if ($name === '' || str_starts_with($name, '.')) {
                     continue;
