@@ -1811,7 +1811,12 @@ class WOController extends Controller
             default => 'wo_views.pdf_wo',
         };
 
-        $pdf = FacadePdf::loadView($viewName, compact('workOrder', 'molding', 'classes', 'processes'));
+        $documentManifest = null;
+        if (in_array((string) auth()->user()?->perfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true)) {
+            $documentManifest = app(PriorityDocumentsController::class)->documentManifest($workOrder);
+        }
+
+        $pdf = FacadePdf::loadView($viewName, compact('workOrder', 'molding', 'classes', 'processes', 'documentManifest'));
         $pdf->setPaper('letter', 'landscape');
 
         return $pdf->download('Orden_de_trabajo_'.$workOrder->id.'.pdf');
