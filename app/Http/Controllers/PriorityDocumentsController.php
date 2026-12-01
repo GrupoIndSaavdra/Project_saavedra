@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Clase;
+use App\Models\DibujoFileLog;
+use App\Models\FundicionFileLog;
 use App\Models\LiberacionModeloFundicion;
 use App\Models\Orden_trabajo;
 use App\Models\Pieza;
@@ -15,6 +17,7 @@ use App\Models\RVisual;
 use App\Models\ScarModelo;
 use App\Models\TratamientoTermico;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -52,6 +55,11 @@ class PriorityDocumentsController extends Controller
     {
         abort_unless(in_array((string) $request->user()->perfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true), 403);
 
+        return response()->json(['success' => true, 'ot' => $ot->id, 'sections' => $this->documentSections($ot)]);
+    }
+
+    private function documentSections(Orden_trabajo $ot, bool $allVersions = false): array
+    {
         $ot->loadMissing(['moldura', 'clases']);
         $claseIds = $ot->clases->pluck('id')->all();
 
@@ -110,8 +118,8 @@ class PriorityDocumentsController extends Controller
                     'ayudas_fundicion' => $fundicionBuckets['ayudas_fundicion'],
                     'tratamientos_termicos' => $this->tratamientosFiles($ot, $claseIds),
                     'remisiones' => $this->remisionesFiles($ot),
-                    'r_interno_salidas' => $this->rInternoSalidasFiles($ot),
-                    'volumetricos', 'dimensionales' => $this->reports($ot, $type),
+                    'r_interno_salidas' => $this->rInternoSalidasFiles($ot, $allVersions),
+                    'volumetricos', 'dimensionales' => $this->reports($ot, $type, $allVersions),
                     'piezas', 'pta' => $this->productionReports($ot, $type),
                     'programas_cnc' => $this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/PROGRAMAS_MAQUINADOS', 'programa_cnc', 'Programa CNC'),
                     'programas_pta' => $this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/PROGRAMAS_SOLDADURA_PTA', 'programa_pta', 'Programa PTA'),
@@ -127,7 +135,7 @@ class PriorityDocumentsController extends Controller
                 ];
             } catch (\Throwable $error) {
                 Log::error('No se pudieron consultar los documentos de una OT en Prioridades.', [
-                    'user_id' => $request->user()->id,
+                    'user_id' => auth()->id(),
                     'ot' => $ot->id,
                     'section' => $type,
                     'error' => $error->getMessage(),
@@ -142,7 +150,130 @@ class PriorityDocumentsController extends Controller
             }
         }
 
-        return response()->json(['success' => true, 'ot' => $ot->id, 'sections' => $sections]);
+        return $sections;
+    }
+
+    /** Inventario fechado para el PDF; no genera ni modifica los documentos listados. */
+    public function documentManifest(Orden_trabajo $ot): array
+    {
+        abort_unless(in_array((string) auth()->user()?->perfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true), 403);
+        $sections = $this->documentSections($ot, true);
+        $errors = [];
+        $dates = $this->manifestDates($ot, $errors);
+        $documents = [];
+        $seen = [];
+
+        foreach ($sections as $section) {
+            // Estos PDF se generan al consultarlos; no son adjuntos guardados.
+            if (in_array($section['key'], ['orden_trabajo', 'piezas', 'pta'], true)) {
+                continue;
+            }
+            if ($section['error']) {
+                $errors[] = $section['title'];
+            }
+            foreach ($section['files'] as $file) {
+                foreach (array_merge([$file], $file['previous_versions'] ?? []) as $version) {
+                    $key = $section['key'].'|'.$version['class'].'|'.$version['name'];
+                    if (isset($seen[$key])) {
+                        continue;
+                    }
+                    $seen[$key] = true;
+                    $date = $version['registered_at'] ?? null;
+                    $source = $version['date_source'] ?? 'Sin fecha verificable';
+                    if (! $date) {
+                        $classKey = mb_strtolower($version['class'].'|'.$version['name']);
+                        $nameKey = mb_strtolower($version['name']);
+                        $entry = $dates[$section['key']][$classKey] ?? $dates[$section['key']][$nameKey] ?? null;
+                        $date = $entry['date'] ?? null;
+                        $source = $entry['source'] ?? 'Sin fecha verificable';
+                    }
+                    $formatted = null;
+                    if ($date) {
+                        try {
+                            $parsed = is_string($date) && preg_match('/^\d{2}\/\d{2}\/\d{4} \d{2}:\d{2}$/', $date)
+                                ? Carbon::createFromFormat('d/m/Y H:i', $date, config('app.timezone')) : Carbon::parse($date);
+                            $formatted = $parsed->setTimezone(config('app.timezone'))->format('d/m/Y H:i');
+                        } catch (\Throwable) {
+                            $source = 'Sin fecha verificable';
+                        }
+                    }
+                    $documents[] = [
+                        'type' => $section['title'], 'class' => $version['class'],
+                        'name' => $version['name'], 'detail' => $version['detail'],
+                        'date' => $formatted, 'date_source' => $source,
+                        'available' => $version['available'],
+                    ];
+                }
+            }
+        }
+
+        return ['documents' => $documents, 'errors' => array_values(array_unique($errors)), 'generated_at' => now()];
+    }
+
+    /** Fechas de registro o carga, sin usar mtime/ctime como supuesta creación. */
+    private function manifestDates(Orden_trabajo $ot, array &$errors): array
+    {
+        $dates = [];
+        $add = static function (string $section, string $key, $date, string $source) use (&$dates) {
+            if (! $date || $key === '') {
+                return;
+            }
+            $key = mb_strtolower($key);
+            $entry = ['date' => (string) $date, 'source' => $source];
+            if (! array_key_exists($key, $dates[$section] ?? [])) {
+                $dates[$section][$key] = $entry;
+            } elseif ($dates[$section][$key] !== $entry) {
+                // Nombres repetidos con fechas distintas no permiten fechar una copia con certeza.
+                $dates[$section][$key] = null;
+            }
+        };
+
+        foreach (['maquinados' => DibujoFileLog::class, 'fundicion' => FundicionFileLog::class] as $section => $model) {
+            try {
+                $logs = $model::query()->whereIn('action', ['subir_pdf', 'reemplazar_pdf'])
+                    ->where('ruta', 'like', '%'.$ot->id.'%', 'and')->orderByDesc('id')->get();
+                $pathsSeen = [];
+                foreach ($logs as $log) {
+                    $parts = explode('/', trim(str_replace('\\', '/', (string) $log->ruta), '/'));
+                    if (! $this->isOrderFolder($parts[0] ?? '', (string) $ot->id, true)) {
+                        continue;
+                    }
+                    $nameParts = explode(' → ', (string) $log->archivo);
+                    $name = end($nameParts);
+                    $pathKey = mb_strtolower(implode('/', $parts).'/'.$name);
+                    if ($name === '' || isset($pathsSeen[$pathKey])) {
+                        continue;
+                    }
+                    $pathsSeen[$pathKey] = true;
+                    $add($section, ($parts[1] ?? 'General').'|'.$name, $log->created_at, 'Última carga registrada (auditoría)');
+                    $add($section, $name, $log->created_at, 'Última carga registrada (auditoría)');
+                }
+            } catch (\Throwable $error) {
+                Log::warning('No se pudieron consultar fechas de documentos de OT.', ['ot' => $ot->id, 'source' => $section, 'error' => $error->getMessage()]);
+                $errors[] = 'Fechas de auditoría: '.$section;
+            }
+        }
+
+        foreach ([PreOrdenFundicion::class, LiberacionModeloFundicion::class, ScarModelo::class] as $model) {
+            try {
+                foreach ($model::query()->where('ot', 'like', '%'.$ot->id.'%', 'and')->get() as $record) {
+                    if (! $this->isOrderFolder((string) $record->ot, (string) $ot->id, true)) {
+                        continue;
+                    }
+                    $section = match ($model) {
+                        PreOrdenFundicion::class => 'preordenes',
+                        ScarModelo::class => 'scar',
+                        default => $record->decision === 'rechazar' ? 'rechazo_modelo' : 'liberacion_modelo',
+                    };
+                    $add($section, (string) $record->pdf_filename, $record->created_at, 'Creación del registro en BD');
+                }
+            } catch (\Throwable $error) {
+                Log::warning('No se pudieron consultar fechas de documentos de OT.', ['ot' => $ot->id, 'source' => $model, 'error' => $error->getMessage()]);
+                $errors[] = 'Fechas de registro: '.class_basename($model);
+            }
+        }
+
+        return $dates;
     }
 
     public function availability(Request $request)
@@ -589,6 +720,8 @@ class PriorityDocumentsController extends Controller
                 'name' => $path !== '' ? basename($path) : 'Tratamiento_Termico_'.$rec->id.'.pdf',
                 'class' => $claseNombre,
                 'detail' => 'Cantidad: '.$rec->cantidad.($rec->descripcion ? ' · '.$rec->descripcion : ''),
+                'registered_at' => $rec->created_at?->toISOString(),
+                'date_source' => 'Creación del registro en BD',
                 'available' => $available,
                 'url' => $available ? route('wo.tratamiento.download', ['id' => $rec->id]) : null,
             ];
@@ -623,6 +756,8 @@ class PriorityDocumentsController extends Controller
                 'name' => $rec->filename ?: ($path !== '' ? basename($path) : 'Remision_'.$rec->id.'.pdf'),
                 'class' => $claseNombre,
                 'detail' => $rec->descripcion ?: 'Remisión registrada',
+                'registered_at' => $rec->created_at?->toISOString(),
+                'date_source' => 'Creación del registro en BD',
                 'available' => $available,
                 'url' => $available ? route('wo.remision.serve', ['id' => $rec->id]) : null,
             ];
@@ -645,7 +780,7 @@ class PriorityDocumentsController extends Controller
         return array_values($unique);
     }
 
-    private function rInternoSalidasFiles(Orden_trabajo $ot): array
+    private function rInternoSalidasFiles(Orden_trabajo $ot, bool $allVersions = false): array
     {
         $files = [];
         $seenNames = [];
@@ -663,14 +798,15 @@ class PriorityDocumentsController extends Controller
             }
 
             // Tres versiones iniciales y una fila adicional para detectar si hay más (idéntico a Volumétricos y Dimensionales).
-            $pdfs = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id')->limit(4)->get();
-            $initial = $pdfs->take(3);
+            $query = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id');
+            $pdfs = $allVersions ? $query->get() : $query->limit(4)->get();
+            $initial = $allVersions ? $pdfs : $pdfs->take(3);
             $versions = $initial->map(fn ($pdf) => $this->rInternoSalidaPdfFile($ot, $report, $pdf))->all();
 
             if ($versions !== []) {
                 $latest = array_shift($versions);
                 $latest['previous_versions'] = $versions;
-                $latest['more_versions_url'] = $pdfs->count() > 3
+                $latest['more_versions_url'] = ! $allVersions && $pdfs->count() > 3
                     ? $this->reportVersionsUrl($ot, $report, 'salidas', $initial->last()) : null;
                 $files['pdf:'.$report->id] = $latest;
             }
@@ -714,6 +850,8 @@ class PriorityDocumentsController extends Controller
             'name' => $name,
             'class' => $report->clase ?: 'General',
             'detail' => 'PDF generado · Versión '.($pdf->version ?? 1),
+            'registered_at' => $pdf->created_at?->toISOString(),
+            'date_source' => 'Creación de la versión PDF',
             'available' => $available,
             'url' => $url,
         ];
@@ -796,7 +934,7 @@ class PriorityDocumentsController extends Controller
         return (bool) preg_match('/^OT[\s_-]*0*'.preg_quote($id, '/').'(?:\s|[_-]|$)/i', $trimmed);
     }
 
-    private function reports(Orden_trabajo $ot, string $type): array
+    private function reports(Orden_trabajo $ot, string $type, bool $allVersions = false): array
     {
         $model = $type === 'volumetricos' ? RVisual::class : RDimensional::class;
         $prefix = $type === 'volumetricos' ? 'calidad.inspeccion_visual.' : 'calidad.inspeccion_dimensional.';
@@ -806,18 +944,20 @@ class PriorityDocumentsController extends Controller
         $reports = $model::query()->where('ot_id', '=', $ot->id, 'and')->get();
         foreach ($reports as $report) {
             // Tres versiones iniciales y una fila adicional para detectar si hay más.
-            $pdfs = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id')->limit(4)->get();
-            $initial = $pdfs->take(3);
+            $query = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id');
+            $pdfs = $allVersions ? $query->get() : $query->limit(4)->get();
+            $initial = $allVersions ? $pdfs : $pdfs->take(3);
             $versions = $initial->map(fn ($pdf) => $this->reportPdfFile($report, $pdf, $type))->all();
 
             if ($versions !== []) {
                 $latest = array_shift($versions);
                 $latest['previous_versions'] = $versions;
-                $latest['more_versions_url'] = $pdfs->count() > 3
+                $latest['more_versions_url'] = ! $allVersions && $pdfs->count() > 3
                     ? $this->reportVersionsUrl($ot, $report, $type, $initial->last()) : null;
                 $files['pdf:'.$report->id] = $latest;
             }
 
+            $rawAttachments = json_decode((string) $report->getAttribute($type === 'volumetricos' ? 'archivo_ruta' : 'archivo_excel_ruta'), true);
             foreach ($report->archivos_list as $attachment) {
                 if (empty($attachment['ruta']) || ! isset($attachment['id'])) {
                     continue;
@@ -828,6 +968,8 @@ class PriorityDocumentsController extends Controller
                     'name' => $attachment['nombre'] ?? basename($attachment['ruta']),
                     'class' => $report->clase,
                     'detail' => 'Archivo adjunto',
+                    'registered_at' => is_array($rawAttachments) ? ($attachment['fecha'] ?? null) : null,
+                    'date_source' => 'Carga registrada del adjunto',
                     'available' => $available,
                     'url' => $available ? route($prefix.$attachmentRoute, ['id' => $report->id, 'file_id' => $attachment['id']]) : null,
                 ];
@@ -878,6 +1020,8 @@ class PriorityDocumentsController extends Controller
             'name' => $pdf->nombre_archivo,
             'class' => $report->clase,
             'detail' => 'PDF generado · Versión '.$pdf->version,
+            'registered_at' => $pdf->created_at?->toISOString(),
+            'date_source' => 'Creación de la versión PDF',
             'available' => $available,
             'url' => $available ? route($prefix.'pdf.view', ['id' => $report->id, 'pdf_id' => $pdf->id]) : null,
         ];

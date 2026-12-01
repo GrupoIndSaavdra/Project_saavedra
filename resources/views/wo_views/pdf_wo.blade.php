@@ -243,6 +243,7 @@
     <div class="footer-note">
         Documento oficial de producción — Grupo Industrial Saavedra © {{ date('Y') }}
     </div>
+    @include('wo_views.partials.ot_documents_pdf')
 </body>
 
 </html>
