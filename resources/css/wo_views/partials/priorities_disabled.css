@@ -20,8 +20,8 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 12px !important;
-    flex-wrap: nowrap !important;
+    gap: 10px 14px !important;
+    flex-wrap: wrap !important;
     color: #ffffff;
     box-sizing: border-box;
     overflow: visible !important;
@@ -30,18 +30,18 @@
 .priorities-wrapper.priorities-disabled-theme .filters-form {
     display: flex;
     align-items: center;
-    gap: 10px !important;
-    flex: 0 1 auto;
-    flex-wrap: nowrap !important;
+    gap: 8px 12px !important;
+    flex: 1 1 auto;
+    flex-wrap: wrap !important;
     min-width: 0;
 }
 
 .priorities-wrapper.priorities-disabled-theme .filter-group {
     display: flex;
     align-items: center;
-    gap: 7px;
-    flex-shrink: 1;
-    min-width: 0;
+    gap: 6px;
+    flex: 0 0 auto;
+    max-width: 100%;
 }
 
 .priorities-wrapper.priorities-disabled-theme .filter-group label,
@@ -110,9 +110,10 @@
 .priorities-wrapper.priorities-disabled-theme .export-actions {
     display: flex;
     align-items: center;
-    gap: 10px !important;
-    flex-shrink: 0;
-    flex-wrap: nowrap !important;
+    gap: 8px 10px !important;
+    flex: 0 1 auto;
+    flex-wrap: wrap !important;
+    margin-left: auto;
 }
 
 /* Label "Modo Depuración" — con estilo glass rojo */

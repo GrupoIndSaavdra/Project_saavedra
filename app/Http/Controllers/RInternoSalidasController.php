@@ -184,12 +184,19 @@ class RInternoSalidasController extends Controller
 
         // Generar array completo de celdas (1 hasta $totalPiezas)
         $celdas = [];
+        $piezasEnviadas = 0;
         for ($i = 1; $i <= $totalPiezas; $i++) {
-            $celdas[$i] = $piezasExistentes->get($i) ?? new RInternoSalidaPieza([
+            $celda = $piezasExistentes->get($i) ?? new RInternoSalidaPieza([
                 'r_interno_salida_id' => $reporte->id,
                 'numero_pieza' => $i,
             ]);
+            $celdas[$i] = $celda;
+            if (in_array($celda->valor_simple, ['1', '2'], true)) {
+                $piezasEnviadas++;
+            }
         }
+
+        $inspectorNombreCompleto = $this->formatFullName($inspector);
 
         // Obtener listado de OTs disponibles para el selector rápido del encabezado
         $ordenesTrabajo = DB::table('orden_trabajo as ot')
@@ -233,8 +240,10 @@ class RInternoSalidasController extends Controller
             'reporte',
             'ordenTrabajo',
             'inspector',
+            'inspectorNombreCompleto',
             'celdas',
             'totalPiezas',
+            'piezasEnviadas',
             'ordenesTrabajo',
             'pdfs',
             'hasChanges',
@@ -496,7 +505,7 @@ class RInternoSalidasController extends Controller
             'reporte_id' => 'required|integer|exists:r_interno_salidas,id',
             'desde' => 'required|integer|min:1',
             'hasta' => 'required|integer|min:1',
-            'valor' => 'nullable|in:1,0',
+            'valor' => 'nullable|in:1,0,2',
         ]);
 
         try {
@@ -525,6 +534,9 @@ class RInternoSalidasController extends Controller
             } elseif ($valor === '0') {
                 $accion = 'Marcar rango rechazado';
                 $texto = "Piezas N° {$desde} a {$hasta} marcadas como rechazadas";
+            } elseif ($valor === '2') {
+                $accion = 'Marcar rango ajuste';
+                $texto = "Piezas N° {$desde} a {$hasta} marcadas como necesita ajuste";
             } else {
                 $accion = 'Marcar rango ninguno';
                 $texto = "Piezas N° {$desde} a {$hasta} marcadas como estado ninguno";
@@ -574,14 +586,31 @@ class RInternoSalidasController extends Controller
         }
 
         $ordenTrabajo = Orden_trabajo::find($reporte->ot_id);
-        $inspector = User::find($reporte->inspector_id);
+        $inspector = auth()->user() ?: User::find($reporte->inspector_id);
+        $inspectorNombreCompleto = $this->formatFullName($inspector);
         $totalPiezas = $reporte->total_piezas;
         $celdas = $reporte->piezas()->get()->keyBy('numero_pieza');
+
+        $piezasEnviadas = 0;
+        for ($i = 1; $i <= $totalPiezas; $i++) {
+            if (in_array($celdas->get($i)?->valor_simple ?? null, ['1', '2'], true)) {
+                $piezasEnviadas++;
+            }
+        }
 
         // Calcular version
         $siguienteVersion = RInternoSalidaPdf::where('r_interno_salida_id', $id)->count() + 1;
 
-        $pdf = Pdf::loadView('calidad.r_interno_salidas.pdf', compact('reporte', 'ordenTrabajo', 'inspector', 'totalPiezas', 'celdas', 'siguienteVersion'));
+        $pdf = Pdf::loadView('calidad.r_interno_salidas.pdf', compact(
+            'reporte',
+            'ordenTrabajo',
+            'inspector',
+            'inspectorNombreCompleto',
+            'totalPiezas',
+            'piezasEnviadas',
+            'celdas',
+            'siguienteVersion'
+        ));
         $pdf->setOption('isRemoteEnabled', true);
         $pdf->setOption('isPhpEnabled', true);
         $pdf->setPaper('letter', 'portrait');
@@ -635,5 +664,23 @@ class RInternoSalidasController extends Controller
         }
 
         return Storage::disk('local')->download($pdfRecord->ruta, $pdfRecord->nombre_archivo);
+    }
+
+    /**
+     * Construye el nombre completo (nombre + apellidos) del usuario.
+     */
+    private function formatFullName(?User $user): string
+    {
+        if (! $user) {
+            return 'N/A';
+        }
+
+        $parts = array_filter([
+            trim((string) ($user->nombre ?? '')),
+            trim((string) ($user->a_paterno ?? '')),
+            trim((string) ($user->a_materno ?? '')),
+        ], static fn (string $part) => $part !== '');
+
+        return count($parts) > 0 ? implode(' ', $parts) : ($user->matricula ?? 'N/A');
     }
 }

@@ -440,6 +440,7 @@ body {
 .ri-total-left {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
 }
 
@@ -460,6 +461,17 @@ body {
     font-size: 0.88rem;
     font-weight: 700;
     color: var(--gis-blue, #033966);
+}
+
+.ri-total-divider {
+    color: #94a3b8;
+    font-weight: 700;
+    margin: 0 6px;
+}
+
+.ri-total-num--sent,
+.ri-total-unit--sent {
+    color: #15803d;
 }
 
 .ri-header-total__formula {
@@ -575,6 +587,11 @@ body {
     color: #ffffff !important;
 }
 
+.ri-btn-bulk--ajuste {
+    background: #eab308 !important;
+    color: #1e293b !important;
+}
+
 .ri-btn-bulk--none {
     background: #64748b !important;
     color: #ffffff !important;
@@ -619,6 +636,10 @@ body {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+
+.ri-table-modern th.ri-th-ajuste {
+    color: #fde047;
 }
 
 .ri-table-modern th.ri-group-divider-head {
@@ -684,6 +705,12 @@ body {
     border: 1.5px solid #fca5a5;
 }
 
+.ri-badge-num--yellow {
+    background: #fef9c3;
+    color: #a16207;
+    border: 1.5px solid #facc15;
+}
+
 .ri-badge-num--gray {
     background: #f1f5f9;
     color: #64748b;
@@ -707,6 +734,10 @@ body {
 
 .custom-checkbox-red {
     accent-color: #dc2626 !important;
+}
+
+.custom-checkbox-yellow {
+    accent-color: #eab308 !important;
 }
 
 /* Inputs de Descripción y Bombillos */

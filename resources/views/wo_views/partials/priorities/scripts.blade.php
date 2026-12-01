@@ -1141,7 +1141,6 @@
                 var activeDragRow = draggedRow;
                 var otId = activeDragRow.dataset.otId;
                 var semanaCell = activeDragRow.querySelector('.cell-semana');
-                var currentWeekRaw = semanaCell ? semanaCell.textContent.trim() : '';
 
                 var rect = row.getBoundingClientRect();
                 var isBottom = e.clientY > (rect.top + rect.height / 2);
@@ -1173,264 +1172,42 @@
                 var prevRow = getPrevDataRow(activeDragRow);
                 var nextRow = getNextDataRow(activeDragRow);
 
-                function extractWeek(r) {
-                    if (!r) return null;
-                    var c = r.querySelector('.cell-semana');
-                    if (!c) return null;
-                    var txt = c.textContent.trim();
-                    var w = parseInt(txt.replace(/[^0-9]/g, ''), 10);
-                    return isNaN(w) || w <= 0 ? null : w;
-                }
+                var wPrev = extractWeekInfo(prevRow);
+                var wNext = extractWeekInfo(nextRow);
+                var currentInfo = extractWeekInfo(activeDragRow);
 
-                var wPrev = extractWeek(prevRow);
-                var wNext = extractWeek(nextRow);
+                var sameTargetInfo = (wPrev && wNext && wPrev.code === wNext.code) ? wPrev : null;
 
-                function applyRowBg(r, week) {
-                    if (r.dataset.isInactive === '1') {
-                        r.style.backgroundColor = '#d6d6d6';
-                    } else {
-                        r.style.backgroundColor = getJsPastelColor(week);
-                    }
-                }
-
-                var currentW = parseInt(String(currentWeekRaw).replace(/[^0-9]/g, ''), 10);
-                if (isNaN(currentW) || currentW <= 0) currentW = null;
-
-                var sameTargetWeek = (wPrev !== null && wNext !== null && wPrev === wNext) ? wPrev :
-                    null;
-
-                // Si se movió estrictamente DENTRO de su misma semana (los vecinos pertenecen a su misma semana original)
-                if (sameTargetWeek !== null && currentW !== null && sameTargetWeek === currentW) {
-                    if (semanaCell) {
-                        semanaCell.textContent = currentW;
-                    }
-                    applyRowBg(activeDragRow, currentW);
-                    autoSaveTablePriorities(otId, currentW);
+                // Si se movió estrictamente DENTRO de su misma semana+año (los vecinos pertenecen a su misma semana original)
+                if (sameTargetInfo && currentInfo && sameTargetInfo.code === currentInfo.code) {
+                    renderWeekCell(semanaCell, currentInfo);
+                    applyRowBg(activeDragRow, currentInfo.code);
+                    autoSaveTablePriorities(otId, currentInfo.code);
                     return;
                 }
 
-                var targetW = sameTargetWeek || wNext || wPrev || currentW || 1;
+                var targetInfo = sameTargetInfo || wNext || wPrev || currentInfo || {
+                    year: activeCurrentYear,
+                    week: currentCalendarWeek,
+                    code: formatWeekCode(activeCurrentYear, currentCalendarWeek),
+                    key: activeCurrentYear * 100 + currentCalendarWeek
+                };
 
-                // Permitir asignar cualquier semana (1-52); al confirmar, la fila se acomodará exactamente en su semana
-                var startW = 1;
-                var endW = 52;
-
-                var activeWeekRange = @json($weekRange ?? 'current_future');
-                var currentIsoWeek = @json($currentWeek ?? (int) now()->isoWeek());
-                var hasManualWeekRange = @json(!empty($startWeek) || !empty($endWeek));
-                var manualStartWeek = @json(!empty($startWeek) ? (int) $startWeek : null);
-                var manualEndWeek = @json(!empty($endWeek) ? (int) $endWeek : null);
-
-                function weekSortKey(w) {
-                    if (w === null || isNaN(w) || w <= 0) return 9999;
-                    if (hasManualWeekRange) return w;
-                    if (activeWeekRange === 'current_past') return 100 - w;
-                    if (activeWeekRange === 'all') {
-                        return (w >= currentIsoWeek) ? w : (200 - w);
-                    }
-                    return w; // current_future: ascendente (actual → 52)
-                }
-
-                function isWeekOutsideActiveView(targetWeekNum) {
-                    if (hasManualWeekRange) {
-                        if (manualStartWeek !== null && targetWeekNum < manualStartWeek) return true;
-                        if (manualEndWeek !== null && targetWeekNum > manualEndWeek) return true;
-                        return false;
-                    }
-                    if (activeWeekRange === 'current_future' && targetWeekNum < currentIsoWeek) {
-                        return true;
-                    }
-                    if (activeWeekRange === 'current_past' && targetWeekNum > currentIsoWeek) {
-                        return true;
-                    }
-                    return false;
-                }
-
-                function repositionRowByWeek(movedRow, assignedWeek) {
-                    var targetWeekNum = parseInt(assignedWeek, 10);
-                    if (isNaN(targetWeekNum) || targetWeekNum <= 0) return;
-
-                    var targetKey = weekSortKey(targetWeekNum);
-                    var prevDataRow = getPrevDataRow(movedRow);
-                    var nextDataRow = getNextDataRow(movedRow);
-                    var prevW = extractWeek(prevDataRow);
-                    var nextW = extractWeek(nextDataRow);
-
-                    var prevOk = (prevDataRow === null) || (weekSortKey(prevW) <= targetKey);
-                    var nextOk = (nextDataRow === null) || (weekSortKey(nextW) >= targetKey);
-
-                    if (prevOk && nextOk) {
-                        renumberRows();
-                        return;
-                    }
-
-                    // Reubicar automáticamente en el bloque de assignedWeek respetando el orden activo
-                    var tbody = movedRow.parentNode;
-                    var rows = Array.from(tbody.querySelectorAll('tr.pm-table-row')).filter(function(r) {
-                        return r !== movedRow;
-                    });
-
-                    var insertBeforeRow = null;
-                    for (var i = 0; i < rows.length; i++) {
-                        var rw = extractWeek(rows[i]);
-                        if (weekSortKey(rw) > targetKey) {
-                            insertBeforeRow = rows[i];
-                            break;
-                        }
-                    }
-
-                    if (insertBeforeRow) {
-                        tbody.insertBefore(movedRow, insertBeforeRow);
-                    } else {
-                        tbody.appendChild(movedRow);
-                    }
-                    renumberRows();
-                }
-
-                function applyWeekMoveResult(movedRow, targetOtId, assignedWeek) {
-                    var targetWeekNum = parseInt(assignedWeek, 10);
-                    if (isWeekOutsideActiveView(targetWeekNum)) {
-                        movedRow.remove();
-                        renumberRows();
-                        var destLabel = (activeWeekRange === 'current_future' && !hasManualWeekRange)
-                            ? 'Semana actual a pasadas'
-                            : ((activeWeekRange === 'current_past' && !hasManualWeekRange)
-                                ? 'Semana actual a futuras'
-                                : 'Todas las semanas');
-                        if (typeof window.gisToast === 'function') {
-                            window.gisToast('OT #' + targetOtId + ' movida a Semana ' + targetWeekNum + ' (visible en "' + destLabel + '")', 'info');
-                        }
-                        autoSaveTablePriorities(targetOtId, targetWeekNum, 1200);
-                        return;
-                    }
-
-                    if (semanaCell) {
-                        semanaCell.textContent = targetWeekNum;
-                    }
-                    applyRowBg(movedRow, targetWeekNum);
-                    repositionRowByWeek(movedRow, targetWeekNum);
-                    autoSaveTablePriorities(targetOtId, targetWeekNum);
-                }
-
-                var optionsHtml = '';
-                for (var w = startW; w <= endW; w++) {
-                    var isOrigin = (currentW && w === currentW);
-                    var isTarget = (w === targetW || w === wPrev || w === wNext);
-                    var isSelected = (w === targetW);
-
-                    var optionStyle = '';
-                    if (isOrigin || isTarget) {
-                        optionStyle =
-                            'background-color: #e0f2fe; color: #033966; font-weight: 800; padding: 6px;';
-                    } else {
-                        optionStyle = 'color: #1e293b; font-weight: 500;';
-                    }
-
-                    var selAttr = isSelected ? 'selected' : '';
-                    optionsHtml +=
-                        `<option value="${w}" ${selAttr} style="${optionStyle}">Semana ${w}</option>`;
-                }
-
-                var origLabel = currentW ? `Semana ${currentW}` : 'Sin Semana';
-                var targetLabel = targetW ? `Semana ${targetW}` : 'Sin Semana';
-
-                var modalHtml = `
-                        <div style="background: #f8fafc; border: 1.5px solid rgba(3, 57, 102, 0.2); border-radius: 12px; padding: 18px 20px; margin-bottom: 20px; text-align: left; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-                            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px dashed rgba(3, 57, 102, 0.25);">
-                                <span style="font-size: 0.88em; text-transform: uppercase; color: #64748b; font-weight: 700; letter-spacing: 0.5px;">Orden de Trabajo</span>
-                                <span style="font-size: 1.35em; font-weight: 800; color: #033966;">OT #${otId}</span>
-                            </div>
-                            <div style="display: flex; gap: 14px; align-items: center; justify-content: space-between;">
-                                <div style="flex: 1; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 12px; text-align: center; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
-                                    <span style="display: block; font-size: 0.78em; text-transform: uppercase; color: #64748b; font-weight: 700; margin-bottom: 4px;">Semana Anterior</span>
-                                    <span style="font-size: 1.2em; font-weight: 800; color: #334155;">${origLabel}</span>
-                                </div>
-                                <div style="color: #033966; font-weight: 900; font-size: 1.5em; flex-shrink: 0;">➔</div>
-                                <div style="flex: 1; background: #e0f2fe; border: 2px solid #033966; border-radius: 10px; padding: 12px; text-align: center; box-shadow: 0 2px 6px rgba(3, 57, 102, 0.12);">
-                                    <span style="display: block; font-size: 0.78em; text-transform: uppercase; color: #033966; font-weight: 800; margin-bottom: 4px;">Nueva Semana</span>
-                                    <span id="swal-target-week-badge" style="font-size: 1.2em; font-weight: 800; color: #033966;">${targetLabel}</span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div style="text-align: left; margin-bottom: 6px;">
-                            <label for="swal-week-select" style="display: block; font-size: 0.95em; font-weight: 700; color: #033966; margin-bottom: 8px;">
-                                Selecciona el número de semana definitivo para la O.T.:
-                            </label>
-                            <select id="swal-week-select" onchange="var b=document.getElementById('swal-target-week-badge'); if(b) b.innerText='Semana '+this.value;" style="width: 100%; height: 44px; padding: 6px 14px; font-size: 1.05em; font-weight: 700; color: #033966; background-color: #ffffff; border: 1.5px solid #033966; border-radius: 8px; cursor: pointer; outline: none; box-sizing: border-box; font-family: inherit;">
-                                ${optionsHtml}
-                            </select>
-                        </div>
-                    `;
-
-                if (typeof Swal !== 'undefined') {
-                    Swal.fire({
-                        title: 'Asignación de Número de Semana',
-                        html: modalHtml,
-                        width: '540px',
-                        showCancelButton: true,
-                        confirmButtonText: 'Guardar Orden y Semana',
-                        cancelButtonText: 'Cancelar Cambio',
-                        customClass: {
-                            popup: 'gis-date-modal-popup',
-                            title: 'gis-date-modal-title',
-                            confirmButton: 'gis-swal-confirm',
-                            cancelButton: 'gis-swal-cancel'
-                        },
-                        allowOutsideClick: false,
-                        allowEscapeKey: false,
-                        didOpen: function() {
-                            var sel = document.getElementById('swal-week-select');
-                            if (sel) {
-                                sel.addEventListener('change', function() {
-                                    var badge = document.getElementById(
-                                        'swal-target-week-badge');
-                                    if (badge) {
-                                        badge.innerText = 'Semana ' + this.value;
-                                    }
-                                });
-                            }
-                        },
-                        preConfirm: function() {
-                            var sel = document.getElementById('swal-week-select');
-                            var val = sel ? parseInt(sel.value, 10) : null;
-                            if (!val || isNaN(val)) {
-                                Swal.showValidationMessage(
-                                    'Debes seleccionar un número de semana válido.');
-                                return false;
-                            }
-                            return val;
-                        }
-                    }).then(function(result) {
-                        if (result.isConfirmed && result.value) {
-                            applyWeekMoveResult(activeDragRow, otId, result.value);
-                        } else {
-                            // Revertir cambio si se cancela
-                            if (originalNextSibling) {
-                                originalParent.insertBefore(activeDragRow, originalNextSibling);
-                            } else {
-                                originalParent.appendChild(activeDragRow);
-                            }
-                            renumberRows();
-                        }
-                    });
-                } else {
-                    var promptWeek = prompt("Has movido la OT " + otId +
-                        ". Ingresa el número de semana (1-52):", targetW);
-                    if (promptWeek && promptWeek.trim() !== '') {
-                        var parsedW = parseInt(promptWeek.replace(/[^0-9]/g, ''), 10);
-                        if (parsedW > 0 && parsedW <= 52) {
-                            applyWeekMoveResult(activeDragRow, otId, parsedW);
-                        } else {
-                            alert("Semana inválida. Se cancela el movimiento.");
-                            if (originalNextSibling) {
-                                originalParent.insertBefore(activeDragRow, originalNextSibling);
-                            } else {
-                                originalParent.appendChild(activeDragRow);
-                            }
-                            renumberRows();
-                        }
-                    } else {
+                openWeekAssignmentModal({
+                    row: activeDragRow,
+                    otId: otId,
+                    currentInfo: currentInfo,
+                    targetInfo: targetInfo,
+                    highlightCodes: [
+                        currentInfo ? currentInfo.code : null,
+                        targetInfo ? targetInfo.code : null,
+                        wPrev ? wPrev.code : null,
+                        wNext ? wNext.code : null
+                    ].filter(Boolean),
+                    onConfirm: function(selectedInfo) {
+                        applyWeekMoveResult(activeDragRow, otId, selectedInfo);
+                    },
+                    onCancel: function() {
                         if (originalNextSibling) {
                             originalParent.insertBefore(activeDragRow, originalNextSibling);
                         } else {
@@ -1438,7 +1215,7 @@
                         }
                         renumberRows();
                     }
-                }
+                });
             });
 
             row.addEventListener('dragend', function() {
@@ -1450,6 +1227,405 @@
                 draggedRow = null;
             });
         }
+
+        // ── Helpers compartidos de Semanas + Año (con rangos de fechas solo en edición) ──
+        var activeWeekRange = @json($weekRange ?? 'current_future');
+        var activeCurrentYear = @json($currentYear ?? (int) now()->year);
+        var currentCalendarWeek = @json($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
+        var activeCurrentKey = @json($currentWeekKey ?? (((int) now()->year * 100) + \App\Models\Orden_trabajo::calendarWeekForDate()));
+        var hasManualWeekRange = @json(!empty($startWeek) || !empty($endWeek));
+        var manualStartKey = @json(\App\Models\Orden_trabajo::parsePriorityWeek($startWeek ?? null, null, (int) ($currentYear ?? now()->year))['key'] ?? null);
+        var manualEndKey = @json(\App\Models\Orden_trabajo::parsePriorityWeek($endWeek ?? null, null, (int) ($currentYear ?? now()->year))['key'] ?? null);
+
+        var ES_DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+        var ES_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+        function formatSpanishDateLong(dateObj) {
+            return ES_DAYS[dateObj.getDay()] + ' ' + dateObj.getDate() + ' de ' + ES_MONTHS[dateObj.getMonth()];
+        }
+
+        function formatWeekCode(year, week) {
+            var padW = week < 10 ? ('0' + week) : String(week);
+            return year + '-S' + padW;
+        }
+
+        function parseWeekCodeJS(raw, fallbackYear) {
+            if (!raw) return null;
+            var str = String(raw).trim();
+            if (!str) return null;
+            var m = str.match(/^(\d{4})[\-\/\s]?[SWsw]?(\d{1,2})$/);
+            var year, week;
+            if (m) {
+                year = parseInt(m[1], 10);
+                week = parseInt(m[2], 10);
+            } else {
+                var digits = str.replace(/[^0-9]/g, '');
+                week = parseInt(digits, 10);
+                year = fallbackYear || activeCurrentYear;
+            }
+            if (isNaN(week) || week < 1 || week > 53 || isNaN(year) || year < 2000 || year > 2100) return null;
+            return {
+                year: year,
+                week: week,
+                code: formatWeekCode(year, week),
+                key: year * 100 + week
+            };
+        }
+
+        function getCalendarWeeksForYear(year) {
+            var weeks = [];
+            var jan1 = new Date(year, 0, 1);
+            var dec31 = new Date(year, 11, 31);
+            var jan1IsoDow = jan1.getDay() === 0 ? 7 : jan1.getDay(); // 1=lun .. 7=dom
+            var firstSundayDay = 1 + (7 - jan1IsoDow);
+            var w1End = new Date(year, 0, firstSundayDay);
+
+            weeks.push({
+                week: 1,
+                year: year,
+                code: formatWeekCode(year, 1),
+                key: year * 100 + 1,
+                start: jan1,
+                end: w1End,
+                rangeText: formatSpanishDateLong(jan1) + ' al ' + formatSpanishDateLong(w1End)
+            });
+
+            var cursor = new Date(year, 0, firstSundayDay + 1);
+            var wNum = 2;
+            while (cursor <= dec31) {
+                var wStart = new Date(cursor.getTime());
+                var wEnd = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 6);
+                if (wEnd > dec31) {
+                    wEnd = new Date(dec31.getTime());
+                }
+                weeks.push({
+                    week: wNum,
+                    year: year,
+                    code: formatWeekCode(year, wNum),
+                    key: year * 100 + wNum,
+                    start: wStart,
+                    end: wEnd,
+                    rangeText: formatSpanishDateLong(wStart) + ' al ' + formatSpanishDateLong(wEnd)
+                });
+                cursor = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + 7);
+                wNum++;
+            }
+
+            return weeks;
+        }
+
+        function formatWeekLabel(info) {
+            if (!info) return 'Sin Semana';
+            return info.year !== activeCurrentYear
+                ? ('Semana ' + info.week + ' (' + info.year + ')')
+                : ('Semana ' + info.week);
+        }
+
+        function extractWeekInfo(r) {
+            if (!r) return null;
+            var c = r.querySelector('.cell-semana');
+            if (!c) return null;
+            if (c.dataset.weekCode) {
+                return parseWeekCodeJS(c.dataset.weekCode, activeCurrentYear);
+            }
+            var numAttr = parseInt(c.dataset.weekNum || '', 10);
+            var yrAttr = parseInt(c.dataset.weekYear || '', 10);
+            if (!isNaN(numAttr) && numAttr > 0) {
+                var y = (!isNaN(yrAttr) && yrAttr >= 2000) ? yrAttr : activeCurrentYear;
+                return { year: y, week: numAttr, code: formatWeekCode(y, numAttr), key: y * 100 + numAttr };
+            }
+            return parseWeekCodeJS(c.textContent.trim(), activeCurrentYear);
+        }
+
+        function renderWeekCell(cell, info) {
+            if (!cell) return;
+            if (!info) {
+                cell.dataset.weekCode = '';
+                cell.dataset.weekNum = '';
+                cell.dataset.weekYear = '';
+                cell.innerHTML = '';
+                return;
+            }
+            cell.dataset.weekCode = info.code;
+            cell.dataset.weekNum = String(info.week);
+            cell.dataset.weekYear = String(info.year);
+            var html = '<span class="week-num-val">' + info.week + '</span>';
+            if (info.year !== activeCurrentYear) {
+                html += ' <span class="week-year-badge">' + info.year + '</span>';
+            }
+            cell.innerHTML = html;
+        }
+
+        function applyRowBg(r, weekCode) {
+            if (r.dataset.isInactive === '1') {
+                r.style.backgroundColor = '#d6d6d6';
+            } else {
+                r.style.backgroundColor = getJsPastelColor(weekCode);
+            }
+        }
+
+        function weekSortKey(info) {
+            if (!info || !info.key) return 99999999;
+            var k = info.key;
+            if (hasManualWeekRange) return k;
+            if (activeWeekRange === 'current_past') return 10000000 - k;
+            if (activeWeekRange === 'all') {
+                return (k >= activeCurrentKey) ? k : (10000000 - k);
+            }
+            return k;
+        }
+
+        function isWeekOutsideActiveView(info) {
+            if (!info || !info.key) return false;
+            var k = info.key;
+            if (hasManualWeekRange) {
+                if (manualStartKey !== null && k < manualStartKey) return true;
+                if (manualEndKey !== null && k > manualEndKey) return true;
+                return false;
+            }
+            if (activeWeekRange === 'current_future' && k < activeCurrentKey) {
+                return true;
+            }
+            if (activeWeekRange === 'current_past' && k > activeCurrentKey) {
+                return true;
+            }
+            return false;
+        }
+
+        function repositionRowByWeek(movedRow, info) {
+            if (!info || !info.key) return;
+            var targetKey = weekSortKey(info);
+            var tbody = movedRow.parentNode;
+            var rows = Array.from(tbody.querySelectorAll('tr.pm-table-row')).filter(function(r) {
+                return r !== movedRow;
+            });
+
+            var insertBeforeRow = null;
+            for (var i = 0; i < rows.length; i++) {
+                var rw = extractWeekInfo(rows[i]);
+                if (weekSortKey(rw) > targetKey) {
+                    insertBeforeRow = rows[i];
+                    break;
+                }
+            }
+
+            if (insertBeforeRow) {
+                tbody.insertBefore(movedRow, insertBeforeRow);
+            } else {
+                tbody.appendChild(movedRow);
+            }
+            renumberRows();
+        }
+
+        function applyWeekMoveResult(movedRow, targetOtId, selectedInfo) {
+            var labelTxt = formatWeekLabel(selectedInfo);
+            if (isWeekOutsideActiveView(selectedInfo)) {
+                movedRow.remove();
+                renumberRows();
+                var destLabel = (activeWeekRange === 'current_future' && !hasManualWeekRange)
+                    ? 'Semana actual a pasadas'
+                    : ((activeWeekRange === 'current_past' && !hasManualWeekRange)
+                        ? 'Semana actual a futuras'
+                        : 'Todas las semanas');
+                if (typeof window.gisToast === 'function') {
+                    window.gisToast('OT #' + targetOtId + ' movida a ' + labelTxt + ' (visible en "' + destLabel + '")', 'info');
+                }
+                autoSaveTablePriorities(targetOtId, selectedInfo.code, 1200);
+                return;
+            }
+
+            var semanaCell = movedRow.querySelector('.cell-semana');
+            renderWeekCell(semanaCell, selectedInfo);
+            applyRowBg(movedRow, selectedInfo.code);
+            repositionRowByWeek(movedRow, selectedInfo);
+            autoSaveTablePriorities(targetOtId, selectedInfo.code);
+        }
+
+        function openWeekAssignmentModal(opts) {
+            var otId = opts.otId;
+            var currentInfo = opts.currentInfo;
+            var targetInfo = opts.targetInfo;
+            var highlightCodes = opts.highlightCodes || [];
+
+            var initialYear = targetInfo ? targetInfo.year : activeCurrentYear;
+            var initialWeek = targetInfo ? targetInfo.week : currentCalendarWeek;
+
+            var yearCandidates = [activeCurrentYear - 1, activeCurrentYear, activeCurrentYear + 1, activeCurrentYear + 2];
+            if (currentInfo && yearCandidates.indexOf(currentInfo.year) === -1) yearCandidates.push(currentInfo.year);
+            if (yearCandidates.indexOf(initialYear) === -1) yearCandidates.push(initialYear);
+            yearCandidates.sort(function(a, b) { return a - b; });
+
+            var yearOptionsHtml = yearCandidates.map(function(y) {
+                var tag = (y === activeCurrentYear)
+                    ? (y + ' (Año actual)')
+                    : (y === activeCurrentYear + 1 ? (y + ' (Siguiente año)') : String(y));
+                var sel = (y === initialYear) ? 'selected' : '';
+                return '<option value="' + y + '" ' + sel + '>' + tag + '</option>';
+            }).join('');
+
+            function buildWeekOptionsForYear(year, selectedWeekNum) {
+                var yearWeeks = getCalendarWeeksForYear(year);
+                var safeWeek = Math.min(Math.max(1, selectedWeekNum || 1), yearWeeks.length);
+                var html = '';
+                var selectedObj = yearWeeks[0];
+
+                yearWeeks.forEach(function(wObj) {
+                    var isHighlighted = highlightCodes.indexOf(wObj.code) !== -1;
+                    var isSel = (wObj.week === safeWeek);
+                    if (isSel) selectedObj = wObj;
+                    var optionStyle = isHighlighted
+                        ? 'background-color: #e0f2fe; color: #033966; font-weight: 800; padding: 6px;'
+                        : 'color: #1e293b; font-weight: 500;';
+                    html += '<option value="' + wObj.week + '" data-range="' + wObj.rangeText + '" ' + (isSel ? 'selected' : '') + ' style="' + optionStyle + '">'
+                        + 'Semana ' + wObj.week + ' — ' + wObj.rangeText
+                        + '</option>';
+                });
+
+                return { html: html, selectedObj: selectedObj };
+            }
+
+            var initialBuild = buildWeekOptionsForYear(initialYear, initialWeek);
+            var origLabel = formatWeekLabel(currentInfo);
+            var targetLabel = formatWeekLabel(initialBuild.selectedObj);
+
+            var modalHtml = `
+                <div style="background: #f8fafc; border: 1.5px solid rgba(3, 57, 102, 0.2); border-radius: 12px; padding: 16px 18px; margin-bottom: 18px; text-align: left; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed rgba(3, 57, 102, 0.25);">
+                        <span style="font-size: 0.85em; text-transform: uppercase; color: #64748b; font-weight: 700; letter-spacing: 0.5px;">Orden de Trabajo</span>
+                        <span style="font-size: 1.3em; font-weight: 800; color: #033966;">OT #${otId}</span>
+                    </div>
+                    <div style="display: flex; gap: 12px; align-items: stretch; justify-content: space-between;">
+                        <div style="flex: 1; background: #ffffff; border: 1.5px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; text-align: center; display: flex; flex-direction: column; justify-content: center;">
+                            <span style="display: block; font-size: 0.75em; text-transform: uppercase; color: #64748b; font-weight: 700; margin-bottom: 4px;">Semana Anterior</span>
+                            <span style="font-size: 1.12em; font-weight: 800; color: #334155;">${origLabel}</span>
+                        </div>
+                        <div style="color: #033966; font-weight: 900; font-size: 1.4em; display: flex; align-items: center; flex-shrink: 0;">➔</div>
+                        <div style="flex: 1.25; background: #e0f2fe; border: 2px solid #033966; border-radius: 10px; padding: 10px 12px; text-align: center; display: flex; flex-direction: column; justify-content: center;">
+                            <span style="display: block; font-size: 0.75em; text-transform: uppercase; color: #033966; font-weight: 800; margin-bottom: 4px;">Nueva Semana</span>
+                            <span id="swal-target-week-badge" style="font-size: 1.12em; font-weight: 800; color: #033966;">${targetLabel}</span>
+                            <span id="swal-target-week-range" style="display: block; font-size: 0.78em; font-weight: 600; color: #0369a1; margin-top: 4px;">${initialBuild.selectedObj.rangeText}</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="text-align: left; display: flex; flex-direction: column; gap: 12px; margin-bottom: 6px;">
+                    <div>
+                        <label for="swal-year-select" style="display: block; font-size: 0.9em; font-weight: 700; color: #033966; margin-bottom: 6px;">
+                            Año de la semana:
+                        </label>
+                        <select id="swal-year-select" style="width: 100%; height: 42px; padding: 6px 12px; font-size: 0.98em; font-weight: 700; color: #033966; background-color: #ffffff; border: 1.5px solid #033966; border-radius: 8px; cursor: pointer; outline: none; box-sizing: border-box; font-family: inherit;">
+                            ${yearOptionsHtml}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="swal-week-select" style="display: block; font-size: 0.9em; font-weight: 700; color: #033966; margin-bottom: 6px;">
+                            Selecciona la semana definitiva (rango de fechas del año elegido):
+                        </label>
+                        <select id="swal-week-select" style="width: 100%; height: 44px; padding: 6px 12px; font-size: 0.94em; font-weight: 700; color: #033966; background-color: #ffffff; border: 1.5px solid #033966; border-radius: 8px; cursor: pointer; outline: none; box-sizing: border-box; font-family: inherit;">
+                            ${initialBuild.html}
+                        </select>
+                    </div>
+                </div>
+            `;
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    title: 'Asignación de Semana y Año',
+                    html: modalHtml,
+                    width: '600px',
+                    showCancelButton: true,
+                    confirmButtonText: 'Guardar Orden y Semana',
+                    cancelButtonText: 'Cancelar Cambio',
+                    customClass: {
+                        popup: 'gis-date-modal-popup',
+                        title: 'gis-date-modal-title',
+                        confirmButton: 'gis-swal-confirm',
+                        cancelButton: 'gis-swal-cancel'
+                    },
+                    allowOutsideClick: false,
+                    allowEscapeKey: false,
+                    didOpen: function() {
+                        var yearSel = document.getElementById('swal-year-select');
+                        var weekSel = document.getElementById('swal-week-select');
+                        var badge = document.getElementById('swal-target-week-badge');
+                        var rangeEl = document.getElementById('swal-target-week-range');
+
+                        function syncBadge() {
+                            if (!yearSel || !weekSel) return;
+                            var y = parseInt(yearSel.value, 10);
+                            var w = parseInt(weekSel.value, 10);
+                            var opt = weekSel.options[weekSel.selectedIndex];
+                            if (badge) {
+                                badge.textContent = formatWeekLabel({ year: y, week: w });
+                            }
+                            if (rangeEl && opt) {
+                                rangeEl.textContent = opt.getAttribute('data-range') || '';
+                            }
+                        }
+
+                        if (yearSel && weekSel) {
+                            yearSel.addEventListener('change', function() {
+                                var chosenYear = parseInt(yearSel.value, 10);
+                                var prevWeek = parseInt(weekSel.value, 10) || 1;
+                                var rebuilt = buildWeekOptionsForYear(chosenYear, prevWeek);
+                                weekSel.innerHTML = rebuilt.html;
+                                syncBadge();
+                            });
+
+                            weekSel.addEventListener('change', syncBadge);
+                        }
+                    },
+                    preConfirm: function() {
+                        var yearSel = document.getElementById('swal-year-select');
+                        var weekSel = document.getElementById('swal-week-select');
+                        var y = yearSel ? parseInt(yearSel.value, 10) : activeCurrentYear;
+                        var w = weekSel ? parseInt(weekSel.value, 10) : null;
+                        if (!w || isNaN(w) || isNaN(y)) {
+                            Swal.showValidationMessage('Debes seleccionar un año y número de semana válidos.');
+                            return false;
+                        }
+                        return {
+                            year: y,
+                            week: w,
+                            code: formatWeekCode(y, w),
+                            key: y * 100 + w
+                        };
+                    }
+                }).then(function(result) {
+                    if (result.isConfirmed && result.value) {
+                        opts.onConfirm(result.value);
+                    } else if (typeof opts.onCancel === 'function') {
+                        opts.onCancel();
+                    }
+                });
+            }
+        }
+
+        // Permitir también editar la semana y año haciendo clic directamente en la celda N° DE SEMANA
+        window.openDirectWeekModal = function(cellEl, otId) {
+            var row = cellEl ? cellEl.closest('tr.pm-table-row') : null;
+            if (!row) return;
+            var currentInfo = extractWeekInfo(row);
+            var targetInfo = currentInfo || {
+                year: activeCurrentYear,
+                week: currentCalendarWeek,
+                code: formatWeekCode(activeCurrentYear, currentCalendarWeek),
+                key: activeCurrentYear * 100 + currentCalendarWeek
+            };
+
+            openWeekAssignmentModal({
+                row: row,
+                otId: otId,
+                currentInfo: currentInfo,
+                targetInfo: targetInfo,
+                highlightCodes: currentInfo ? [currentInfo.code] : [],
+                onConfirm: function(selectedInfo) {
+                    if (currentInfo && currentInfo.code === selectedInfo.code) return;
+                    applyWeekMoveResult(row, otId, selectedInfo);
+                },
+                onCancel: function() {}
+            });
+        };
 
         document.querySelectorAll('#prioritiesTable tbody tr.pm-table-row').forEach(initRowDrag);
 
