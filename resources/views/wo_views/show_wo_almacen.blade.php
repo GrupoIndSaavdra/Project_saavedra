@@ -614,6 +614,121 @@
             </div>
         </div>
 
+        {{-- ── CARD CERTIFICADO DE FUNDICIÓN ── --}}
+        <div class="card-actividad card-seccion-certificado" id="certificado-fundicion-panel">
+            <div class="card-header-styled">
+                <h3>
+                    <span class="card-header-icon-wrap icon-green">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                            <polyline points="9 12 11 14 15 10"></polyline>
+                        </svg>
+                    </span>
+                    <span>Certificado de Fundición</span>
+                </h3>
+                <span class="badge-tipo badge-tipo-green">Fundición</span>
+            </div>
+
+            <div class="placeholder-msg placeholder-msg-green" id="placeholder-certificado">
+                Selecciona una clase en la tabla para subir o consultar el certificado de fundición.
+            </div>
+
+            {{-- Formulario subir certificado --}}
+            <form action="{{ route('wo.certificado_fundicion.store') }}" method="POST" enctype="multipart/form-data" class="form-certificado" id="form-certificado" hidden>
+                @csrf
+                <input type="hidden" name="id_ot" id="hidden-idOtCertificado" value="">
+                <input type="hidden" name="id_clase" id="hidden-idClaseCertificado" value="">
+
+                <div class="form-row-gis">
+                    <div class="field field-file flex-1">
+                        <label>Archivo (PDF / Imagen)</label>
+                        <input type="file" name="archivo" id="certificado-archivo" accept=".pdf,.jpg,.jpeg,.png,.webp,.gif,.bmp" required class="form-control input-theme-green">
+                    </div>
+                </div>
+
+                <div class="form-row-gis mt-0-5">
+                    <div class="field field-desc flex-1">
+                        <label for="certificado-descripcion">Descripción (opcional)</label>
+                        <input type="text" name="descripcion" id="certificado-descripcion" placeholder="Ej: Certificado de colada, análisis químico..." maxlength="255" class="form-control input-theme-green">
+                    </div>
+                    <div class="field field-btn">
+                        <button type="submit" class="btns btn-registrar-gis btn-registrar-green" id="btn-registrar-certificado" disabled>
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="17 8 12 3 7 8"></polyline>
+                                <line x1="12" y1="3" x2="12" y2="15"></line>
+                            </svg>
+                            <span>Subir Certificado</span>
+                        </button>
+                    </div>
+                </div>
+            </form>
+
+            {{-- Historial de Certificados por clase --}}
+            <div id="historial-certificado-container">
+                @foreach($classes ?? [] as $clase)
+                @php /** @var \App\Models\Clase $clase */ @endphp
+                <div class="grupo-certificado" data-id-clase="{{ $clase->id }}" hidden>
+                    @if(isset($certificadosFundicion[$clase->id]) && $certificadosFundicion[$clase->id]->count() > 0)
+                    <div class="lista-certificados tabla-wrap-green">
+                        <div class="log-header-bar log-header-bar-green">
+                            <span class="log-label log-label-green">Certificados de Fundición Registrados</span>
+                            <span class="log-count-badge log-count-green">{{ $certificadosFundicion[$clase->id]->count() }} archivo(s)</span>
+                        </div>
+                        <table class="tabla-parcialidades tabla-certificados-green">
+                            <thead>
+                                <tr>
+                                    <th>Fecha</th>
+                                    <th>Descripción</th>
+                                    <th>Documento</th>
+                                    <th>Subido por</th>
+                                    <th>Acciones</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach($certificadosFundicion[$clase->id] as $cert)
+                                @php
+                                    /** @var \App\Models\CertificadoFundicionOt $cert */
+                                    $isPdfCert = Str::endsWith(strtolower($cert->filename), '.pdf');
+                                @endphp
+                                <tr class="fila-certificado-item" data-id="{{ $cert->id }}">
+                                    <td>{{ $cert->created_at ? $cert->created_at->format('d/m/Y H:i') : '—' }}</td>
+                                    <td>{{ $cert->descripcion ?: 'Certificado de fundición' }}</td>
+                                    <td>
+                                        <div style="display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                            <a href="{{ route('wo.certificado_fundicion.serve', $cert->id) }}" target="_blank" class="link-action-modal doc-pill-link doc-pill-green" title="{{ $cert->filename }}">
+                                                <span class="cert-ext-tag">{{ $isPdfCert ? 'PDF' : 'IMG' }}</span>
+                                                <span>Ver {{ $isPdfCert ? 'PDF' : 'Imagen' }}</span>
+                                            </a>
+                                            <a href="{{ route('wo.certificado_fundicion.serve', ['id' => $cert->id, 'download' => 1]) }}" class="doc-pill-link doc-pill-green-outline" title="Descargar {{ $cert->filename }}">
+                                                Descargar
+                                            </a>
+                                        </div>
+                                    </td>
+                                    <td>{{ $cert->usuario ? trim($cert->usuario->nombre . ' ' . $cert->usuario->a_paterno) : ($cert->uploaded_by ?? '—') }}</td>
+                                    <td class="ws-nowrap col-acciones">
+                                        <form action="{{ route('wo.certificado_fundicion.destroy', $cert->id) }}" method="POST" class="form-eliminar-certificado d-inline">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn-eliminar-remision btn-action-delete" title="Eliminar certificado">
+                                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                                <span>Eliminar</span>
+                                            </button>
+                                        </form>
+                                    </td>
+                                </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                    @else
+                    <div class="empty-state">No hay certificados de fundición registrados para esta clase.</div>
+                    @endif
+                </div>
+                @endforeach
+            </div>
+        </div>
+
     </div>{{-- /panel-actividad --}}
 </div>{{-- /almacen-layout --}}
 

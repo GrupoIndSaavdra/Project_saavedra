@@ -1381,3 +1381,126 @@
 .mb-1 { margin-bottom: 1rem; }
 .d-justify-start { justify-content: flex-start; }
 .link-action-modal { font-size: 0.82rem; color: var(--gis-blue); text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+
+/* ── Tema Verde GIS: Tarjeta Certificado de Fundición ── */
+.card-seccion-certificado {
+    border-top: 4px solid var(--gis-green, #0a8504);
+}
+
+.card-seccion-certificado .card-header-styled {
+    border-bottom-color: rgba(10, 133, 4, 0.18);
+}
+
+.card-seccion-certificado .card-header-styled h3 {
+    color: #065f04;
+}
+
+.card-header-icon-wrap.icon-green {
+    background: #dcfce7;
+    color: var(--gis-green, #0a8504);
+}
+
+.badge-tipo-green {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+.placeholder-msg-green {
+    border-color: rgba(10, 133, 4, 0.25);
+    background: rgba(240, 253, 244, 0.72);
+    color: #166534;
+}
+
+.input-theme-green:focus {
+    border-color: var(--gis-green, #0a8504) !important;
+    box-shadow: 0 0 0 3px rgba(10, 133, 4, 0.16) !important;
+}
+
+.btn-registrar-green {
+    background: linear-gradient(135deg, #0a8504 0%, #076b03 100%);
+    box-shadow: 0 4px 8px rgba(10, 133, 4, 0.35);
+}
+
+.btn-registrar-green:hover:not(:disabled) {
+    background: linear-gradient(135deg, #0b9905 0%, #065902 100%);
+    box-shadow: 0 8px 16px rgba(10, 133, 4, 0.45);
+}
+
+.tabla-wrap-green {
+    border: 1px solid rgba(10, 133, 4, 0.22);
+    border-radius: 12px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.85);
+}
+
+.log-header-bar-green {
+    background: rgba(10, 133, 4, 0.06);
+    border-bottom: 1px solid rgba(10, 133, 4, 0.18);
+}
+
+.log-label-green {
+    color: #166534;
+}
+
+.log-count-green {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+.tabla-certificados-green thead th {
+    background: linear-gradient(180deg, #ecfdf5 0%, #dcfce7 100%);
+    color: #166534;
+    border-bottom: 2px solid rgba(10, 133, 4, 0.35);
+}
+
+.doc-pill-green {
+    background: #dcfce7;
+    border: 1px solid #86efac;
+    color: #166534;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 0.78rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    transition: all 0.15s ease;
+}
+
+.doc-pill-green:hover {
+    background: #bbf7d0;
+    color: #14532d;
+}
+
+.doc-pill-green-outline {
+    background: #ffffff;
+    border: 1px solid #86efac;
+    color: #166534;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 0.76rem;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    transition: all 0.15s ease;
+}
+
+.doc-pill-green-outline:hover {
+    background: #f0fdf4;
+    border-color: var(--gis-green, #0a8504);
+}
+
+.cert-ext-tag {
+    background: var(--gis-green, #0a8504);
+    color: #ffffff;
+    font-size: 0.65rem;
+    font-weight: 800;
+    padding: 1px 5px;
+    border-radius: 4px;
+    letter-spacing: 0.4px;
+}
+
