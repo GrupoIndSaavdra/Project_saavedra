@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CertificadoFundicionOt;
 use App\Models\Clase;
 use App\Models\DibujoFileLog;
 use App\Models\FundicionFileLog;
@@ -40,6 +41,7 @@ class PriorityDocumentsController extends Controller
         'DOCUMENTACION_GIS/AYUDAS_MAQUINADOS',
         'DOCUMENTACION_GIS/AYUDAS_FUNDICION',
         'DOCUMENTACION_GIS/REMISIONES',
+        'DOCUMENTACION_GIS/CERTIFICADOS_FUNDICION',
         'DOCUMENTACION_GIS/REPORTES_INTERNOS_SALIDAS',
         'DOCUMENTACION_GIS/PROGRAMAS_MAQUINADOS',
         'DOCUMENTACION_GIS/PROGRAMAS_SOLDADURA_PTA',
@@ -91,6 +93,7 @@ class PriorityDocumentsController extends Controller
             ['key' => 'ayudas_fundicion', 'title' => 'Ayudas Visuales de Fundición', 'required' => false],
             ['key' => 'tratamientos_termicos', 'title' => 'Tratamientos Térmicos', 'required' => true],
             ['key' => 'remisiones', 'title' => 'Remisiones', 'required' => true],
+            ['key' => 'certificados_fundicion', 'title' => 'Certificados de Fundición', 'required' => false],
             ['key' => 'r_interno_salidas', 'title' => 'Reportes Internos de Salidas', 'required' => true],
             ['key' => 'volumetricos', 'title' => 'Reportes Volumétricos', 'required' => true],
             ['key' => 'dimensionales', 'title' => 'Reportes Dimensionales', 'required' => true],
@@ -119,6 +122,7 @@ class PriorityDocumentsController extends Controller
                     'ayudas_fundicion' => $fundicionBuckets['ayudas_fundicion'],
                     'tratamientos_termicos' => $this->tratamientosFiles($ot, $claseIds),
                     'remisiones' => $this->remisionesFiles($ot),
+                    'certificados_fundicion' => $this->certificadosFundicionFiles($ot),
                     'r_interno_salidas' => $this->rInternoSalidasFiles($ot, $allVersions),
                     'volumetricos', 'dimensionales' => $this->reports($ot, $type, $allVersions),
                     'piezas', 'pta' => $this->productionReports($ot, $type),
@@ -790,6 +794,35 @@ class PriorityDocumentsController extends Controller
         }
 
         return array_values($unique);
+    }
+
+    private function certificadosFundicionFiles(Orden_trabajo $ot): array
+    {
+        $disk = Storage::disk('local');
+        $files = [];
+
+        $records = CertificadoFundicionOt::query()
+            ->with('clase')
+            ->where('id_ot', '=', $ot->id, 'and')
+            ->orderByDesc('id')
+            ->get();
+
+        foreach ($records as $rec) {
+            $path = str_replace('\\', '/', (string) ($rec->path ?? ''));
+            $available = $path !== '' && $disk->fileExists($path);
+            $claseNombre = $rec->clase ? trim($rec->clase->nombre.' '.$rec->clase->tamanio) : 'General';
+            $files[] = [
+                'name' => $rec->filename ?: ($path !== '' ? basename($path) : 'Certificado_Fundicion_'.$rec->id.'.pdf'),
+                'class' => $claseNombre,
+                'detail' => $rec->descripcion ?: 'Certificado de fundición',
+                'registered_at' => $rec->created_at?->toISOString(),
+                'date_source' => 'Creación del registro en BD',
+                'available' => $available,
+                'url' => $available ? route('wo.certificado_fundicion.serve', ['id' => $rec->id]) : null,
+            ];
+        }
+
+        return $files;
     }
 
     private function rInternoSalidasFiles(Orden_trabajo $ot, bool $allVersions = false): array

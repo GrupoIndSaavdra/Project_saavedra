@@ -14,6 +14,7 @@ use App\Models\ParcialidadOt;
 use App\Models\Pieza;
 use App\Models\PreOrdenFundicion;
 use App\Models\Procesos;
+use App\Models\CertificadoFundicionOt;
 use App\Models\RemisionOt;
 use App\Models\ScarModelo;
 use App\Models\SystemLog;
@@ -1695,8 +1696,9 @@ class WOController extends Controller
             $remisiones = RemisionOt::with('usuario')->whereIn('id_clase', $claseIds, 'and', false)->where('visible', '=', 1, 'and')->orderByDesc('created_at')->get()->groupBy('id_clase');
             $parcialidades = ParcialidadOt::with(['usuario', 'remision'])->whereIn('id_clase', $claseIds, 'and', false)->orderByDesc('fecha_recepcion')->get()->groupBy('id_clase');
             $tratamientos = TratamientoTermico::whereIn('id_clase', $claseIds, 'and', false)->orderByDesc('created_at')->get()->groupBy('id_clase');
+            $certificadosFundicion = CertificadoFundicionOt::with('usuario')->whereIn('id_clase', $claseIds, 'and', false)->orderByDesc('created_at')->get()->groupBy('id_clase');
 
-            return view('wo_views.show_wo_almacen', compact('workOrder', 'molding', 'classes', 'remisiones', 'parcialidades', 'tratamientos'));
+            return view('wo_views.show_wo_almacen', compact('workOrder', 'molding', 'classes', 'remisiones', 'parcialidades', 'tratamientos', 'certificadosFundicion'));
         }
 
         //Se obtienen los procesos guardados
