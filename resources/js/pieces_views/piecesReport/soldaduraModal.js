@@ -117,7 +117,9 @@ function getCurrentFiltersFromDOM() {
                 const ord = item.ordered;
                 if (ord) {
                     const proc = String(ord.process || "").trim().toLowerCase();
-                    if (proc === selectedProcess.toLowerCase() || (selectedProcess.toLowerCase().includes("soldadura") && proc.includes("soldadura"))) {
+                    const selProc = selectedProcess.toLowerCase();
+                    const isExactProc = proc === selProc || (selProc === "pta" && proc === "soldadura pta");
+                    if (isExactProc) {
                         const ot = ord.workOrder ? String(ord.workOrder).trim() : "";
                         if (ot) {
                             activeOts.add(ot);

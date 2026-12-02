@@ -2517,7 +2517,12 @@ class PzasGeneralesController extends Controller
             }
 
             if ($hasClassFilter) {
-                $soldaduraQuery->where('id_proceso', 'LIKE', 'Soldadura_'.$filters['class'].'_%', 'and');
+                $classClean = trim(preg_replace('/^\d+\s*[-_.]?\s*/', '', (string) $filters['class']));
+                $classUnderscore = str_replace(' ', '_', $classClean);
+                $soldaduraQuery->where(function ($q) use ($classClean, $classUnderscore) {
+                    $q->where('id_proceso', 'LIKE', '%'.$classClean.'_%', 'and')
+                        ->orWhere('id_proceso', 'LIKE', '%'.$classUnderscore.'_%');
+                });
             }
 
             $procesoIds = $soldaduraQuery->pluck('id')->toArray();
@@ -2565,19 +2570,19 @@ class PzasGeneralesController extends Controller
     private function applySoldaduraPTAFilters($filters)
     {
         $query = SoldaduraPTA_pza::query();
-        $query->where('soldaduraPTA_pza.tipo_medida', '=', 'D_Conexion_pico', 'and');
+        $query->where('soldadurapta_pza.tipo_medida', '=', 'D_Conexion_pico', 'and');
 
         // 1. Filtro por n_juego
         if (isset($filters['n_juego']) && $filters['n_juego'] !== 'Todos' && $filters['n_juego'] !== '') {
-            $query->where('soldaduraPTA_pza.n_juego', '=', $filters['n_juego'], 'and');
+            $query->where('soldadurapta_pza.n_juego', '=', $filters['n_juego'], 'and');
         }
 
         // 2. Filtro por fechas (dateFrom, dateTo)
         if (isset($filters['dateFrom']) && $filters['dateFrom'] !== '' && $filters['dateFrom'] !== 'Todos') {
-            $query->where('soldaduraPTA_pza.created_at', '>=', $filters['dateFrom'].' 00:00:00', 'and');
+            $query->where('soldadurapta_pza.created_at', '>=', $filters['dateFrom'].' 00:00:00', 'and');
         }
         if (isset($filters['dateTo']) && $filters['dateTo'] !== '' && $filters['dateTo'] !== 'Todos') {
-            $query->where('soldaduraPTA_pza.created_at', '<=', $filters['dateTo'].' 23:59:59', 'and');
+            $query->where('soldadurapta_pza.created_at', '<=', $filters['dateTo'].' 23:59:59', 'and');
         }
 
         // 3. Filtro por Operador o Maquina (requiere join con metas)
@@ -2586,7 +2591,7 @@ class PzasGeneralesController extends Controller
             (isset($filters['operator']) && $filters['operator'] !== 'Todos' && $filters['operator'] !== '') ||
             (isset($filters['machine']) && $filters['machine'] !== 'Todos' && $filters['machine'] !== '')
         ) {
-            $query->join('metas', 'soldaduraPTA_pza.id_meta', '=', 'metas.id', 'inner', false);
+            $query->join('metas', 'soldadurapta_pza.id_meta', '=', 'metas.id', 'inner', false);
             $needsMetaJoin = true;
 
             if (isset($filters['operator']) && $filters['operator'] !== 'Todos' && $filters['operator'] !== '') {
@@ -2608,11 +2613,11 @@ class PzasGeneralesController extends Controller
         if (isset($filters['error']) && $filters['error'] !== 'Todos' && $filters['error'] !== '') {
             if ($filters['error'] === 'Ninguno') {
                 $query->where(function ($q) {
-                    $q->where('soldaduraPTA_pza.defecto_pta', '=', 'Ninguno', 'and')
-                        ->orWhereNull('soldaduraPTA_pza.defecto_pta');
+                    $q->where('soldadurapta_pza.defecto_pta', '=', 'Ninguno', 'and')
+                        ->orWhereNull('soldadurapta_pza.defecto_pta');
                 });
             } else {
-                $query->where('soldaduraPTA_pza.defecto_pta', 'LIKE', '%'.$filters['error'].'%', 'and');
+                $query->where('soldadurapta_pza.defecto_pta', 'LIKE', '%'.$filters['error'].'%', 'and');
             }
         }
 
@@ -2638,7 +2643,12 @@ class PzasGeneralesController extends Controller
             }
 
             if ($hasClassFilterPTA) {
-                $soldaduraPTAQuery->where('id_proceso', 'LIKE', '%_'.$filters['class'].'_%', 'and');
+                $classCleanPTA = trim(preg_replace('/^\d+\s*[-_.]?\s*/', '', (string) $filters['class']));
+                $classUnderscorePTA = str_replace(' ', '_', $classCleanPTA);
+                $soldaduraPTAQuery->where(function ($q) use ($classCleanPTA, $classUnderscorePTA) {
+                    $q->where('id_proceso', 'LIKE', '%'.$classCleanPTA.'_%', 'and')
+                        ->orWhere('id_proceso', 'LIKE', '%'.$classUnderscorePTA.'_%');
+                });
             }
 
             $procesoIdsPTA = $soldaduraPTAQuery->pluck('id')->toArray();
@@ -2647,29 +2657,45 @@ class PzasGeneralesController extends Controller
                 return collect([]);
             }
 
-            $query->whereIn('soldaduraPTA_pza.id_proceso', $procesoIdsPTA, 'and', false);
+            $query->whereIn('soldadurapta_pza.id_proceso', $procesoIdsPTA, 'and', false);
         }
 
         if (isset($filters['resultado']) && $filters['resultado'] !== 'Todos' && $filters['resultado'] !== '') {
-            $query->where('soldaduraPTA_pza.resultado', '=', $filters['resultado'], 'and');
+            $query->where('soldadurapta_pza.resultado', '=', $filters['resultado'], 'and');
         }
 
         if (isset($filters['defecto']) && $filters['defecto'] !== 'Todos' && $filters['defecto'] !== '') {
-            $query->where('soldaduraPTA_pza.defecto_pta', '=', $filters['defecto'], 'and');
+            $query->where('soldadurapta_pza.defecto_pta', '=', $filters['defecto'], 'and');
         }
 
         if (isset($filters['material_soldadura']) && $filters['material_soldadura'] !== 'Todos' && $filters['material_soldadura'] !== '') {
-            $query->where('soldaduraPTA_pza.material_soldadura', '=', $filters['material_soldadura'], 'and');
+            $query->where('soldadurapta_pza.material_soldadura', '=', $filters['material_soldadura'], 'and');
         }
 
         // Seleccionar solo el ID máximo agrupado por pieza única
         $subQuery = $query->clone()
-            ->selectRaw('MAX(soldaduraPTA_pza.id)')
-            ->groupBy('soldaduraPTA_pza.id_proceso', 'soldaduraPTA_pza.n_juego');
+            ->selectRaw('MAX(soldadurapta_pza.id)')
+            ->groupBy('soldadurapta_pza.id_proceso', 'soldadurapta_pza.n_juego');
 
         return SoldaduraPTA_pza::query()
             ->whereIn('id', $subQuery, 'and', false)
             ->get();
+    }
+
+    /**
+     * Normaliza el nombre de clase (sin prefijo numérico, sin acentos, minúsculas)
+     * para emparejar las piezas del reporte principal con la información extra de Soldadura / PTA.
+     */
+    private function normalizeSoldaduraClassKey(?string $clase): string
+    {
+        $val = str_replace('_', ' ', trim((string) $clase));
+        $val = preg_replace('/^\d+\s*[-_.]?\s*/', '', $val);
+        $val = preg_replace('/\s+/', ' ', trim((string) $val));
+        $val = mb_strtolower($val, 'UTF-8');
+
+        return strtr($val, [
+            'á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ü' => 'u',
+        ]);
     }
 
     /**
@@ -2821,11 +2847,11 @@ class PzasGeneralesController extends Controller
                 }
             }
 
-            // Deduplicar piezas por clase + orden_trabajo + n_juego
+            // Deduplicar piezas por clase normalizada + orden_trabajo + n_juego
             $uniquePieces = [];
             foreach ($piecesData as $p) {
-                $claseNorm = str_replace('_', ' ', trim($p['clase'] ?? ''));
-                $key = $claseNorm.'_'.trim($p['orden_trabajo'] ?? '').'_'.trim($p['n_juego'] ?? '');
+                $claseNorm = $this->normalizeSoldaduraClassKey($p['clase'] ?? '');
+                $key = $claseNorm.'_'.trim((string) ($p['orden_trabajo'] ?? '')).'_'.mb_strtolower(trim((string) ($p['n_juego'] ?? '')), 'UTF-8');
                 if (! isset($uniquePieces[$key])) {
                     $uniquePieces[$key] = $p;
                 } else {
@@ -2846,15 +2872,15 @@ class PzasGeneralesController extends Controller
             if (is_array($activePieces) && ! empty($activePieces)) {
                 $activeKeys = [];
                 foreach ($activePieces as $ap) {
-                    $apClassNorm = str_replace('_', ' ', trim($ap['class'] ?? ''));
-                    $key = $apClassNorm.'_'.trim($ap['workOrder'] ?? '').'_'.trim($ap['noAssembly'] ?? '');
+                    $apClassNorm = $this->normalizeSoldaduraClassKey($ap['class'] ?? '');
+                    $key = $apClassNorm.'_'.trim((string) ($ap['workOrder'] ?? '')).'_'.mb_strtolower(trim((string) ($ap['noAssembly'] ?? '')), 'UTF-8');
                     $activeKeys[$key] = true;
                 }
 
                 $filteredPieces = [];
                 foreach ($piecesData as $p) {
-                    $claseNorm = str_replace('_', ' ', trim($p['clase'] ?? ''));
-                    $key = $claseNorm.'_'.trim($p['orden_trabajo'] ?? '').'_'.trim($p['n_juego'] ?? '');
+                    $claseNorm = $this->normalizeSoldaduraClassKey($p['clase'] ?? '');
+                    $key = $claseNorm.'_'.trim((string) ($p['orden_trabajo'] ?? '')).'_'.mb_strtolower(trim((string) ($p['n_juego'] ?? '')), 'UTF-8');
                     if (isset($activeKeys[$key])) {
                         $filteredPieces[] = $p;
                     }
@@ -2999,11 +3025,11 @@ class PzasGeneralesController extends Controller
                 }
             }
 
-            // Deduplicar piezas por clase + orden_trabajo + n_juego para el PDF
+            // Deduplicar piezas por clase normalizada + orden_trabajo + n_juego para el PDF
             $uniquePieces = [];
             foreach ($piecesData as $p) {
-                $claseNorm = str_replace('_', ' ', trim($p['clase'] ?? ''));
-                $key = $claseNorm.'_'.trim($p['orden_trabajo'] ?? '').'_'.trim($p['n_juego'] ?? '');
+                $claseNorm = $this->normalizeSoldaduraClassKey($p['clase'] ?? '');
+                $key = $claseNorm.'_'.trim((string) ($p['orden_trabajo'] ?? '')).'_'.mb_strtolower(trim((string) ($p['n_juego'] ?? '')), 'UTF-8');
                 if (! isset($uniquePieces[$key])) {
                     $uniquePieces[$key] = $p;
                 } else {
@@ -3024,15 +3050,15 @@ class PzasGeneralesController extends Controller
             if (is_array($activePieces) && ! empty($activePieces)) {
                 $activeKeys = [];
                 foreach ($activePieces as $ap) {
-                    $apClassNorm = str_replace('_', ' ', trim($ap['class'] ?? ''));
-                    $key = $apClassNorm.'_'.trim($ap['workOrder'] ?? '').'_'.trim($ap['noAssembly'] ?? '');
+                    $apClassNorm = $this->normalizeSoldaduraClassKey($ap['class'] ?? '');
+                    $key = $apClassNorm.'_'.trim((string) ($ap['workOrder'] ?? '')).'_'.mb_strtolower(trim((string) ($ap['noAssembly'] ?? '')), 'UTF-8');
                     $activeKeys[$key] = true;
                 }
 
                 $filteredPieces = [];
                 foreach ($piecesData as $p) {
-                    $claseNorm = str_replace('_', ' ', trim($p['clase'] ?? ''));
-                    $key = $claseNorm.'_'.trim($p['orden_trabajo'] ?? '').'_'.trim($p['n_juego'] ?? '');
+                    $claseNorm = $this->normalizeSoldaduraClassKey($p['clase'] ?? '');
+                    $key = $claseNorm.'_'.trim((string) ($p['orden_trabajo'] ?? '')).'_'.mb_strtolower(trim((string) ($p['n_juego'] ?? '')), 'UTF-8');
                     if (isset($activeKeys[$key])) {
                         $filteredPieces[] = $p;
                     }
