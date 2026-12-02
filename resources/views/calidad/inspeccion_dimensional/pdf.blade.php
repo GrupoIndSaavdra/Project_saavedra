@@ -377,86 +377,68 @@
         <tbody>
             <tr>
                 {{-- Columna Izquierda: Tabla de Cotas y Mediciones --}}
+                @php
+                    $paramsActivosPdf = isset($parametrosActivos) && is_array($parametrosActivos) && count($parametrosActivos) > 0
+                        ? $parametrosActivos
+                        : $reporte->parametros_activos;
+                    $paramCountPdf = count($paramsActivosPdf);
+                    $pdfFontSize = $paramCountPdf > 16 ? '5.5px' : ($paramCountPdf > 12 ? '6px' : '7px');
+                    $pdfHeaderFontSize = $paramCountPdf > 16 ? '5px' : ($paramCountPdf > 12 ? '5.5px' : '6.5px');
+                    $nom = is_array($reporte->valores_nominales) ? $reporte->valores_nominales : [];
+                    $tol = is_array($reporte->tolerancias) ? $reporte->tolerancias : [];
+                @endphp
                 <td class="table-side">
                     <div class="banner-mediciones">REPORTE DE INSPECCIÓN FINAL DE MOLDURA</div>
-                    <table class="medidas-table">
+                    <table class="medidas-table" style="font-size: {{ $pdfFontSize }};">
                         <thead>
                             <tr>
-                                <th style="width: 22px;">NUM</th>
-                                <th>C1</th>
-                                <th>C2</th>
-                                <th>CUELLO</th>
-                                <th>E</th>
-                                <th>D</th>
-                                <th>F1</th>
-                                <th>A. TOTAL</th>
-                                <th>F</th>
-                                <th>ALTURA</th>
-                                <th>ALTURA 2</th>
-                                <th>AL CUELLO</th>
-                                <th style="width: 85px;">OBSERVACIONES</th>
+                                <th style="width: 22px; font-size: {{ $pdfHeaderFontSize }};">NUM</th>
+                                @foreach($paramsActivosPdf as $param)
+                                    <th style="font-size: {{ $pdfHeaderFontSize }};">{{ $param['label'] }}</th>
+                                @endforeach
+                                <th style="width: 85px; font-size: {{ $pdfHeaderFontSize }};">OBSERVACIONES</th>
                             </tr>
                         </thead>
                         <tbody>
-                            @php
-                                $nom = is_array($reporte->valores_nominales) ? $reporte->valores_nominales : [];
-                                $tol = is_array($reporte->tolerancias) ? $reporte->tolerancias : [];
-                            @endphp
-
                             {{-- Fila Nominal --}}
                             <tr class="row-nom">
                                 <td class="td-num-val">Nom</td>
-                                <td>{{ isset($nom['c1']) && trim((string)$nom['c1']) !== '' ? $nom['c1'] : '—' }}</td>
-                                <td>{{ isset($nom['c2']) && trim((string)$nom['c2']) !== '' ? $nom['c2'] : '—' }}</td>
-                                <td>{{ isset($nom['cuello']) && trim((string)$nom['cuello']) !== '' ? $nom['cuello'] : '—' }}</td>
-                                <td>{{ isset($nom['e']) && trim((string)$nom['e']) !== '' ? $nom['e'] : '—' }}</td>
-                                <td>{{ isset($nom['d']) && trim((string)$nom['d']) !== '' ? $nom['d'] : '—' }}</td>
-                                <td>{{ isset($nom['f1']) && trim((string)$nom['f1']) !== '' ? $nom['f1'] : '—' }}</td>
-                                <td>{{ isset($nom['a_total']) && trim((string)$nom['a_total']) !== '' ? $nom['a_total'] : '—' }}</td>
-                                <td>{{ isset($nom['f']) && trim((string)$nom['f']) !== '' ? $nom['f'] : '—' }}</td>
-                                <td>{{ isset($nom['altura']) && trim((string)$nom['altura']) !== '' ? $nom['altura'] : '—' }}</td>
-                                <td>{{ isset($nom['altura_2']) && trim((string)$nom['altura_2']) !== '' ? $nom['altura_2'] : '—' }}</td>
-                                <td>{{ isset($nom['al_cuello']) && trim((string)$nom['al_cuello']) !== '' ? $nom['al_cuello'] : '—' }}</td>
-                                <td></td>
+                                @foreach($paramsActivosPdf as $param)
+                                    @php $pkey = $param['key']; @endphp
+                                    <td>{{ isset($nom[$pkey]) && trim((string)$nom[$pkey]) !== '' ? $nom[$pkey] : '—' }}</td>
+                                @endforeach
+                                <td>{{ isset($nom['observaciones']) && trim((string)$nom['observaciones']) !== '' ? $nom['observaciones'] : '' }}</td>
                             </tr>
 
                             {{-- Fila Tolerancia --}}
                             <tr class="row-tol">
                                 <td class="td-num-val">±</td>
-                                <td>{{ isset($tol['c1']) && trim((string)$tol['c1']) !== '' ? '± ' . $tol['c1'] : '—' }}</td>
-                                <td>{{ isset($tol['c2']) && trim((string)$tol['c2']) !== '' ? '± ' . $tol['c2'] : '—' }}</td>
-                                <td>{{ isset($tol['cuello']) && trim((string)$tol['cuello']) !== '' ? '± ' . $tol['cuello'] : '—' }}</td>
-                                <td>{{ isset($tol['e']) && trim((string)$tol['e']) !== '' ? '± ' . $tol['e'] : '—' }}</td>
-                                <td>{{ isset($tol['d']) && trim((string)$tol['d']) !== '' ? '± ' . $tol['d'] : '—' }}</td>
-                                <td>{{ isset($tol['f1']) && trim((string)$tol['f1']) !== '' ? '± ' . $tol['f1'] : '—' }}</td>
-                                <td>{{ isset($tol['a_total']) && trim((string)$tol['a_total']) !== '' ? '± ' . $tol['a_total'] : '—' }}</td>
-                                <td>{{ isset($tol['f']) && trim((string)$tol['f']) !== '' ? '± ' . $tol['f'] : '—' }}</td>
-                                <td>{{ isset($tol['altura']) && trim((string)$tol['altura']) !== '' ? '± ' . $tol['altura'] : '—' }}</td>
-                                <td>{{ isset($tol['altura_2']) && trim((string)$tol['altura_2']) !== '' ? '± ' . $tol['altura_2'] : '—' }}</td>
-                                <td>{{ isset($tol['al_cuello']) && trim((string)$tol['al_cuello']) !== '' ? '± ' . $tol['al_cuello'] : '—' }}</td>
+                                @foreach($paramsActivosPdf as $param)
+                                    @php
+                                        $pkey = $param['key'];
+                                        $tolClean = isset($tol[$pkey]) ? trim((string)$tol[$pkey]) : '';
+                                    @endphp
+                                    <td>{{ $tolClean !== '' && $tolClean !== '±' ? '± ' . $tolClean : '—' }}</td>
+                                @endforeach
                                 <td></td>
                             </tr>
 
-                            {{-- Filas de Piezas Medidas (Únicamente las registradas) --}}
+                            {{-- Filas de Piezas Medidas (Únicamente las registradas y solo parámetros seleccionados) --}}
                             @forelse($medidas as $m)
                                 <tr class="row-data">
                                     <td class="td-num-val">{{ $m->numero_pieza }}</td>
-                                    <td>{{ $m->c1 !== null && trim((string)$m->c1) !== '' ? $m->c1 : '—' }}</td>
-                                    <td>{{ $m->c2 !== null && trim((string)$m->c2) !== '' ? $m->c2 : '—' }}</td>
-                                    <td>{{ $m->cuello !== null && trim((string)$m->cuello) !== '' ? $m->cuello : '—' }}</td>
-                                    <td>{{ $m->e !== null && trim((string)$m->e) !== '' ? $m->e : '—' }}</td>
-                                    <td>{{ $m->d !== null && trim((string)$m->d) !== '' ? $m->d : '—' }}</td>
-                                    <td>{{ $m->f1 !== null && trim((string)$m->f1) !== '' ? $m->f1 : '—' }}</td>
-                                    <td>{{ $m->a_total !== null && trim((string)$m->a_total) !== '' ? $m->a_total : '—' }}</td>
-                                    <td>{{ $m->f !== null && trim((string)$m->f) !== '' ? $m->f : '—' }}</td>
-                                    <td>{{ $m->altura !== null && trim((string)$m->altura) !== '' ? $m->altura : '—' }}</td>
-                                    <td>{{ $m->altura_2 !== null && trim((string)$m->altura_2) !== '' ? $m->altura_2 : '—' }}</td>
-                                    <td>{{ $m->al_cuello !== null && trim((string)$m->al_cuello) !== '' ? $m->al_cuello : '—' }}</td>
+                                    @foreach($paramsActivosPdf as $param)
+                                        @php
+                                            $pkey = $param['key'];
+                                            $pval = $m->{$pkey} ?? (is_array($m->datos_extra ?? null) ? ($m->datos_extra[$pkey] ?? null) : null);
+                                        @endphp
+                                        <td>{{ $pval !== null && trim((string)$pval) !== '' ? $pval : '—' }}</td>
+                                    @endforeach
                                     <td class="td-obs-val">{{ $m->observaciones !== null && trim((string)$m->observaciones) !== '' ? $m->observaciones : '' }}</td>
                                 </tr>
                             @empty
                                 <tr class="row-data">
-                                    <td colspan="13" style="text-align: center; color: #64748b; padding: 6px;">Sin piezas registradas</td>
+                                    <td colspan="{{ $paramCountPdf + 2 }}" style="text-align: center; color: #64748b; padding: 6px;">Sin piezas registradas</td>
                                 </tr>
                             @endforelse
                         </tbody>

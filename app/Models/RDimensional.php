@@ -44,6 +44,7 @@ class RDimensional extends Model
         'estado',
         'valores_nominales',
         'tolerancias',
+        'parametros_config',
     ];
 
     protected $casts = [
@@ -57,7 +58,104 @@ class RDimensional extends Model
         'porcentaje_inspeccion' => 'float',
         'valores_nominales' => 'array',
         'tolerancias' => 'array',
+        'parametros_config' => 'array',
     ];
+
+    /**
+     * Catálogo maestro de parámetros dimensionales (estándar de tabla + leyenda del diagrama).
+     */
+    public static function catalogoParametros(): array
+    {
+        return [
+            // ── Parámetros estándar de la tabla (activos por defecto) ──
+            ['key' => 'c1',        'label' => 'C1',             'desc' => 'Boca L.P.',          'group' => 'estandar', 'default_active' => true],
+            ['key' => 'c2',        'label' => 'C2',             'desc' => 'Boca 90°',           'group' => 'estandar', 'default_active' => true],
+            ['key' => 'cuello',    'label' => 'CUELLO ",500"',  'desc' => 'Cuello',             'group' => 'estandar', 'default_active' => true],
+            ['key' => 'e',         'label' => 'E',              'desc' => 'Mordaza (General)',  'group' => 'estandar', 'default_active' => true],
+            ['key' => 'd',         'label' => 'D',              'desc' => 'Llanta',             'group' => 'estandar', 'default_active' => true],
+            ['key' => 'f1',        'label' => 'F1',             'desc' => 'Grueso Ceja',        'group' => 'estandar', 'default_active' => true],
+            ['key' => 'a_total',   'label' => 'A. TOTAL',       'desc' => 'Altura Total',       'group' => 'estandar', 'default_active' => true],
+            ['key' => 'f',         'label' => 'F',              'desc' => 'Altura de Ceja',     'group' => 'estandar', 'default_active' => true],
+            ['key' => 'altura',    'label' => 'ALTURA',         'desc' => 'Altura',             'group' => 'estandar', 'default_active' => true],
+            ['key' => 'altura_2',  'label' => 'ALTURA 2',       'desc' => 'Altura 2',           'group' => 'estandar', 'default_active' => true],
+            ['key' => 'al_cuello', 'label' => 'AL CUELLO',      'desc' => 'Al Cuello',          'group' => 'estandar', 'default_active' => true],
+
+            // ── Parámetros adicionales del diagrama de referencia ──
+            ['key' => 'a',         'label' => 'A',              'desc' => 'Ajuste de Cono',     'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'b1',        'label' => 'B1',             'desc' => 'Conexión L.P.',      'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'b2',        'label' => 'B2',             'desc' => 'Conexión 90°',       'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'k',         'label' => 'K',              'desc' => 'Altura de Cavidad',  'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'l',         'label' => 'L',              'desc' => 'Viaje',              'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'f2',        'label' => 'F2',             'desc' => 'Altura Ceja (F2)',   'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'e1',        'label' => 'E1',             'desc' => 'Mordaza (E1)',       'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'e2',        'label' => 'E2',             'desc' => 'Mordaza Inf. (E2)',  'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'g1',        'label' => 'G1',             'desc' => 'Grueso Tacón',       'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'g2',        'label' => 'G2',             'desc' => 'Altura Tacón',       'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'w',         'label' => 'W',              'desc' => 'Rebaje Borlioni',    'group' => 'diagrama', 'default_active' => false],
+            ['key' => 'o',         'label' => 'O',              'desc' => 'Rebaje 90°',         'group' => 'diagrama', 'default_active' => false],
+        ];
+    }
+
+    /**
+     * Devuelve el catálogo completo fusionado con la configuración guardada del reporte.
+     * Si el reporte no tiene configuración previa (NULL), activa los 11 parámetros estándar.
+     */
+    public function getParametrosResueltosAttribute(): array
+    {
+        $catalogo = self::catalogoParametros();
+        $saved = is_array($this->parametros_config) ? $this->parametros_config : null;
+
+        if ($saved === null) {
+            return array_map(static function (array $item): array {
+                return [
+                    'key' => $item['key'],
+                    'label' => $item['label'],
+                    'default_label' => $item['label'],
+                    'desc' => $item['desc'],
+                    'group' => $item['group'],
+                    'active' => $item['default_active'],
+                ];
+            }, $catalogo);
+        }
+
+        $savedMap = [];
+        foreach ($saved as $entry) {
+            if (is_array($entry) && ! empty($entry['key'])) {
+                $savedMap[(string) $entry['key']] = $entry;
+            }
+        }
+
+        return array_map(static function (array $item) use ($savedMap): array {
+            $key = $item['key'];
+            $entry = $savedMap[$key] ?? null;
+            $label = is_array($entry) && isset($entry['label']) && trim((string) $entry['label']) !== ''
+                ? trim((string) $entry['label'])
+                : $item['label'];
+            $active = is_array($entry) && array_key_exists('active', $entry)
+                ? (bool) $entry['active']
+                : false;
+
+            return [
+                'key' => $key,
+                'label' => $label,
+                'default_label' => $item['label'],
+                'desc' => $item['desc'],
+                'group' => $item['group'],
+                'active' => $active,
+            ];
+        }, $catalogo);
+    }
+
+    /**
+     * Devuelve únicamente los parámetros activos (seleccionados) para este reporte.
+     */
+    public function getParametrosActivosAttribute(): array
+    {
+        return array_values(array_filter(
+            $this->parametros_resueltos,
+            static fn (array $p): bool => ! empty($p['active'])
+        ));
+    }
 
     /**
      * Lista de archivos adjuntos (hasta 4)
