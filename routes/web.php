@@ -913,6 +913,8 @@ Route::middleware(['auth', 'perfil:1,8,10'])->prefix('calidad/inspeccion-dimensi
         ->name('update_header');
     Route::post('/update-nominal-tolerancia', [InspeccionDimensionalController::class, 'updateNominalTolerancia'])
         ->name('update_nominal_tolerancia');
+    Route::post('/update-parametros', [InspeccionDimensionalController::class, 'updateParametros'])
+        ->name('update_parametros');
     Route::get('/{ot}/{clase}', [InspeccionDimensionalController::class, 'show'])
         ->name('show');
 });

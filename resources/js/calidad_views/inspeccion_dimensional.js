@@ -288,12 +288,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const tbodyMedidas = document.getElementById('medidas-tbody');
     let debounceTimer = null;
 
-    const COTAS_OBLIGATORIAS = ['c1', 'c2', 'cuello', 'e', 'd', 'f1', 'a_total', 'f', 'altura', 'altura_2', 'al_cuello'];
+    let currentParametrosCatalogo = Array.isArray(config.parametrosCatalogo) ? config.parametrosCatalogo : [];
+    let currentParametrosActivos = Array.isArray(config.parametrosActivos) && config.parametrosActivos.length
+        ? config.parametrosActivos
+        : currentParametrosCatalogo.filter(p => p.active);
+    let currentValoresNominales = (config.valoresNominales && typeof config.valoresNominales === 'object') ? { ...config.valoresNominales } : {};
+    let currentTolerancias = (config.tolerancias && typeof config.tolerancias === 'object') ? { ...config.tolerancias } : {};
+
+    function getActiveParamKeys() {
+        return currentParametrosActivos.map(p => p.key);
+    }
 
     function evaluateRowCompletenessLocally(tr) {
         if (!tr) return;
-        let allFilled = true;
-        for (const cota of COTAS_OBLIGATORIAS) {
+        const requiredKeys = getActiveParamKeys();
+        let allFilled = requiredKeys.length > 0;
+        for (const cota of requiredKeys) {
             const input = tr.querySelector(`[data-campo="${cota}"]`);
             if (!input || input.value.trim() === '') {
                 allFilled = false;
@@ -444,6 +454,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const cota = input.dataset.cota;
         const valor = input.value;
         if (!tipo || !cota) return;
+
+        if (tipo === 'nominal') {
+            currentValoresNominales[cota] = valor;
+        } else if (tipo === 'tolerancia') {
+            currentTolerancias[cota] = valor;
+        }
 
         setSavingState(true);
         try {
@@ -606,23 +622,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
                     const tr = document.createElement('tr');
                     tr.dataset.medidaId = m.id;
+                    const paramCellsHtml = currentParametrosActivos.map(p =>
+                        `<td data-param-key="${escapeHtml(p.key)}"><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="${escapeHtml(p.key)}" value=""></td>`
+                    ).join('');
                     tr.innerHTML = `
                         <td class="td-num">
                             <select class="rd-cell-select cell-editable text-center font-bold" data-campo="numero_pieza">
                                 ${optionsHtml}
                             </select>
                         </td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="c1" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="c2" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="cuello" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="e" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="d" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="f1" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="a_total" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="f" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="altura" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="altura_2" value=""></td>
-                        <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="al_cuello" value=""></td>
+                        ${paramCellsHtml}
                         <td><input type="text" class="rd-cell-input cell-editable text-left" data-campo="observaciones" value="" placeholder="Observaciones..."></td>
                         <td class="td-actions">
                             <button type="button" class="btn-del-row" title="Eliminar fila" data-medida-id="${m.id}">
@@ -1603,6 +1612,349 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnTopSend) btnTopSend.addEventListener('click', handleSendReport);
     if (btnBottomSend) btnBottomSend.addEventListener('click', handleSendReport);
+
+    /* ═══════════════════════════════════════════════════════════════
+       CONFIGURACIÓN DE PARÁMETROS (CHECKLIST + EDICIÓN DE ENCABEZADOS)
+       ═══════════════════════════════════════════════════════════════ */
+    const btnConfigParams = document.getElementById('btn-config-params');
+    const paramsModal = document.getElementById('params-config-modal');
+    const paramsBackdrop = document.getElementById('params-modal-backdrop');
+    const btnCloseParams = document.getElementById('btn-close-params-modal');
+    const btnCancelParams = document.getElementById('btn-cancel-params-modal');
+    const btnSaveParams = document.getElementById('btn-save-params-modal');
+    const gridEstandar = document.getElementById('params-grid-estandar');
+    const gridDiagrama = document.getElementById('params-grid-diagrama');
+    const paramsModalCounter = document.getElementById('params-modal-counter');
+    const paramsActiveBadge = document.getElementById('params-active-badge');
+    const btnParamsStandard = document.getElementById('btn-params-standard');
+    const btnParamsAll = document.getElementById('btn-params-all');
+    const btnParamsResetNames = document.getElementById('btn-params-reset-names');
+
+    function updateModalSelectedCounter() {
+        if (!paramsModal || !paramsModalCounter) return;
+        const checkedCount = paramsModal.querySelectorAll('.rd-param-check:checked').length;
+        paramsModalCounter.textContent = `${checkedCount} seleccionado${checkedCount === 1 ? '' : 's'}`;
+        if (btnSaveParams) {
+            btnSaveParams.disabled = checkedCount === 0;
+        }
+    }
+
+    function buildParamChecklistItem(param) {
+        const div = document.createElement('div');
+        div.className = `rd-param-item${param.active ? ' is-selected' : ''}`;
+        div.dataset.paramKey = param.key;
+
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.className = 'rd-param-check';
+        chk.checked = !!param.active;
+        chk.dataset.key = param.key;
+        chk.id = `param-chk-${param.key}`;
+
+        const fields = document.createElement('div');
+        fields.className = 'rd-param-fields';
+
+        const meta = document.createElement('div');
+        meta.className = 'rd-param-meta';
+
+        const descLbl = document.createElement('label');
+        descLbl.className = 'rd-param-desc';
+        descLbl.htmlFor = chk.id;
+        descLbl.textContent = param.desc || param.default_label || param.key;
+
+        const keyPill = document.createElement('span');
+        keyPill.className = 'rd-param-key-pill';
+        keyPill.textContent = param.default_label || param.key;
+
+        meta.append(descLbl, keyPill);
+
+        const labelInput = document.createElement('input');
+        labelInput.type = 'text';
+        labelInput.className = 'rd-param-label-input';
+        labelInput.maxLength = 40;
+        labelInput.value = param.label || param.default_label || param.key;
+        labelInput.placeholder = param.default_label || param.key;
+        labelInput.dataset.key = param.key;
+        labelInput.dataset.defaultLabel = param.default_label || param.label || param.key;
+        labelInput.title = 'Nombre del parámetro en la tabla y en el PDF';
+
+        chk.addEventListener('change', () => {
+            div.classList.toggle('is-selected', chk.checked);
+            updateModalSelectedCounter();
+        });
+
+        fields.append(meta, labelInput);
+        div.append(chk, fields);
+        return div;
+    }
+
+    function openParamsModal() {
+        if (!paramsModal || !gridEstandar || !gridDiagrama) return;
+        gridEstandar.replaceChildren();
+        gridDiagrama.replaceChildren();
+
+        currentParametrosCatalogo.forEach((param) => {
+            const item = buildParamChecklistItem(param);
+            if (param.group === 'diagrama') {
+                gridDiagrama.appendChild(item);
+            } else {
+                gridEstandar.appendChild(item);
+            }
+        });
+
+        updateModalSelectedCounter();
+        paramsModal.style.display = 'flex';
+        document.body.style.overflow = 'hidden';
+    }
+
+    function closeParamsModal() {
+        if (!paramsModal) return;
+        paramsModal.style.display = 'none';
+        document.body.style.overflow = '';
+    }
+
+    function rebuildDimensionalTable(medidasList, filasCompletasMap) {
+        const trHeaders = document.getElementById('tr-main-headers');
+        const trNominales = document.getElementById('tr-nominales');
+        const trTolerancias = document.getElementById('tr-tolerancias');
+        if (!trHeaders || !trNominales || !trTolerancias || !tbodyMedidas) return;
+
+        // 1. Reconstruir cabecera principal
+        trHeaders.innerHTML = `
+            <th class="th-num">NUM</th>
+            ${currentParametrosActivos.map(p => `<th data-param-key="${escapeHtml(p.key)}" title="${escapeHtml(p.desc || '')}">${escapeHtml(p.label)}</th>`).join('')}
+            <th class="th-obs">OBSERVACIONES</th>
+            <th class="th-del"></th>
+        `;
+
+        // 2. Reconstruir fila de Valores Nominales
+        const nomObs = currentValoresNominales['observaciones'] ?? '';
+        trNominales.innerHTML = `
+            <td class="td-num text-center"><span class="rd-spec-tag rd-tag-nom" title="Valores Nominales">NOM</span></td>
+            ${currentParametrosActivos.map(p => {
+                const v = currentValoresNominales[p.key] ?? '';
+                return `<td data-param-key="${escapeHtml(p.key)}"><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="${escapeHtml(p.key)}" value="${escapeHtml(v)}" placeholder="Nom"></td>`;
+            }).join('')}
+            <td class="td-obs"><input type="text" class="rd-cell-input spec-editable text-left" data-tipo="nominal" data-cota="observaciones" value="${escapeHtml(nomObs)}" placeholder="Nota espec..."></td>
+            <td class="td-actions"></td>
+        `;
+
+        // 3. Reconstruir fila de Tolerancias
+        trTolerancias.innerHTML = `
+            <td class="td-num text-center"><span class="rd-spec-tag rd-tag-tol" title="Tolerancias">±</span></td>
+            ${currentParametrosActivos.map(p => {
+                const rawTol = currentTolerancias[p.key] ?? '';
+                const v = rawTol === '±' ? '' : rawTol;
+                return `<td data-param-key="${escapeHtml(p.key)}"><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="${escapeHtml(p.key)}" value="${escapeHtml(v)}" placeholder="±"></td>`;
+            }).join('')}
+            <td class="td-obs"></td>
+            <td class="td-actions"></td>
+        `;
+
+        // 4. Reconstruir cuerpo de medidas
+        const totalPzas = config.totalPiezas || 0;
+        tbodyMedidas.replaceChildren();
+
+        if (!Array.isArray(medidasList) || medidasList.length === 0) {
+            const trEmpty = document.createElement('tr');
+            trEmpty.id = 'row-empty';
+            trEmpty.innerHTML = `<td colspan="${currentParametrosActivos.length + 3}" class="text-center text-muted" style="padding: 24px;">No hay piezas registradas. Da clic en "Agregar Fila" para comenzar a medir.</td>`;
+            tbodyMedidas.appendChild(trEmpty);
+            return;
+        }
+
+        medidasList.forEach((m) => {
+            let optionsHtml = '';
+            for (let i = 1; i <= totalPzas; i++) {
+                const sel = String(m.numero_pieza) === String(i) ? 'selected' : '';
+                optionsHtml += `<option value="${i}" ${sel}>${i}</option>`;
+            }
+            if (Number(m.numero_pieza) > totalPzas) {
+                optionsHtml += `<option value="${escapeHtml(m.numero_pieza)}" selected>${escapeHtml(m.numero_pieza)}</option>`;
+            }
+
+            const cellsHtml = currentParametrosActivos.map(p => {
+                let val = m[p.key];
+                if ((val === null || val === undefined) && m.datos_extra && typeof m.datos_extra === 'object') {
+                    val = m.datos_extra[p.key];
+                }
+                return `<td data-param-key="${escapeHtml(p.key)}"><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="${escapeHtml(p.key)}" value="${escapeHtml(val ?? '')}"></td>`;
+            }).join('');
+
+            const tr = document.createElement('tr');
+            tr.dataset.medidaId = m.id;
+            if (filasCompletasMap && filasCompletasMap[String(m.id)]) {
+                tr.classList.add('tr-completa');
+            }
+            tr.innerHTML = `
+                <td class="td-num">
+                    <select class="rd-cell-select cell-editable text-center font-bold" data-campo="numero_pieza">${optionsHtml}</select>
+                </td>
+                ${cellsHtml}
+                <td><input type="text" class="rd-cell-input cell-editable text-left" data-campo="observaciones" value="${escapeHtml(m.observaciones ?? '')}" placeholder="Observaciones..."></td>
+                <td class="td-actions">
+                    <button type="button" class="btn-del-row" title="Eliminar fila" data-medida-id="${m.id}">&times;</button>
+                </td>
+            `;
+            tbodyMedidas.appendChild(tr);
+        });
+
+        syncPieceNumberSelects();
+    }
+
+    async function saveParamsConfiguration() {
+        if (!paramsModal || !config.routes.updateParametros) return;
+
+        const items = Array.from(paramsModal.querySelectorAll('.rd-param-item'));
+        const payloadParams = items.map((item) => {
+            const key = item.dataset.paramKey;
+            const chk = item.querySelector('.rd-param-check');
+            const inp = item.querySelector('.rd-param-label-input');
+            return {
+                key,
+                label: (inp?.value || '').trim() || inp?.dataset.defaultLabel || key,
+                active: !!chk?.checked,
+            };
+        });
+
+        const selected = payloadParams.filter(p => p.active);
+        if (selected.length === 0) {
+            showNotice('warning', 'Selecciona al menos un parámetro', 'Debes dejar al menos un parámetro seleccionado para la tabla.');
+            return;
+        }
+
+        // Detectar si se están desmarcando parámetros que actualmente tienen datos capturados
+        const deselectedWithData = payloadParams.filter((p) => {
+            if (p.active) return false;
+            const hasCellData = Array.from(document.querySelectorAll(`#medidas-tbody [data-campo="${p.key}"]`))
+                .some(el => el.value.trim() !== '');
+            const hasNom = (currentValoresNominales[p.key] ?? '').toString().trim() !== '';
+            const hasTol = (currentTolerancias[p.key] ?? '').toString().trim() !== '';
+            return hasCellData || hasNom || hasTol;
+        });
+
+        if (deselectedWithData.length > 0) {
+            const names = deselectedWithData.map(p => p.label).join(', ');
+            const confirmMsg = `Los parámetros desmarcados (${names}) tienen datos capturados. Al guardar se ocultarán de la tabla y del PDF, y se guardarán como NULL en la base de datos.`;
+            let confirmed = true;
+            if (window.gisConfirm) {
+                const resConfirm = await window.gisConfirm({
+                    title: '¿Aplicar cambios de parámetros?',
+                    text: confirmMsg,
+                    confirmButtonColor: '#033966',
+                    confirmButtonText: 'Aplicar cambios',
+                    cancelButtonText: 'Cancelar',
+                });
+                confirmed = !!resConfirm.isConfirmed;
+            }
+            if (!confirmed) return;
+        }
+
+        if (btnSaveParams) {
+            btnSaveParams.disabled = true;
+            btnSaveParams.textContent = 'Guardando...';
+        }
+        setSavingState(true);
+
+        try {
+            const res = await fetch(config.routes.updateParametros, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'Accept': 'application/json',
+                },
+                body: JSON.stringify({
+                    reporte_id: config.reporteId,
+                    parametros: payloadParams,
+                }),
+            });
+            const data = await res.json();
+
+            if (!res.ok || !data.success) {
+                showNotice('error', 'No se pudieron guardar los parámetros', data.error || 'Ocurrió un error al actualizar la configuración.');
+                return;
+            }
+
+            currentParametrosCatalogo = data.parametros_catalogo || currentParametrosCatalogo;
+            currentParametrosActivos = data.parametros_activos || [];
+            currentValoresNominales = data.valores_nominales || {};
+            currentTolerancias = data.tolerancias || {};
+
+            rebuildDimensionalTable(data.medidas || [], data.filas_completas || {});
+            updateInspectionCounters(data.piezas_completas ?? 0, data.porcentaje_inspeccion ?? 0);
+
+            if (paramsActiveBadge) {
+                paramsActiveBadge.textContent = `${currentParametrosActivos.length}/${currentParametrosCatalogo.length}`;
+            }
+
+            closeParamsModal();
+            if (typeof window.gisToast === 'function') {
+                window.gisToast('Parámetros actualizados correctamente.', 'success');
+            }
+        } catch (err) {
+            console.error('Error al guardar parámetros:', err);
+            showNotice('error', 'Error de conexión', 'No se pudo conectar con el servidor para guardar los parámetros.');
+        } finally {
+            if (btnSaveParams) {
+                btnSaveParams.disabled = false;
+                btnSaveParams.textContent = 'Guardar Parámetros';
+            }
+            setTimeout(() => setSavingState(false), 300);
+        }
+    }
+
+    if (btnConfigParams) btnConfigParams.addEventListener('click', openParamsModal);
+    if (btnCloseParams) btnCloseParams.addEventListener('click', closeParamsModal);
+    if (btnCancelParams) btnCancelParams.addEventListener('click', closeParamsModal);
+    if (paramsBackdrop) paramsBackdrop.addEventListener('click', closeParamsModal);
+    if (btnSaveParams) btnSaveParams.addEventListener('click', saveParamsConfiguration);
+
+    if (btnParamsStandard) {
+        btnParamsStandard.addEventListener('click', () => {
+            if (!paramsModal) return;
+            const stdKeys = new Set(currentParametrosCatalogo.filter(p => p.group === 'estandar').map(p => p.key));
+            paramsModal.querySelectorAll('.rd-param-item').forEach((item) => {
+                const chk = item.querySelector('.rd-param-check');
+                if (chk) {
+                    chk.checked = stdKeys.has(item.dataset.paramKey);
+                    item.classList.toggle('is-selected', chk.checked);
+                }
+            });
+            updateModalSelectedCounter();
+        });
+    }
+
+    if (btnParamsAll) {
+        btnParamsAll.addEventListener('click', () => {
+            if (!paramsModal) return;
+            paramsModal.querySelectorAll('.rd-param-item').forEach((item) => {
+                const chk = item.querySelector('.rd-param-check');
+                if (chk) {
+                    chk.checked = true;
+                    item.classList.add('is-selected');
+                }
+            });
+            updateModalSelectedCounter();
+        });
+    }
+
+    if (btnParamsResetNames) {
+        btnParamsResetNames.addEventListener('click', () => {
+            if (!paramsModal) return;
+            paramsModal.querySelectorAll('.rd-param-label-input').forEach((inp) => {
+                if (inp.dataset.defaultLabel) {
+                    inp.value = inp.dataset.defaultLabel;
+                }
+            });
+        });
+    }
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && paramsModal && paramsModal.style.display !== 'none') {
+            closeParamsModal();
+        }
+    });
 
     function showNotice(icon, title, text) {
         if (icon === 'success') {

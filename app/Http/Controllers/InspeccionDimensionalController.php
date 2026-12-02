@@ -130,10 +130,13 @@ class InspeccionDimensionalController extends Controller
         }
 
         $medidas = $reporte->medidas()->get();
+        $parametrosCatalogo = $reporte->parametros_resueltos;
+        $parametrosActivos = $reporte->parametros_activos;
+        $camposRequeridos = array_column($parametrosActivos, 'key');
 
-        // Calcular cuántas piezas están completamente llenas (todos los 12 campos con valor)
-        $piezasCompletas = $medidas->filter(function ($m) {
-            return self::isMedidaCompleta($m);
+        // Calcular cuántas piezas están completamente llenas según los parámetros seleccionados
+        $piezasCompletas = $medidas->filter(function ($m) use ($camposRequeridos) {
+            return self::isMedidaCompleta($m, $camposRequeridos);
         })->count();
 
         $porcentajeActual = $totalPiezas > 0 ? round(($piezasCompletas / $totalPiezas) * 100, 1) : 0;
@@ -156,21 +159,33 @@ class InspeccionDimensionalController extends Controller
             'totalPiezas',
             'totalFilasRequeridas',
             'piezasCompletas',
-            'pdfs'
+            'pdfs',
+            'parametrosCatalogo',
+            'parametrosActivos'
         ));
     }
 
     /**
-     * Verificar si una fila de medidas tiene todos los campos obligatorios llenos
-     * Cotas exactas: C1, C2, CUELLO ",500", E, D, F1, A. TOTAL, F, ALTURA, ALTURA 2, AL CUELLO
+     * Verificar si una fila de medidas tiene todos los parámetros seleccionados (requeridos) llenos.
      *
      * @param  mixed  $m
+     * @param  array<int, string>|null  $camposRequeridos
      */
-    public static function isMedidaCompleta($m): bool
+    public static function isMedidaCompleta($m, ?array $camposRequeridos = null): bool
     {
-        $campos = ['c1', 'c2', 'cuello', 'e', 'd', 'f1', 'a_total', 'f', 'altura', 'altura_2', 'al_cuello'];
+        $campos = $camposRequeridos !== null
+            ? $camposRequeridos
+            : ['c1', 'c2', 'cuello', 'e', 'd', 'f1', 'a_total', 'f', 'altura', 'altura_2', 'al_cuello'];
+
+        if (empty($campos)) {
+            return false;
+        }
+
         foreach ($campos as $campo) {
             $val = is_object($m) ? ($m->{$campo} ?? null) : (is_array($m) ? ($m[$campo] ?? null) : null);
+            if ($val === null && is_object($m) && is_array($m->datos_extra ?? null)) {
+                $val = $m->datos_extra[$campo] ?? null;
+            }
             if (is_null($val) || trim((string) $val) === '') {
                 return false;
             }
@@ -200,15 +215,15 @@ class InspeccionDimensionalController extends Controller
                 ->findOrFail($request->medida_id);
 
             $campo = $request->campo;
-            $valor = $request->valor;
+            $valor = ($request->valor !== null && trim((string) $request->valor) !== '') ? $request->valor : null;
 
             $camposValidos = [
                 'numero_pieza',
                 'c1', 'c2', 'cuello', 'e', 'd', 'f1', 'a_total', 'f', 'altura', 'altura_2', 'al_cuello',
                 'observaciones',
-                'c', 'altu_1', 'talon', 'b', 'k', 'l', 'f2', 'e2', 'a', 'volumen',
+                'c', 'altu_1', 'talon', 'b', 'b1', 'b2', 'k', 'l', 'f2', 'e1', 'e2', 'g1', 'g2', 'w', 'o', 'a', 'volumen',
             ];
-            if (in_array($campo, $camposValidos)) {
+            if (in_array($campo, $camposValidos, true)) {
                 $medida->{$campo} = $valor;
                 $medida->save();
             } else {
@@ -218,13 +233,14 @@ class InspeccionDimensionalController extends Controller
                 $medida->save();
             }
 
-            // Recalcular cuántas piezas están completamente llenas
+            // Recalcular cuántas piezas están completamente llenas según parámetros activos
             $reporte = RDimensional::findOrFail($request->reporte_id);
+            $camposRequeridos = array_column($reporte->parametros_activos, 'key');
             $medidas = $reporte->medidas()->get();
             $totalPiezas = max(1, (int) $reporte->cantidad_pedido + (int) $reporte->cantidad_consignacion);
 
-            $piezasCompletas = $medidas->filter(function ($m) {
-                return self::isMedidaCompleta($m);
+            $piezasCompletas = $medidas->filter(function ($m) use ($camposRequeridos) {
+                return self::isMedidaCompleta($m, $camposRequeridos);
             })->count();
 
             $porcentajeActual = round(($piezasCompletas / $totalPiezas) * 100, 1);
@@ -232,7 +248,7 @@ class InspeccionDimensionalController extends Controller
             $reporte->porcentaje_inspeccion = $porcentajeActual;
             $reporte->save();
 
-            $filaCompleta = self::isMedidaCompleta($medida);
+            $filaCompleta = self::isMedidaCompleta($medida, $camposRequeridos);
 
             return response()->json([
                 'success' => true,
@@ -280,6 +296,136 @@ class InspeccionDimensionalController extends Controller
             Log::error('[RDimensional][updateNominalTolerancia] Error.', ['error' => $e->getMessage()]);
 
             return response()->json(['error' => 'Error al guardar especificación'], 500);
+        }
+    }
+
+    /**
+     * Actualizar checklist y nombres de parámetros requeridos del reporte (AJAX).
+     * Los parámetros no seleccionados se guardan como NULL en r_dimensional_medidas y en especificaciones.
+     */
+    public function updateParametros(Request $request)
+    {
+        if (! in_array((string) auth()->user()->perfil, ['1', '2', '3', '4', '6', '8', '10', '0'], true)) {
+            return response()->json(['error' => 'Sin permisos'], 403);
+        }
+
+        $request->validate([
+            'reporte_id' => 'required|integer|exists:r_dimensionales,id',
+            'parametros' => 'required|array|min:1',
+            'parametros.*.key' => 'required|string|max:50',
+            'parametros.*.label' => 'nullable|string|max:40',
+            'parametros.*.active' => 'required|boolean',
+        ]);
+
+        $catalogo = RDimensional::catalogoParametros();
+        $catalogoByKey = [];
+        foreach ($catalogo as $item) {
+            $catalogoByKey[$item['key']] = $item;
+        }
+
+        $inputMap = [];
+        foreach ($request->input('parametros', []) as $entry) {
+            $key = (string) ($entry['key'] ?? '');
+            if (isset($catalogoByKey[$key])) {
+                $inputMap[$key] = $entry;
+            }
+        }
+
+        $configFinal = [];
+        $activosKeys = [];
+        $inactivosKeys = [];
+
+        foreach ($catalogo as $item) {
+            $key = $item['key'];
+            $entry = $inputMap[$key] ?? null;
+            $active = $entry !== null ? (bool) $entry['active'] : false;
+            $rawLabel = $entry !== null ? trim((string) ($entry['label'] ?? '')) : '';
+            $label = $rawLabel !== '' ? $rawLabel : $item['label'];
+
+            $configFinal[] = [
+                'key' => $key,
+                'label' => $label,
+                'active' => $active,
+            ];
+
+            if ($active) {
+                $activosKeys[] = $key;
+            } else {
+                $inactivosKeys[] = $key;
+            }
+        }
+
+        if (empty($activosKeys)) {
+            return response()->json([
+                'success' => false,
+                'error' => 'Debes seleccionar al menos un parámetro para la tabla.',
+            ], 422);
+        }
+
+        DB::beginTransaction();
+        try {
+            $reporte = RDimensional::findOrFail($request->reporte_id);
+            $reporte->parametros_config = $configFinal;
+
+            // Limpiar a NULL en nominales/tolerancias los parámetros no seleccionados
+            $nominales = is_array($reporte->valores_nominales) ? $reporte->valores_nominales : [];
+            $tolerancias = is_array($reporte->tolerancias) ? $reporte->tolerancias : [];
+            foreach ($inactivosKeys as $key) {
+                $nominales[$key] = null;
+                $tolerancias[$key] = null;
+            }
+            $reporte->valores_nominales = $nominales;
+            $reporte->tolerancias = $tolerancias;
+
+            // Poner en NULL las columnas de parámetros no seleccionados en todas las filas del reporte
+            if (! empty($inactivosKeys)) {
+                $nullPayload = array_fill_keys($inactivosKeys, null);
+                RDimensionalMedida::where('r_dimensional_id', '=', $reporte->id, 'and')
+                    ->update($nullPayload);
+            }
+
+            // Recalcular completitud usando únicamente los parámetros seleccionados
+            $medidas = $reporte->medidas()->get();
+            $totalPiezas = max(1, (int) $reporte->cantidad_pedido + (int) $reporte->cantidad_consignacion);
+            $filasCompletas = [];
+            $piezasCompletas = 0;
+
+            foreach ($medidas as $m) {
+                $completa = self::isMedidaCompleta($m, $activosKeys);
+                $filasCompletas[(string) $m->id] = $completa;
+                if ($completa) {
+                    $piezasCompletas++;
+                }
+            }
+
+            $porcentajeActual = round(($piezasCompletas / $totalPiezas) * 100, 1);
+            $reporte->cantidad_inspeccionada = $piezasCompletas;
+            $reporte->porcentaje_inspeccion = $porcentajeActual;
+            $reporte->save();
+
+            DB::commit();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Parámetros actualizados correctamente.',
+                'parametros_catalogo' => $reporte->parametros_resueltos,
+                'parametros_activos' => $reporte->parametros_activos,
+                'valores_nominales' => $reporte->valores_nominales ?: [],
+                'tolerancias' => $reporte->tolerancias ?: [],
+                'medidas' => $medidas->values(),
+                'filas_completas' => $filasCompletas,
+                'piezas_completas' => $piezasCompletas,
+                'porcentaje_inspeccion' => $porcentajeActual,
+            ]);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('[RDimensional][updateParametros] Error.', [
+                'user_id' => auth()->id(),
+                'reporte_id' => $request->reporte_id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json(['success' => false, 'error' => 'Error al actualizar los parámetros.'], 500);
         }
     }
 
@@ -333,9 +479,10 @@ class InspeccionDimensionalController extends Controller
             ]);
 
             $medidas = $reporte->medidas()->get();
+            $camposRequeridos = array_column($reporte->parametros_activos, 'key');
             $totalPiezas = max(1, (int) $reporte->cantidad_pedido + (int) $reporte->cantidad_consignacion);
-            $piezasCompletas = $medidas->filter(function ($m) {
-                return self::isMedidaCompleta($m);
+            $piezasCompletas = $medidas->filter(function ($m) use ($camposRequeridos) {
+                return self::isMedidaCompleta($m, $camposRequeridos);
             })->count();
 
             $porcentajeActual = round(($piezasCompletas / $totalPiezas) * 100, 1);
@@ -379,9 +526,10 @@ class InspeccionDimensionalController extends Controller
                 ->delete();
 
             $medidas = $reporte->medidas()->get();
+            $camposRequeridos = array_column($reporte->parametros_activos, 'key');
             $totalPiezas = max(1, (int) $reporte->cantidad_pedido + (int) $reporte->cantidad_consignacion);
-            $piezasCompletas = $medidas->filter(function ($m) {
-                return self::isMedidaCompleta($m);
+            $piezasCompletas = $medidas->filter(function ($m) use ($camposRequeridos) {
+                return self::isMedidaCompleta($m, $camposRequeridos);
             })->count();
 
             $porcentajeActual = round(($piezasCompletas / $totalPiezas) * 100, 1);
@@ -771,10 +919,12 @@ class InspeccionDimensionalController extends Controller
         $consignacion = ($totalPiezas > $pedido) ? ($totalPiezas - $pedido) : 0;
 
         $medidas = $reporte->medidas()->orderBy('numero_pieza')->get();
+        $parametrosActivos = $reporte->parametros_activos;
+        $camposRequeridos = array_column($parametrosActivos, 'key');
 
-        // Calcular cuántas piezas están completamente llenas (todos los campos con valor)
-        $piezasCompletas = $medidas->filter(function ($m) {
-            return self::isMedidaCompleta($m);
+        // Calcular cuántas piezas están completamente llenas (todos los parámetros seleccionados con valor)
+        $piezasCompletas = $medidas->filter(function ($m) use ($camposRequeridos) {
+            return self::isMedidaCompleta($m, $camposRequeridos);
         })->count();
 
         $porcentajeActual = $totalPiezas > 0 ? round(($piezasCompletas / $totalPiezas) * 100, 1) : 0;
@@ -793,7 +943,7 @@ class InspeccionDimensionalController extends Controller
         $siguienteVersion = RDimensionalPdf::where('r_dimensional_id', $id)->count() + 1;
 
         $pdf = Pdf::loadView('calidad.inspeccion_dimensional.pdf', compact(
-            'reporte', 'otData', 'claseData', 'pedido', 'totalPiezas', 'consignacion', 'medidas', 'logoBase64', 'diagramaBase64', 'esMolde', 'piezasCompletas', 'porcentajeActual', 'siguienteVersion'
+            'reporte', 'otData', 'claseData', 'pedido', 'totalPiezas', 'consignacion', 'medidas', 'parametrosActivos', 'logoBase64', 'diagramaBase64', 'esMolde', 'piezasCompletas', 'porcentajeActual', 'siguienteVersion'
         ));
 
         $pdf->setPaper('letter', 'landscape');

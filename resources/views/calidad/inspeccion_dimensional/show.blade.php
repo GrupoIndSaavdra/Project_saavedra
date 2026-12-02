@@ -267,10 +267,18 @@
                 </div>
 
                 {{-- ─ Tabla de Inspección Final de Moldura ─ --}}
+                @php
+                    $camposRequeridos = array_column($parametrosActivos, 'key');
+                @endphp
                 <div class="rd-table-wrapper">
                 <div class="rd-table-bar">
                     <h3 class="rd-table-title">REPORTE DE INSPECCIÓN FINAL DE MOLDURA</h3>
                     <div class="rd-table-actions">
+                        <button type="button" id="btn-config-params" class="btn-config-params" title="Seleccionar y editar los parámetros requeridos en tabla y PDF">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
+                            <span>Editar Parámetros</span>
+                            <span id="params-active-badge" class="rd-params-badge">{{ count($parametrosActivos) }}/{{ count($parametrosCatalogo) }}</span>
+                        </button>
                         <button type="button" id="btn-add-row" class="btn-add-row">
                             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
                             Agregar Fila
@@ -280,65 +288,50 @@
 
                 <div class="rd-table-scroll">
                     <table class="rd-table" id="tabla-medidas">
-                        <thead>
-                            <tr class="tr-main-headers">
+                        <thead id="medidas-thead">
+                            <tr class="tr-main-headers" id="tr-main-headers">
                                 <th class="th-num">NUM</th>
-                                <th>C1</th>
-                                <th>C2</th>
-                                <th>CUELLO ",500"</th>
-                                <th>E</th>
-                                <th>D</th>
-                                <th>F1</th>
-                                <th>A. TOTAL</th>
-                                <th>F</th>
-                                <th>ALTURA</th>
-                                <th>ALTURA 2</th>
-                                <th>AL CUELLO</th>
+                                @foreach($parametrosActivos as $param)
+                                    <th data-param-key="{{ $param['key'] }}" title="{{ $param['desc'] }}">{{ $param['label'] }}</th>
+                                @endforeach
                                 <th class="th-obs">OBSERVACIONES</th>
                                 <th class="th-del"></th>
                             </tr>
                             {{-- Fila de Valores Nominales / Especificación --}}
-                            <tr class="tr-spec tr-nominales">
+                            <tr class="tr-spec tr-nominales" id="tr-nominales">
                                 <td class="td-num text-center">
                                     <span class="rd-spec-tag rd-tag-nom" title="Valores Nominales">NOM</span>
                                 </td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="c1" value="{{ $reporte->valores_nominales['c1'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="c2" value="{{ $reporte->valores_nominales['c2'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="cuello" value="{{ $reporte->valores_nominales['cuello'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="e" value="{{ $reporte->valores_nominales['e'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="d" value="{{ $reporte->valores_nominales['d'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="f1" value="{{ $reporte->valores_nominales['f1'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="a_total" value="{{ $reporte->valores_nominales['a_total'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="f" value="{{ $reporte->valores_nominales['f'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="altura" value="{{ $reporte->valores_nominales['altura'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="altura_2" value="{{ $reporte->valores_nominales['altura_2'] ?? '' }}" placeholder="Nom"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="al_cuello" value="{{ $reporte->valores_nominales['al_cuello'] ?? '' }}" placeholder="Nom"></td>
+                                @foreach($parametrosActivos as $param)
+                                    @php $pkey = $param['key']; @endphp
+                                    <td data-param-key="{{ $pkey }}">
+                                        <input type="text" class="rd-cell-input spec-editable input-decimal-only font-bold text-center" inputmode="decimal" data-tipo="nominal" data-cota="{{ $pkey }}" value="{{ $reporte->valores_nominales[$pkey] ?? '' }}" placeholder="Nom">
+                                    </td>
+                                @endforeach
                                 <td class="td-obs"><input type="text" class="rd-cell-input spec-editable text-left" data-tipo="nominal" data-cota="observaciones" value="{{ $reporte->valores_nominales['observaciones'] ?? '' }}" placeholder="Nota espec..."></td>
                                 <td class="td-actions"></td>
                             </tr>
                             {{-- Fila de Tolerancias (±) --}}
-                            <tr class="tr-spec tr-tolerancias">
+                            <tr class="tr-spec tr-tolerancias" id="tr-tolerancias">
                                 <td class="td-num text-center">
                                     <span class="rd-spec-tag rd-tag-tol" title="Tolerancias">±</span>
                                 </td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="c1" value="{{ ($reporte->tolerancias['c1'] ?? '') === '±' ? '' : ($reporte->tolerancias['c1'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="c2" value="{{ ($reporte->tolerancias['c2'] ?? '') === '±' ? '' : ($reporte->tolerancias['c2'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="cuello" value="{{ ($reporte->tolerancias['cuello'] ?? '') === '±' ? '' : ($reporte->tolerancias['cuello'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="e" value="{{ ($reporte->tolerancias['e'] ?? '') === '±' ? '' : ($reporte->tolerancias['e'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="d" value="{{ ($reporte->tolerancias['d'] ?? '') === '±' ? '' : ($reporte->tolerancias['d'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="f1" value="{{ ($reporte->tolerancias['f1'] ?? '') === '±' ? '' : ($reporte->tolerancias['f1'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="a_total" value="{{ ($reporte->tolerancias['a_total'] ?? '') === '±' ? '' : ($reporte->tolerancias['a_total'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="f" value="{{ ($reporte->tolerancias['f'] ?? '') === '±' ? '' : ($reporte->tolerancias['f'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="altura" value="{{ ($reporte->tolerancias['altura'] ?? '') === '±' ? '' : ($reporte->tolerancias['altura'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="altura_2" value="{{ ($reporte->tolerancias['altura_2'] ?? '') === '±' ? '' : ($reporte->tolerancias['altura_2'] ?? '') }}" placeholder="±"></td>
-                                <td><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="al_cuello" value="{{ ($reporte->tolerancias['al_cuello'] ?? '') === '±' ? '' : ($reporte->tolerancias['al_cuello'] ?? '') }}" placeholder="±"></td>
+                                @foreach($parametrosActivos as $param)
+                                    @php
+                                        $pkey = $param['key'];
+                                        $tolVal = ($reporte->tolerancias[$pkey] ?? '') === '±' ? '' : ($reporte->tolerancias[$pkey] ?? '');
+                                    @endphp
+                                    <td data-param-key="{{ $pkey }}">
+                                        <input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="{{ $pkey }}" value="{{ $tolVal }}" placeholder="±">
+                                    </td>
+                                @endforeach
                                 <td class="td-obs"></td>
                                 <td class="td-actions"></td>
                             </tr>
                         </thead>
                         <tbody id="medidas-tbody">
                             @forelse($medidas as $m)
-                            <tr data-medida-id="{{ $m->id }}" class="{{ \App\Http\Controllers\InspeccionDimensionalController::isMedidaCompleta($m) ? 'tr-completa' : '' }}">
+                            <tr data-medida-id="{{ $m->id }}" class="{{ \App\Http\Controllers\InspeccionDimensionalController::isMedidaCompleta($m, $camposRequeridos) ? 'tr-completa' : '' }}">
                                 <td class="td-num">
                                     <select class="rd-cell-select cell-editable text-center font-bold" data-campo="numero_pieza">
                                         @for($i = 1; $i <= $totalPiezas; $i++)
@@ -349,17 +342,15 @@
                                         @endif
                                     </select>
                                 </td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="c1" value="{{ $m->c1 ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="c2" value="{{ $m->c2 ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="cuello" value="{{ $m->cuello ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="e" value="{{ $m->e ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="d" value="{{ $m->d ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="f1" value="{{ $m->f1 ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="a_total" value="{{ $m->a_total ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="f" value="{{ $m->f ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="altura" value="{{ $m->altura ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="altura_2" value="{{ $m->altura_2 ?? '' }}"></td>
-                                <td><input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="al_cuello" value="{{ $m->al_cuello ?? '' }}"></td>
+                                @foreach($parametrosActivos as $param)
+                                    @php
+                                        $pkey = $param['key'];
+                                        $pval = $m->{$pkey} ?? (is_array($m->datos_extra ?? null) ? ($m->datos_extra[$pkey] ?? '') : '');
+                                    @endphp
+                                    <td data-param-key="{{ $pkey }}">
+                                        <input type="text" class="rd-cell-input cell-editable input-decimal-only text-center" inputmode="decimal" data-campo="{{ $pkey }}" value="{{ $pval ?? '' }}">
+                                    </td>
+                                @endforeach
                                 <td><input type="text" class="rd-cell-input cell-editable text-left" data-campo="observaciones" value="{{ $m->observaciones ?? '' }}" placeholder="Observaciones..."></td>
                                 <td class="td-actions">
                                     <button type="button" class="btn-del-row" title="Eliminar fila" data-medida-id="{{ $m->id }}">
@@ -369,7 +360,7 @@
                             </tr>
                             @empty
                             <tr id="row-empty">
-                                <td colspan="14" class="text-center text-muted" style="padding: 24px;">
+                                <td colspan="{{ count($parametrosActivos) + 3 }}" class="text-center text-muted" style="padding: 24px;">
                                     No hay piezas registradas. Da clic en "Agregar Fila" para comenzar a medir.
                                 </td>
                             </tr>
@@ -596,14 +587,65 @@
     </div>
 </div>
 
+{{-- ── Modal de Configuración de Parámetros (Checklist + Edición de Nombres) ── --}}
+<div id="params-config-modal" class="rd-params-modal" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="params-modal-title">
+    <div class="rd-params-modal-backdrop" id="params-modal-backdrop"></div>
+    <div class="rd-params-modal-card">
+        <div class="rd-params-modal-header">
+            <div>
+                <h3 id="params-modal-title" class="rd-params-modal-title">Configurar Parámetros del Reporte Dimensional</h3>
+                <p class="rd-params-modal-subtitle">Selecciona los parámetros requeridos y edita sus encabezados. Solo los marcados aparecerán en la tabla y en el PDF.</p>
+            </div>
+            <button type="button" class="rd-params-close-btn" id="btn-close-params-modal" title="Cerrar (Esc)">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+        </div>
+
+        <div class="rd-params-toolbar">
+            <div class="rd-params-quick-actions">
+                <button type="button" class="rd-params-pill" id="btn-params-standard">Solo estándar (11)</button>
+                <button type="button" class="rd-params-pill" id="btn-params-all">Seleccionar todos</button>
+                <button type="button" class="rd-params-pill" id="btn-params-reset-names">Restaurar nombres</button>
+            </div>
+            <span class="rd-params-counter" id="params-modal-counter">{{ count($parametrosActivos) }} seleccionados</span>
+        </div>
+
+        <div class="rd-params-modal-body" id="params-modal-body">
+            {{-- Sección 1: Estándar --}}
+            <div class="rd-params-section">
+                <h4 class="rd-params-section-title">Parámetros Estándar de Tabla</h4>
+                <div class="rd-params-grid" id="params-grid-estandar"></div>
+            </div>
+            {{-- Sección 2: Diagrama --}}
+            <div class="rd-params-section">
+                <h4 class="rd-params-section-title">Parámetros del Diagrama de Referencia</h4>
+                <div class="rd-params-grid" id="params-grid-diagrama"></div>
+            </div>
+        </div>
+
+        <div class="rd-params-modal-footer">
+            <p class="rd-params-null-note">Los parámetros no seleccionados quedarán ocultos y se guardarán como <code>NULL</code> en la base de datos.</p>
+            <div class="rd-params-footer-btns">
+                <button type="button" class="rd-btn-cancel-params" id="btn-cancel-params-modal">Cancelar</button>
+                <button type="button" class="rd-btn-save-params" id="btn-save-params-modal">Guardar Parámetros</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 {{-- Variables globales para JavaScript --}}
 <script>
     window.rdConfig = {
         reporteId: {{ $reporte->id }},
         totalPiezas: {{ $totalPiezas }},
+        parametrosCatalogo: @json($parametrosCatalogo),
+        parametrosActivos: @json($parametrosActivos),
+        valoresNominales: @json($reporte->valores_nominales ?: (object)[]),
+        tolerancias: @json($reporte->tolerancias ?: (object)[]),
         routes: {
             autosaveMedida:          @json(route('calidad.inspeccion_dimensional.autosave_medida')),
             updateNominalTolerancia: @json(route('calidad.inspeccion_dimensional.update_nominal_tolerancia')),
+            updateParametros:        @json(route('calidad.inspeccion_dimensional.update_parametros')),
             addRow:                  @json(route('calidad.inspeccion_dimensional.add_row')),
             deleteRow:               @json(route('calidad.inspeccion_dimensional.delete_row')),
             uploadExcel:             @json(route('calidad.inspeccion_dimensional.upload_excel')),
