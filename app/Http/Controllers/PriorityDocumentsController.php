@@ -7,6 +7,7 @@ use App\Models\DibujoFileLog;
 use App\Models\FundicionFileLog;
 use App\Models\LiberacionModeloFundicion;
 use App\Models\Orden_trabajo;
+use App\Models\ParcialidadOt;
 use App\Models\Pieza;
 use App\Models\PreOrdenFundicion;
 use App\Models\Procesos;
@@ -736,6 +737,12 @@ class PriorityDocumentsController extends Controller
         $files = [];
         $seen = [];
 
+        $activeParcialidades = ParcialidadOt::query()
+            ->where('id_ot', '=', $ot->id, 'and')
+            ->whereNotNull('id_remision')
+            ->get()
+            ->keyBy('id_remision');
+
         $records = RemisionOt::query()
             ->with('clase')
             ->where('id_ot', '=', $ot->id, 'and')
@@ -747,15 +754,20 @@ class PriorityDocumentsController extends Controller
             if ($path !== '') {
                 $seen[strtolower($path)] = true;
             }
-            if ((int) $rec->visible !== 1) {
+            $parcialidad = $activeParcialidades->get($rec->id);
+            $isActive = (int) $rec->visible === 1 || $parcialidad !== null;
+            if (! $isActive) {
                 continue;
             }
             $available = $path !== '' && $disk->fileExists($path);
             $claseNombre = $rec->clase ? trim($rec->clase->nombre.' '.$rec->clase->tamanio) : 'General';
+            $detail = $parcialidad
+                ? 'Parcialidad: '.$parcialidad->cantidad.' pzas'.($parcialidad->descripcion ? ' · '.$parcialidad->descripcion : '')
+                : ($rec->descripcion ?: 'Remisión registrada');
             $files[] = [
                 'name' => $rec->filename ?: ($path !== '' ? basename($path) : 'Remision_'.$rec->id.'.pdf'),
                 'class' => $claseNombre,
-                'detail' => $rec->descripcion ?: 'Remisión registrada',
+                'detail' => $detail,
                 'registered_at' => $rec->created_at?->toISOString(),
                 'date_source' => 'Creación del registro en BD',
                 'available' => $available,
@@ -763,15 +775,15 @@ class PriorityDocumentsController extends Controller
             ];
         }
 
-        // Solo agregar archivos sin registro; los ocultos no deben reaparecer desde disco.
+        // Solo agregar archivos sin registro; los ocultos/eliminados sin parcialidad activa no deben reaparecer desde disco.
         foreach ($this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/REMISIONES', 'remisiones', 'Remisión en disco', $seen) as $extra) {
             $files[] = $extra;
         }
 
-        // Deduplicar por nombre si ya vino por BD
+        // Deduplicar por clase + nombre si ya vino por BD
         $unique = [];
         foreach ($files as $f) {
-            $k = strtolower($f['name']);
+            $k = strtolower(($f['class'] ?? '').'|'.$f['name']);
             if (! isset($unique[$k])) {
                 $unique[$k] = $f;
             }
