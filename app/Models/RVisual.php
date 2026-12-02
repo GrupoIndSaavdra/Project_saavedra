@@ -100,19 +100,43 @@ class RVisual extends Model
         return $this->belongsTo(Orden_trabajo::class, 'ot_id', 'id');
     }
 
+    public const INSPECTOR_GENERICO = 'Inspector de Calidad';
+
+    /**
+     * Indica si el usuario pertenece al perfil oficial de Calidad (perfil = 8).
+     */
+    public static function esPerfilCalidad(?User $user): bool
+    {
+        return $user !== null && (string) $user->perfil === '8';
+    }
+
+    /**
+     * Resuelve el nombre a mostrar en el reporte/PDF para un usuario dado:
+     * - Si es personal de Calidad (perfil 8): su nombre completo.
+     * - Si es Master u otro perfil (o null): "Inspector de Calidad" (para firma manual).
+     */
+    public static function resolverNombreInspectorParaUsuario(?User $user): string
+    {
+        if (! self::esPerfilCalidad($user)) {
+            return self::INSPECTOR_GENERICO;
+        }
+
+        $parts = array_filter([
+            trim((string) ($user->nombre ?? '')),
+            trim((string) ($user->a_paterno ?? '')),
+            trim((string) ($user->a_materno ?? '')),
+        ], static fn (string $p): bool => $p !== '');
+
+        return count($parts) > 0
+            ? implode(' ', $parts)
+            : (trim((string) ($user->matricula ?? '')) ?: self::INSPECTOR_GENERICO);
+    }
+
     /**
      * Nombre formateado del inspector
      */
     public function getInspectorNombreCompletoAttribute(): string
     {
-        if ($this->inspector) {
-            $parts = array_filter([
-                $this->inspector->nombre ?? '',
-                $this->inspector->a_paterno ?? '',
-                $this->inspector->a_materno ?? '',
-            ]);
-            return count($parts) > 0 ? implode(' ', $parts) : ($this->inspector->matricula ?? '—');
-        }
-        return '—';
+        return self::resolverNombreInspectorParaUsuario($this->inspector);
     }
 }

@@ -104,7 +104,7 @@ class InspeccionDimensionalController extends Controller
                 'cantidad_consignacion' => $consignacion,
                 'cantidad_inspeccionada' => 0,
                 'porcentaje_inspeccion' => 0,
-                'inspector_id' => auth()->id(),
+                'inspector_id' => RDimensional::esPerfilCalidad(auth()->user()) ? auth()->id() : null,
                 'observaciones' => null,
                 'estado' => 'en_proceso',
             ]
@@ -147,6 +147,7 @@ class InspeccionDimensionalController extends Controller
         }
 
         $pdfs = $reporte->pdfs()->with('creador')->get();
+        $diagramaInfo = $reporte->diagrama_info;
 
         return view('calidad.inspeccion_dimensional.show', compact(
             'otData',
@@ -161,7 +162,8 @@ class InspeccionDimensionalController extends Controller
             'piezasCompletas',
             'pdfs',
             'parametrosCatalogo',
-            'parametrosActivos'
+            'parametrosActivos',
+            'diagramaInfo'
         ));
     }
 
@@ -278,20 +280,48 @@ class InspeccionDimensionalController extends Controller
 
         $request->validate([
             'reporte_id' => 'required|integer|exists:r_dimensionales,id',
-            'tipo' => 'required|in:nominal,tolerancia',
+            'tipo' => 'required|in:nominal,tolerancia,tolerancia_mas,tolerancia_menos',
             'cota' => 'required|string|max:50',
             'valor' => 'nullable|string|max:100',
         ]);
 
         try {
             $reporte = RDimensional::findOrFail($request->reporte_id);
-            $attr = ($request->tipo === 'nominal') ? 'valores_nominales' : 'tolerancias';
-            $current = $reporte->{$attr} ?: [];
-            $current[$request->cota] = $request->valor;
-            $reporte->{$attr} = $current;
+            $tipo = (string) $request->tipo;
+            $cota = (string) $request->cota;
+            $valor = $request->valor !== null ? trim((string) $request->valor) : '';
+            $valorLimpio = $valor !== '' ? $valor : null;
+
+            if ($tipo === 'nominal') {
+                $current = is_array($reporte->valores_nominales) ? $reporte->valores_nominales : [];
+                $current[$cota] = $valorLimpio;
+                $reporte->valores_nominales = $current;
+            } elseif ($tipo === 'tolerancia_mas' || $tipo === 'tolerancia_menos') {
+                $current = is_array($reporte->tolerancias) ? $reporte->tolerancias : [];
+                $par = $reporte->getToleranciaPar($cota);
+                $side = $tipo === 'tolerancia_mas' ? 'mas' : 'menos';
+                $par[$side] = $valorLimpio ?? '';
+                if ($par['mas'] === '' && $par['menos'] === '') {
+                    $current[$cota] = null;
+                } else {
+                    $current[$cota] = [
+                        'mas' => $par['mas'] !== '' ? $par['mas'] : null,
+                        'menos' => $par['menos'] !== '' ? $par['menos'] : null,
+                    ];
+                }
+                $reporte->tolerancias = $current;
+            } else {
+                $current = is_array($reporte->tolerancias) ? $reporte->tolerancias : [];
+                $current[$cota] = $valorLimpio;
+                $reporte->tolerancias = $current;
+            }
             $reporte->save();
 
-            return response()->json(['success' => true, 'message' => 'Especificación guardada']);
+            return response()->json([
+                'success' => true,
+                'message' => 'Especificación guardada',
+                'tolerancias' => $reporte->tolerancias ?: [],
+            ]);
         } catch (\Throwable $e) {
             Log::error('[RDimensional][updateNominalTolerancia] Error.', ['error' => $e->getMessage()]);
 
@@ -317,7 +347,8 @@ class InspeccionDimensionalController extends Controller
             'parametros.*.active' => 'required|boolean',
         ]);
 
-        $catalogo = RDimensional::catalogoParametros();
+        $reporte = RDimensional::findOrFail($request->reporte_id);
+        $catalogo = RDimensional::catalogoParametros($reporte->clase);
         $catalogoByKey = [];
         foreach ($catalogo as $item) {
             $catalogoByKey[$item['key']] = $item;
@@ -362,9 +393,12 @@ class InspeccionDimensionalController extends Controller
             ], 422);
         }
 
+        $columnasFisicas = RDimensional::columnasFisicasMedidas();
+        $inactivosFisicos = array_values(array_intersect($inactivosKeys, $columnasFisicas));
+        $inactivosExtra = array_values(array_diff($inactivosKeys, $columnasFisicas));
+
         DB::beginTransaction();
         try {
-            $reporte = RDimensional::findOrFail($request->reporte_id);
             $reporte->parametros_config = $configFinal;
 
             // Limpiar a NULL en nominales/tolerancias los parámetros no seleccionados
@@ -377,11 +411,30 @@ class InspeccionDimensionalController extends Controller
             $reporte->valores_nominales = $nominales;
             $reporte->tolerancias = $tolerancias;
 
-            // Poner en NULL las columnas de parámetros no seleccionados en todas las filas del reporte
-            if (! empty($inactivosKeys)) {
-                $nullPayload = array_fill_keys($inactivosKeys, null);
+            // Poner en NULL las columnas físicas de parámetros no seleccionados
+            if (! empty($inactivosFisicos)) {
+                $nullPayload = array_fill_keys($inactivosFisicos, null);
                 RDimensionalMedida::where('r_dimensional_id', '=', $reporte->id, 'and')
                     ->update($nullPayload);
+            }
+
+            // Poner en NULL en datos_extra los parámetros del diagrama no seleccionados
+            if (! empty($inactivosExtra)) {
+                $medidasExtra = RDimensionalMedida::where('r_dimensional_id', '=', $reporte->id, 'and')->get();
+                foreach ($medidasExtra as $medRow) {
+                    $extra = is_array($medRow->datos_extra) ? $medRow->datos_extra : [];
+                    $changed = false;
+                    foreach ($inactivosExtra as $ek) {
+                        if (array_key_exists($ek, $extra) && $extra[$ek] !== null) {
+                            $extra[$ek] = null;
+                            $changed = true;
+                        }
+                    }
+                    if ($changed) {
+                        $medRow->datos_extra = $extra;
+                        $medRow->save();
+                    }
+                }
             }
 
             // Recalcular completitud usando únicamente los parámetros seleccionados
@@ -922,6 +975,35 @@ class InspeccionDimensionalController extends Controller
         $parametrosActivos = $reporte->parametros_activos;
         $camposRequeridos = array_column($parametrosActivos, 'key');
 
+        // Validar que todos los parámetros activos (seleccionados) tengan tolerancias + y - capturadas
+        $toleranciasFaltantes = [];
+        foreach ($parametrosActivos as $param) {
+            $par = $reporte->getToleranciaPar($param['key']);
+            $lados = [];
+            if ($par['mas'] === '') {
+                $lados[] = '+';
+            }
+            if ($par['menos'] === '') {
+                $lados[] = '-';
+            }
+            if (! empty($lados)) {
+                $toleranciasFaltantes[] = $param['label'].' ('.implode(', ', $lados).')';
+            }
+        }
+
+        if (! empty($toleranciasFaltantes)) {
+            $msg = 'Completa las tolerancias (+ y -) obligatorias antes de generar el PDF: '.implode(', ', $toleranciasFaltantes).'.';
+            if ($request->wantsJson() || $request->ajax() || $request->header('Accept') === 'application/json') {
+                return response()->json([
+                    'success' => false,
+                    'message' => $msg,
+                    'missing_tolerancias' => $toleranciasFaltantes,
+                ], 422);
+            }
+
+            return back()->with('error', $msg);
+        }
+
         // Calcular cuántas piezas están completamente llenas (todos los parámetros seleccionados con valor)
         $piezasCompletas = $medidas->filter(function ($m) use ($camposRequeridos) {
             return self::isMedidaCompleta($m, $camposRequeridos);
@@ -932,18 +1014,32 @@ class InspeccionDimensionalController extends Controller
         $logoPath = public_path('images/logos/lg_saavedra.png');
         $logoBase64 = file_exists($logoPath) ? 'data:image/png;base64,'.base64_encode(file_get_contents($logoPath)) : '';
 
-        $claseUpper = strtoupper($reporte->clase);
-        $esMolde = str_contains($claseUpper, 'MOLDE');
-        $diagramaPath = $esMolde
-            ? public_path('images/calidad/molde_reporte_dimensional.jpg')
-            : public_path('images/calidad/BOMBILLO_REPORTEDIMENSIONAL.jpg');
-        $diagramaBase64 = file_exists($diagramaPath) ? 'data:image/jpeg;base64,'.base64_encode(file_get_contents($diagramaPath)) : '';
+        $diagramaInfo = $reporte->diagrama_info;
+        $esMolde = ($diagramaInfo['type'] === 'molde');
+        $diagramaBase64 = '';
+        if (! empty($diagramaInfo['has_diagram']) && ! empty($diagramaInfo['image_rel'])) {
+            $diagramaPath = public_path($diagramaInfo['image_rel']);
+            if (file_exists($diagramaPath)) {
+                $extImg = strtolower(pathinfo($diagramaPath, PATHINFO_EXTENSION));
+                $mimeImg = $extImg === 'png' ? 'image/png' : 'image/jpeg';
+                $diagramaBase64 = 'data:'.$mimeImg.';base64,'.base64_encode(file_get_contents($diagramaPath));
+            }
+        }
+
+        // Determinar inspector según la cuenta que genera el PDF:
+        // - Calidad (perfil 8): sella con su nombre completo y actualiza inspector_id.
+        // - Master u otro perfil: sella como "Inspector de Calidad" para firma manual (inspector_id = null).
+        $usuarioActual = auth()->user();
+        $esCalidad = RDimensional::esPerfilCalidad($usuarioActual);
+        $inspectorNombrePdf = RDimensional::resolverNombreInspectorParaUsuario($usuarioActual);
+        $reporte->inspector_id = $esCalidad ? $usuarioActual->id : null;
+        $reporte->save();
 
         // Calcular versión incremental
         $siguienteVersion = RDimensionalPdf::where('r_dimensional_id', $id)->count() + 1;
 
         $pdf = Pdf::loadView('calidad.inspeccion_dimensional.pdf', compact(
-            'reporte', 'otData', 'claseData', 'pedido', 'totalPiezas', 'consignacion', 'medidas', 'parametrosActivos', 'logoBase64', 'diagramaBase64', 'esMolde', 'piezasCompletas', 'porcentajeActual', 'siguienteVersion'
+            'reporte', 'otData', 'claseData', 'pedido', 'totalPiezas', 'consignacion', 'medidas', 'parametrosActivos', 'diagramaInfo', 'logoBase64', 'diagramaBase64', 'esMolde', 'piezasCompletas', 'porcentajeActual', 'siguienteVersion', 'inspectorNombrePdf'
         ));
 
         $pdf->setPaper('letter', 'landscape');

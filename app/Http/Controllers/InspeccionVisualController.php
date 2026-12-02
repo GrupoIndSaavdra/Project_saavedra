@@ -153,7 +153,7 @@ class InspeccionVisualController extends Controller
                 'vol_desplazado_ideal' => null,
                 'vol_desplazado_min' => null,
                 'observaciones_generales' => null,
-                'inspector_id' => auth()->id(),
+                'inspector_id' => RVisual::esPerfilCalidad(auth()->user()) ? auth()->id() : null,
                 'estado' => 'en_proceso',
             ]
         );
@@ -688,11 +688,20 @@ class InspeccionVisualController extends Controller
         $logoPath = public_path('images/logos/lg_saavedra.png');
         $logoBase64 = file_exists($logoPath) ? 'data:image/png;base64,'.base64_encode(file_get_contents($logoPath)) : '';
 
+        // Determinar inspector según la cuenta que genera el PDF:
+        // - Calidad (perfil 8): sella con su nombre completo y actualiza inspector_id.
+        // - Master u otro perfil: sella como "Inspector de Calidad" para firma manual (inspector_id = null).
+        $usuarioActual = auth()->user();
+        $esCalidad = RVisual::esPerfilCalidad($usuarioActual);
+        $inspectorNombrePdf = RVisual::resolverNombreInspectorParaUsuario($usuarioActual);
+        $reporte->inspector_id = $esCalidad ? $usuarioActual->id : null;
+        $reporte->save();
+
         // Calcular versión incremental
         $siguienteVersion = RVisualPdf::where('r_visual_id', $id)->count() + 1;
 
         $pdf = Pdf::loadView('calidad.inspeccion_visual.pdf', compact(
-            'reporte', 'otData', 'claseData', 'pedido', 'totalPiezas', 'consignacion', 'medidas', 'logoBase64', 'piezasCompletas', 'porcentajeActual', 'siguienteVersion'
+            'reporte', 'otData', 'claseData', 'pedido', 'totalPiezas', 'consignacion', 'medidas', 'logoBase64', 'piezasCompletas', 'porcentajeActual', 'siguienteVersion', 'inspectorNombrePdf'
         ));
 
         $pdf->setPaper('letter', 'landscape');
