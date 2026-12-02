@@ -71,7 +71,7 @@
                 </div>
                 <div class="rd-meta-col rd-meta-col-code">
                     <span class="rd-meta-label">Código</span>
-                    <span class="rd-meta-code-val">4CAL-02</span>
+                    <span class="rd-meta-code-val">{{ $diagramaInfo['codigo_formato'] ?? '4CAL-02' }}</span>
                 </div>
             </div>
         </div>
@@ -311,18 +311,25 @@
                                 <td class="td-obs"><input type="text" class="rd-cell-input spec-editable text-left" data-tipo="nominal" data-cota="observaciones" value="{{ $reporte->valores_nominales['observaciones'] ?? '' }}" placeholder="Nota espec..."></td>
                                 <td class="td-actions"></td>
                             </tr>
-                            {{-- Fila de Tolerancias (±) --}}
+                            {{-- Fila de Tolerancias (± subdividida en sub-columnas + | -) --}}
                             <tr class="tr-spec tr-tolerancias" id="tr-tolerancias">
                                 <td class="td-num text-center">
-                                    <span class="rd-spec-tag rd-tag-tol" title="Tolerancias">±</span>
+                                    <span class="rd-spec-tag rd-tag-tol" title="Tolerancias (+ / -)">±</span>
                                 </td>
                                 @foreach($parametrosActivos as $param)
                                     @php
                                         $pkey = $param['key'];
-                                        $tolVal = ($reporte->tolerancias[$pkey] ?? '') === '±' ? '' : ($reporte->tolerancias[$pkey] ?? '');
+                                        $tolPar = $reporte->getToleranciaPar($pkey);
                                     @endphp
-                                    <td data-param-key="{{ $pkey }}">
-                                        <input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="{{ $pkey }}" value="{{ $tolVal }}" placeholder="±">
+                                    <td data-param-key="{{ $pkey }}" class="td-tol-split">
+                                        <div class="rd-tol-split">
+                                            <div class="rd-tol-sub rd-tol-plus">
+                                                <input type="text" class="rd-cell-input spec-editable tol-required-input input-decimal-only text-center {{ $tolPar['mas'] === '' ? 'is-tol-missing' : '' }}" inputmode="decimal" required data-tipo="tolerancia_mas" data-cota="{{ $pkey }}" value="{{ $tolPar['mas'] }}" placeholder="+" title="Tolerancia positiva (+) obligatoria">
+                                            </div>
+                                            <div class="rd-tol-sub rd-tol-minus">
+                                                <input type="text" class="rd-cell-input spec-editable tol-required-input input-decimal-only text-center {{ $tolPar['menos'] === '' ? 'is-tol-missing' : '' }}" inputmode="decimal" required data-tipo="tolerancia_menos" data-cota="{{ $pkey }}" value="{{ $tolPar['menos'] }}" placeholder="-" title="Tolerancia negativa (-) obligatoria">
+                                            </div>
+                                        </div>
                                     </td>
                                 @endforeach
                                 <td class="td-obs"></td>
@@ -373,42 +380,51 @@
 
             {{-- ─ Diagrama Técnico Lateral ─ --}}
             @php
-                $claseUpper = strtoupper($clase);
-                $esMolde = str_contains($claseUpper, 'MOLDE');
-                $diagramaImg = $esMolde
-                    ? asset('images/calidad/molde_reporte_dimensional.jpg')
-                    : asset('images/calidad/BOMBILLO_REPORTEDIMENSIONAL.jpg');
-                $diagramaTitulo = $esMolde ? 'MOLDE' : 'BOMBILLO';
+                $hasDiagram = !empty($diagramaInfo['has_diagram']) && !empty($diagramaInfo['image_rel']);
+                $diagramaImg = $hasDiagram ? asset($diagramaInfo['image_rel']) : null;
+                $diagramaTitulo = $diagramaInfo['title'] ?? strtoupper($clase);
+                $diagramaLegend = $diagramaInfo['legend'] ?? [];
             @endphp
             <div class="rd-diagram-panel">
                 <div class="rd-diagram-header">
                     <h4>DIAGRAMA DE REFERENCIA</h4>
                     <div style="display: flex; align-items: center; gap: 6px;">
                         <span class="rd-diagram-tag">{{ $diagramaTitulo }}</span>
-                        <button type="button" id="btn-expand-diagram" class="btn-diagram-expand" title="Ver en pantalla completa">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-                            Ampliar
-                        </button>
+                        @if($hasDiagram)
+                            <button type="button" id="btn-expand-diagram" class="btn-diagram-expand" title="Ver en pantalla completa">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                                Ampliar
+                            </button>
+                        @endif
                     </div>
                 </div>
-                <div class="rd-diagram-image-wrapper" id="diagram-zoom-wrapper" title="Haz clic para ver en pantalla completa o pasa el cursor para zoom">
-                    <img src="{{ $diagramaImg }}" alt="Diagrama Técnico {{ $clase }}" class="rd-diagram-img" id="diagram-img">
-                    <div class="rd-zoom-hint">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
-                        Clic para ampliar &bull; Pasa el cursor para zoom
+                @if($hasDiagram)
+                    <div class="rd-diagram-image-wrapper" id="diagram-zoom-wrapper" title="Haz clic para ver en pantalla completa o pasa el cursor para zoom">
+                        <img src="{{ $diagramaImg }}" alt="Diagrama Técnico {{ $diagramaTitulo }}" class="rd-diagram-img" id="diagram-img">
+                        <div class="rd-zoom-hint">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
+                            Clic para ampliar &bull; Pasa el cursor para zoom
+                        </div>
                     </div>
-                </div>
-                <div class="rd-diagram-legend">
-                    <div class="rd-legend-item"><span class="rd-legend-key">A</span> Ajuste de Cono</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">B1 / B2</span> Conexión L.P. / 90°</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">C1 / C2</span> Boca L.P. / 90°</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">K</span> Altura de Cavidad</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">L</span> Viaje</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">F1 / F2</span> Grueso / Altura Ceja</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">E1 / E2</span> Mordaza / Mordaza Inf.</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">G1 / G2</span> Grueso / Altura Tacón</div>
-                    <div class="rd-legend-item"><span class="rd-legend-key">W / O</span> Rebaje Borlioni / 90°</div>
-                </div>
+                    @if(!empty($diagramaLegend))
+                        <div class="rd-diagram-legend">
+                            @foreach($diagramaLegend as $lg)
+                                <div class="rd-legend-item"><span class="rd-legend-key">{{ $lg['key'] }}</span> {{ $lg['desc'] }}</div>
+                            @endforeach
+                        </div>
+                    @endif
+                @else
+                    <div class="rd-diagram-empty-box">
+                        <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                            <polyline points="21 15 16 10 5 21"></polyline>
+                            <line x1="2" y1="2" x2="22" y2="22"></line>
+                        </svg>
+                        <strong>Sin diagrama registrado para esta clase</strong>
+                        <span>Puedes seguir capturando medidas y configurar los parámetros desde el botón <em>Editar Parámetros</em>.</span>
+                    </div>
+                @endif
             </div>
 
         </div>
@@ -507,6 +523,7 @@
 </div>
 
 {{-- ── Modal de Pantalla Completa para Diagrama Técnico ── --}}
+@if($hasDiagram)
 <div id="diagram-fullscreen-modal" class="diagram-fullscreen-modal" style="display: none;" role="dialog" aria-modal="true">
     <div class="diagram-modal-backdrop" id="diagram-modal-backdrop"></div>
     <div class="diagram-modal-container">
@@ -539,21 +556,18 @@
                 Pasa el cursor o usa la rueda del ratón para zoom
             </div>
         </div>
-        <div class="diagram-modal-legend-bar">
-            <div class="modal-legend-items">
-                <span><b>A:</b> Ajuste Cono</span>
-                <span><b>B1/B2:</b> Conexión L.P./90°</span>
-                <span><b>C1/C2:</b> Boca L.P./90°</span>
-                <span><b>K:</b> Altura Cavidad</span>
-                <span><b>L:</b> Viaje</span>
-                <span><b>F1/F2:</b> Grueso/Alt. Ceja</span>
-                <span><b>E1/E2:</b> Mordaza/Inf.</span>
-                <span><b>G1/G2:</b> Grueso/Alt. Tacón</span>
-                <span><b>W/O:</b> Rebaje Borlioni/90°</span>
+        @if(!empty($diagramaLegend))
+            <div class="diagram-modal-legend-bar">
+                <div class="modal-legend-items">
+                    @foreach($diagramaLegend as $lg)
+                        <span><b>{{ $lg['key'] }}:</b> {{ $lg['desc'] }}</span>
+                    @endforeach
+                </div>
             </div>
-        </div>
+        @endif
     </div>
 </div>
+@endif
 
 {{-- ── Modal de Vista Previa Interactiva para Archivos Excel ── --}}
 <div id="excel-preview-modal" class="excel-preview-modal" style="display: none;" role="dialog" aria-modal="true">
@@ -603,9 +617,8 @@
 
         <div class="rd-params-toolbar">
             <div class="rd-params-quick-actions">
-                <button type="button" class="rd-params-pill" id="btn-params-standard">Solo estándar (11)</button>
+                <button type="button" class="rd-params-pill" id="btn-params-restore" title="Marcar los 11 parámetros estándar y restaurar sus nombres originales">Restaurar valores</button>
                 <button type="button" class="rd-params-pill" id="btn-params-all">Seleccionar todos</button>
-                <button type="button" class="rd-params-pill" id="btn-params-reset-names">Restaurar nombres</button>
             </div>
             <span class="rd-params-counter" id="params-modal-counter">{{ count($parametrosActivos) }} seleccionados</span>
         </div>
@@ -618,7 +631,7 @@
             </div>
             {{-- Sección 2: Diagrama --}}
             <div class="rd-params-section">
-                <h4 class="rd-params-section-title">Parámetros del Diagrama de Referencia</h4>
+                <h4 class="rd-params-section-title">Parámetros del Diagrama — {{ $hasDiagram ? $diagramaTitulo : 'Generales' }}</h4>
                 <div class="rd-params-grid" id="params-grid-diagrama"></div>
             </div>
         </div>

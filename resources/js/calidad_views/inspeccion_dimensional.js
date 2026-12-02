@@ -433,21 +433,92 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Autoguardado de Especificaciones (Nominales / Tolerancias) ──
     let specDebounceTimer = null;
+    let pendingSpecInput = null;
+    const activeSpecSavePromises = new Set();
+
+    function syncTolRequiredVisual(input) {
+        if (!input || !input.classList.contains('tol-required-input')) return;
+        input.classList.toggle('is-tol-missing', input.value.trim() === '');
+    }
+
     document.addEventListener('input', (e) => {
         if (e.target.classList.contains('spec-editable')) {
+            syncTolRequiredVisual(e.target);
+            pendingSpecInput = e.target;
             clearTimeout(specDebounceTimer);
             specDebounceTimer = setTimeout(() => {
-                saveSpec(e.target);
+                const target = pendingSpecInput;
+                pendingSpecInput = null;
+                if (target) saveSpec(target);
             }, 400);
         }
     });
 
     document.addEventListener('change', (e) => {
         if (e.target.classList.contains('spec-editable')) {
+            syncTolRequiredVisual(e.target);
             clearTimeout(specDebounceTimer);
+            pendingSpecInput = null;
             saveSpec(e.target);
         }
     });
+
+    function validateRequiredTolerancias() {
+        const missing = [];
+        let firstEmptyInput = null;
+        currentParametrosActivos.forEach((p) => {
+            const inpMas = document.querySelector(`#tr-tolerancias input[data-tipo="tolerancia_mas"][data-cota="${p.key}"]`);
+            const inpMenos = document.querySelector(`#tr-tolerancias input[data-tipo="tolerancia_menos"][data-cota="${p.key}"]`);
+            const lados = [];
+            if (inpMas) {
+                syncTolRequiredVisual(inpMas);
+                if (inpMas.value.trim() === '') {
+                    lados.push('+');
+                    if (!firstEmptyInput) firstEmptyInput = inpMas;
+                }
+            }
+            if (inpMenos) {
+                syncTolRequiredVisual(inpMenos);
+                if (inpMenos.value.trim() === '') {
+                    lados.push('-');
+                    if (!firstEmptyInput) firstEmptyInput = inpMenos;
+                }
+            }
+            if (lados.length > 0) {
+                missing.push(`${p.label} (${lados.join(', ')})`);
+            }
+        });
+        return { missing, firstEmptyInput };
+    }
+
+    async function flushPendingSpecSaves() {
+        if (pendingSpecInput) {
+            clearTimeout(specDebounceTimer);
+            const target = pendingSpecInput;
+            pendingSpecInput = null;
+            await saveSpec(target);
+        }
+        if (activeSpecSavePromises.size > 0) {
+            await Promise.allSettled(Array.from(activeSpecSavePromises));
+        }
+    }
+
+    function getToleranciaPar(cota) {
+        const raw = currentTolerancias ? currentTolerancias[cota] : null;
+        if (raw && typeof raw === 'object') {
+            const mas = String(raw.mas ?? '').trim();
+            const menos = String(raw.menos ?? '').trim();
+            return {
+                mas: (mas === '±' || mas === '+') ? '' : mas,
+                menos: (menos === '±' || menos === '-') ? '' : menos,
+            };
+        }
+        const str = raw !== null && raw !== undefined ? String(raw).trim() : '';
+        if (!str || str === '±') {
+            return { mas: '', menos: '' };
+        }
+        return { mas: str, menos: str };
+    }
 
     async function saveSpec(input) {
         const tipo = input.dataset.tipo;
@@ -457,34 +528,46 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (tipo === 'nominal') {
             currentValoresNominales[cota] = valor;
+        } else if (tipo === 'tolerancia_mas' || tipo === 'tolerancia_menos') {
+            const par = getToleranciaPar(cota);
+            par[tipo === 'tolerancia_mas' ? 'mas' : 'menos'] = valor.trim();
+            currentTolerancias[cota] = (par.mas === '' && par.menos === '') ? null : par;
         } else if (tipo === 'tolerancia') {
             currentTolerancias[cota] = valor;
         }
 
         setSavingState(true);
-        try {
-            const res = await fetch(config.routes.updateNominalTolerancia, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-TOKEN': csrfToken,
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({
-                    reporte_id: config.reporteId,
-                    tipo: tipo,
-                    cota: cota,
-                    valor: valor
-                })
-            });
-            const data = await res.json();
-            if (!res.ok || !data.success) {
-                console.error('Error al guardar especificación:', data.error);
+        const savePromise = (async () => {
+            try {
+                const res = await fetch(config.routes.updateNominalTolerancia, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken,
+                        'Accept': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        reporte_id: config.reporteId,
+                        tipo: tipo,
+                        cota: cota,
+                        valor: valor
+                    })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.success) {
+                    console.error('Error al guardar especificación:', data.error);
+                }
+            } catch (err) {
+                console.error('Error de red al guardar especificación:', err);
+            } finally {
+                setTimeout(() => setSavingState(false), 300);
             }
-        } catch (err) {
-            console.error('Error de red al guardar especificación:', err);
+        })();
+        activeSpecSavePromises.add(savePromise);
+        try {
+            await savePromise;
         } finally {
-            setTimeout(() => setSavingState(false), 300);
+            activeSpecSavePromises.delete(savePromise);
         }
     }
 
@@ -1325,6 +1408,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ── Exportar Reporte a PDF Oficial con Historial Dinámico ──
     async function exportDimensionalPdf() {
+        const { missing, firstEmptyInput } = validateRequiredTolerancias();
+        if (missing.length > 0) {
+            if (firstEmptyInput) {
+                firstEmptyInput.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+                firstEmptyInput.focus();
+            }
+            showNotice(
+                'warning',
+                'Tolerancias (+ y -) obligatorias',
+                `Completa las tolerancias (+ y -) de todos los parámetros seleccionados antes de generar el PDF: ${missing.join(', ')}.`
+            );
+            return;
+        }
+
+        await flushPendingSpecSaves();
+
         if (!config.routes || !config.routes.pdf) {
             window.print();
             return;
@@ -1626,9 +1725,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const gridDiagrama = document.getElementById('params-grid-diagrama');
     const paramsModalCounter = document.getElementById('params-modal-counter');
     const paramsActiveBadge = document.getElementById('params-active-badge');
-    const btnParamsStandard = document.getElementById('btn-params-standard');
+    const btnParamsRestore = document.getElementById('btn-params-restore');
     const btnParamsAll = document.getElementById('btn-params-all');
-    const btnParamsResetNames = document.getElementById('btn-params-reset-names');
 
     function updateModalSelectedCounter() {
         if (!paramsModal || !paramsModalCounter) return;
@@ -1739,13 +1837,23 @@ document.addEventListener('DOMContentLoaded', () => {
             <td class="td-actions"></td>
         `;
 
-        // 3. Reconstruir fila de Tolerancias
+        // 3. Reconstruir fila de Tolerancias (± subdividida en sub-columnas + | -)
         trTolerancias.innerHTML = `
-            <td class="td-num text-center"><span class="rd-spec-tag rd-tag-tol" title="Tolerancias">±</span></td>
+            <td class="td-num text-center"><span class="rd-spec-tag rd-tag-tol" title="Tolerancias (+ / -)">±</span></td>
             ${currentParametrosActivos.map(p => {
-                const rawTol = currentTolerancias[p.key] ?? '';
-                const v = rawTol === '±' ? '' : rawTol;
-                return `<td data-param-key="${escapeHtml(p.key)}"><input type="text" class="rd-cell-input spec-editable input-decimal-only text-center" inputmode="decimal" data-tipo="tolerancia" data-cota="${escapeHtml(p.key)}" value="${escapeHtml(v)}" placeholder="±"></td>`;
+                const par = getToleranciaPar(p.key);
+                const masMiss = par.mas === '' ? ' is-tol-missing' : '';
+                const menosMiss = par.menos === '' ? ' is-tol-missing' : '';
+                return `<td data-param-key="${escapeHtml(p.key)}" class="td-tol-split">
+                    <div class="rd-tol-split">
+                        <div class="rd-tol-sub rd-tol-plus">
+                            <input type="text" class="rd-cell-input spec-editable tol-required-input input-decimal-only text-center${masMiss}" inputmode="decimal" required data-tipo="tolerancia_mas" data-cota="${escapeHtml(p.key)}" value="${escapeHtml(par.mas)}" placeholder="+" title="Tolerancia positiva (+) obligatoria">
+                        </div>
+                        <div class="rd-tol-sub rd-tol-minus">
+                            <input type="text" class="rd-cell-input spec-editable tol-required-input input-decimal-only text-center${menosMiss}" inputmode="decimal" required data-tipo="tolerancia_menos" data-cota="${escapeHtml(p.key)}" value="${escapeHtml(par.menos)}" placeholder="-" title="Tolerancia negativa (-) obligatoria">
+                        </div>
+                    </div>
+                </td>`;
             }).join('')}
             <td class="td-obs"></td>
             <td class="td-actions"></td>
@@ -1829,7 +1937,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const hasCellData = Array.from(document.querySelectorAll(`#medidas-tbody [data-campo="${p.key}"]`))
                 .some(el => el.value.trim() !== '');
             const hasNom = (currentValoresNominales[p.key] ?? '').toString().trim() !== '';
-            const hasTol = (currentTolerancias[p.key] ?? '').toString().trim() !== '';
+            const tolPar = getToleranciaPar(p.key);
+            const hasTol = tolPar.mas !== '' || tolPar.menos !== '';
             return hasCellData || hasNom || hasTol;
         });
 
@@ -1910,8 +2019,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (paramsBackdrop) paramsBackdrop.addEventListener('click', closeParamsModal);
     if (btnSaveParams) btnSaveParams.addEventListener('click', saveParamsConfiguration);
 
-    if (btnParamsStandard) {
-        btnParamsStandard.addEventListener('click', () => {
+    if (btnParamsRestore) {
+        btnParamsRestore.addEventListener('click', () => {
             if (!paramsModal) return;
             const stdKeys = new Set(currentParametrosCatalogo.filter(p => p.group === 'estandar').map(p => p.key));
             paramsModal.querySelectorAll('.rd-param-item').forEach((item) => {
@@ -1919,6 +2028,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (chk) {
                     chk.checked = stdKeys.has(item.dataset.paramKey);
                     item.classList.toggle('is-selected', chk.checked);
+                }
+                const inp = item.querySelector('.rd-param-label-input');
+                if (inp && inp.dataset.defaultLabel) {
+                    inp.value = inp.dataset.defaultLabel;
                 }
             });
             updateModalSelectedCounter();
@@ -1936,17 +2049,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             });
             updateModalSelectedCounter();
-        });
-    }
-
-    if (btnParamsResetNames) {
-        btnParamsResetNames.addEventListener('click', () => {
-            if (!paramsModal) return;
-            paramsModal.querySelectorAll('.rd-param-label-input').forEach((inp) => {
-                if (inp.dataset.defaultLabel) {
-                    inp.value = inp.dataset.defaultLabel;
-                }
-            });
         });
     }
 
