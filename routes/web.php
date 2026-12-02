@@ -138,6 +138,11 @@ Route::controller(WOController::class)->group(function () {
     Route::delete('/wo/parcialidad/{id}', [AlmacenWOController::class, 'destroyParcialidad'])->name('wo.parcialidad.destroy');
     Route::put('/wo/parcialidad/{id}', [AlmacenWOController::class, 'updateParcialidad'])->name('wo.parcialidad.update');
 
+    // Rutas para Certificados de Fundición (Almacén)
+    Route::post('/wo/certificado-fundicion', [AlmacenWOController::class, 'storeCertificadoFundicion'])->name('wo.certificado_fundicion.store');
+    Route::get('/wo/certificado-fundicion/{id}/serve', [AlmacenWOController::class, 'serveCertificadoFundicion'])->name('wo.certificado_fundicion.serve');
+    Route::delete('/wo/certificado-fundicion/{id}', [AlmacenWOController::class, 'destroyCertificadoFundicion'])->name('wo.certificado_fundicion.destroy');
+
     // Rutas para Tratamiento Térmico
     Route::post('/wo/tratamiento', [\App\Http\Controllers\TratamientoTermicoController::class, 'store'])->name('wo.tratamiento.store');
     Route::get('/wo/tratamiento/{id}/download', [\App\Http\Controllers\TratamientoTermicoController::class, 'download'])->name('wo.tratamiento.download');

@@ -92,10 +92,24 @@ document.addEventListener('DOMContentLoaded', () => {
                 formTratamiento.classList.remove('hidden');
             }
 
-            // ── Filtrar listas de remisiones, parcialidades y tratamientos por clase ──
+            const placeholderCertificado = document.getElementById('placeholder-certificado');
+            const formCertificado        = document.getElementById('form-certificado');
+            if (placeholderCertificado) {
+                placeholderCertificado.hidden = true;
+                placeholderCertificado.classList.add('hidden');
+            }
+            if (formCertificado) {
+                document.getElementById('hidden-idOtCertificado').value    = idOt;
+                document.getElementById('hidden-idClaseCertificado').value = idClase;
+                formCertificado.hidden = false;
+                formCertificado.classList.remove('hidden');
+            }
+
+            // ── Filtrar listas de remisiones, parcialidades, tratamientos y certificados por clase ──
             filterGroups('.grupo-remision', idClase);
             filterGroups('.grupo-parcialidad', idClase);
             filterGroups('.grupo-tratamiento', idClase);
+            filterGroups('.grupo-certificado', idClase);
 
             // ── Actualizar resumen de parcialidades ──
             updateResumen(idClase, pedido, piezas);
@@ -244,6 +258,30 @@ document.addEventListener('DOMContentLoaded', () => {
                 text: "Se eliminará el registro de remisión del almacén de forma permanente.",
                 confirmButtonText: "Eliminar",
                 confirmButtonColor: "#b30404"
+            }) : Promise.resolve({ isConfirmed: true }));
+            if (res.isConfirmed) form.submit();
+        });
+    });
+
+    // ── Certificado de Fundición: habilitar botón al seleccionar archivo + confirmar eliminación ──
+    const certArchivoInput = document.getElementById('certificado-archivo');
+    const btnRegistrarCert = document.getElementById('btn-registrar-certificado');
+    if (certArchivoInput && btnRegistrarCert) {
+        const syncCertSubmit = () => {
+            btnRegistrarCert.disabled = !(certArchivoInput.files && certArchivoInput.files.length > 0);
+        };
+        certArchivoInput.addEventListener('change', syncCertSubmit);
+        syncCertSubmit();
+    }
+
+    document.querySelectorAll('.form-eliminar-certificado').forEach(form => {
+        form.addEventListener('submit', async e => {
+            e.preventDefault();
+            const res = await (window.gisConfirm ? window.gisConfirm({
+                title: "¿Eliminar certificado de fundición?",
+                text: "Se eliminará este archivo de certificado de forma permanente.",
+                confirmButtonText: "Eliminar",
+                confirmButtonColor: "#9c0303"
             }) : Promise.resolve({ isConfirmed: true }));
             if (res.isConfirmed) form.submit();
         });
