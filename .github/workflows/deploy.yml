@@ -59,11 +59,20 @@ jobs:
           username: ${{ secrets.FTP_USERNAME }}
           password: ${{ secrets.FTP_PASSWORD }}
           server-dir: ./
+          timeout: 300000
           exclude: |
             **/.git*
             **/.git*/**
             **/node_modules/**
             .env
+            storage/logs/**
+            storage/framework/cache/**
+            storage/framework/sessions/**
+            storage/framework/views/**
+            tools/**
+            skills/**
+            tests/**
+            .agents/**
 
       - name: Rollback to previous commit on failure
         if: failure()

@@ -254,7 +254,7 @@
             </td>
             <td style="width: 37%;">
                 <span class="lbl">INSPECCIONÓ:</span>
-                <span class="val" style="color: #033966;">{{ $reporte->inspector_nombre_completo }}</span>
+                <span class="val" style="color: #033966;">{{ $inspectorNombrePdf ?? $reporte->inspector_nombre_completo }}</span>
             </td>
         </tr>
         <tr>
@@ -357,7 +357,7 @@
             </td>
             <td style="width: 25%; text-align: center; vertical-align: top; background-color: #ffffff; padding: 6px 8px;">
                 <div style="font-size: 7.5px; font-weight: bold; color: #033966; text-transform: uppercase;">INSPECCIONADO POR:</div>
-                <div style="font-size: 8.5px; font-weight: bold; color: #000000; margin-top: 2px;">{{ $reporte->inspector_nombre_completo }}</div>
+                <div style="font-size: 8.5px; font-weight: bold; color: #000000; margin-top: 2px;">{{ $inspectorNombrePdf ?? $reporte->inspector_nombre_completo }}</div>
                 <div style="height: 38px;"></div>
                 <div style="border-bottom: 1.2px solid #475569; width: 85%; margin: 0 auto 3px auto;"></div>
                 <div style="font-size: 7px; color: #475569; font-weight: bold; text-transform: uppercase;">Firma Inspector de Calidad</div>

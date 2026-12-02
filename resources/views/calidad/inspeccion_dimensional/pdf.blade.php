@@ -326,7 +326,7 @@
             </td>
             <td style="width: 37%;">
                 <span class="lbl">INSPECCIONÓ:</span>
-                <span class="val" style="color: #033966;">{{ $reporte->inspector_nombre_completo }}</span>
+                <span class="val" style="color: #033966;">{{ $inspectorNombrePdf ?? $reporte->inspector_nombre_completo }}</span>
             </td>
         </tr>
         <tr>
@@ -394,7 +394,7 @@
                             <tr>
                                 <th style="width: 22px; font-size: {{ $pdfHeaderFontSize }};">NUM</th>
                                 @foreach($paramsActivosPdf as $param)
-                                    <th style="font-size: {{ $pdfHeaderFontSize }};">{{ $param['label'] }}</th>
+                                    <th colspan="2" style="font-size: {{ $pdfHeaderFontSize }};">{{ $param['label'] }}</th>
                                 @endforeach
                                 <th style="width: 85px; font-size: {{ $pdfHeaderFontSize }};">OBSERVACIONES</th>
                             </tr>
@@ -405,20 +405,21 @@
                                 <td class="td-num-val">Nom</td>
                                 @foreach($paramsActivosPdf as $param)
                                     @php $pkey = $param['key']; @endphp
-                                    <td>{{ isset($nom[$pkey]) && trim((string)$nom[$pkey]) !== '' ? $nom[$pkey] : '—' }}</td>
+                                    <td colspan="2">{{ isset($nom[$pkey]) && trim((string)$nom[$pkey]) !== '' ? $nom[$pkey] : '—' }}</td>
                                 @endforeach
                                 <td>{{ isset($nom['observaciones']) && trim((string)$nom['observaciones']) !== '' ? $nom['observaciones'] : '' }}</td>
                             </tr>
 
-                            {{-- Fila Tolerancia --}}
+                            {{-- Fila Tolerancia (± subdividida en sub-columnas + | -) --}}
                             <tr class="row-tol">
                                 <td class="td-num-val">±</td>
                                 @foreach($paramsActivosPdf as $param)
                                     @php
                                         $pkey = $param['key'];
-                                        $tolClean = isset($tol[$pkey]) ? trim((string)$tol[$pkey]) : '';
+                                        $tolPar = $reporte->getToleranciaPar($pkey);
                                     @endphp
-                                    <td>{{ $tolClean !== '' && $tolClean !== '±' ? '± ' . $tolClean : '—' }}</td>
+                                    <td style="font-size: 6px; padding: 1.5px 1px;">{{ $tolPar['mas'] !== '' ? '+' . $tolPar['mas'] : '—' }}</td>
+                                    <td style="font-size: 6px; padding: 1.5px 1px;">{{ $tolPar['menos'] !== '' ? '-' . $tolPar['menos'] : '—' }}</td>
                                 @endforeach
                                 <td></td>
                             </tr>
@@ -432,13 +433,13 @@
                                             $pkey = $param['key'];
                                             $pval = $m->{$pkey} ?? (is_array($m->datos_extra ?? null) ? ($m->datos_extra[$pkey] ?? null) : null);
                                         @endphp
-                                        <td>{{ $pval !== null && trim((string)$pval) !== '' ? $pval : '—' }}</td>
+                                        <td colspan="2">{{ $pval !== null && trim((string)$pval) !== '' ? $pval : '—' }}</td>
                                     @endforeach
                                     <td class="td-obs-val">{{ $m->observaciones !== null && trim((string)$m->observaciones) !== '' ? $m->observaciones : '' }}</td>
                                 </tr>
                             @empty
                                 <tr class="row-data">
-                                    <td colspan="{{ $paramCountPdf + 2 }}" style="text-align: center; color: #64748b; padding: 6px;">Sin piezas registradas</td>
+                                    <td colspan="{{ ($paramCountPdf * 2) + 2 }}" style="text-align: center; color: #64748b; padding: 6px;">Sin piezas registradas</td>
                                 </tr>
                             @endforelse
                         </tbody>
@@ -446,37 +447,37 @@
                 </td>
 
                 {{-- Columna Derecha: Figura / Diagrama Técnico --}}
+                @php
+                    $pdfDiagInfo = isset($diagramaInfo) && is_array($diagramaInfo) ? $diagramaInfo : $reporte->diagrama_info;
+                    $pdfHasDiag = !empty($pdfDiagInfo['has_diagram']) && !empty($diagramaBase64);
+                    $pdfLegendRows = array_chunk($pdfDiagInfo['legend'] ?? [], 2);
+                @endphp
                 <td class="diagram-side">
-                    <div class="diagram-title">Figura 1 {{ $esMolde ? 'MOLDE' : 'BOMBILLO' }}</div>
-                    @if(!empty($diagramaBase64))
-                        <img src="{{ $diagramaBase64 }}" alt="Diagrama Técnico" class="diagram-img">
+                    <div class="diagram-title">Figura 1 {{ $pdfDiagInfo['title'] ?? ($esMolde ? 'MOLDE' : 'BOMBILLO') }}</div>
+                    @if($pdfHasDiag)
+                        <img src="{{ $diagramaBase64 }}" alt="Diagrama Técnico {{ $pdfDiagInfo['title'] ?? '' }}" class="diagram-img" style="object-fit: contain;">
+                        @if(!empty($pdfLegendRows))
+                            <table class="legend-table">
+                                @foreach($pdfLegendRows as $pair)
+                                    <tr>
+                                        <td class="legend-key">{{ $pair[0]['key'] }}:</td>
+                                        <td>{{ $pair[0]['desc'] }}</td>
+                                        @if(isset($pair[1]))
+                                            <td class="legend-key">{{ $pair[1]['key'] }}:</td>
+                                            <td>{{ $pair[1]['desc'] }}</td>
+                                        @else
+                                            <td class="legend-key"></td>
+                                            <td></td>
+                                        @endif
+                                    </tr>
+                                @endforeach
+                            </table>
+                        @endif
+                    @else
+                        <div style="border: 1px dashed #94a3b8; background-color: #f8fafc; padding: 65px 14px; margin: 18px 4px; color: #475569; font-size: 9px; font-weight: bold;">
+                            Sin diagrama registrado para esta clase
+                        </div>
                     @endif
-                    <table class="legend-table">
-                        <tr>
-                            <td class="legend-key">A:</td>
-                            <td>Ajuste de Cono</td>
-                            <td class="legend-key">L:</td>
-                            <td>Viaje</td>
-                        </tr>
-                        <tr>
-                            <td class="legend-key">B1/B2:</td>
-                            <td>Conexión L.P./90°</td>
-                            <td class="legend-key">F1/F2:</td>
-                            <td>Grueso/Alt. Ceja</td>
-                        </tr>
-                        <tr>
-                            <td class="legend-key">C1/C2:</td>
-                            <td>Boca L.P./90°</td>
-                            <td class="legend-key">E1/E2:</td>
-                            <td>Mordaza/Inf.</td>
-                        </tr>
-                        <tr>
-                            <td class="legend-key">K:</td>
-                            <td>Alt. Cavidad</td>
-                            <td class="legend-key">G1/G2:</td>
-                            <td>Grueso/Alt. Tacón</td>
-                        </tr>
-                    </table>
                 </td>
             </tr>
         </tbody>
@@ -493,7 +494,7 @@
             </td>
             <td style="width: 36%; padding: 6px 10px; text-align: center; vertical-align: top; background-color: #ffffff;">
                 <div style="font-size: 7.5px; font-weight: bold; color: #033966; text-transform: uppercase;">INSPECCIONADO POR:</div>
-                <div style="font-size: 8.5px; font-weight: bold; color: #000000; margin-top: 2px;">{{ $reporte->inspector_nombre_completo }}</div>
+                <div style="font-size: 8.5px; font-weight: bold; color: #000000; margin-top: 2px;">{{ $inspectorNombrePdf ?? $reporte->inspector_nombre_completo }}</div>
                 <div style="height: 38px;"></div>
                 <div style="border-bottom: 1.2px solid #475569; width: 85%; margin: 0 auto 3px auto;"></div>
                 <div style="font-size: 7px; color: #475569; font-weight: bold; text-transform: uppercase;">Firma del Inspector de Calidad</div>
