@@ -177,6 +177,9 @@ return [
     'vista_logs' => 'images/Color_Icons/Vistas/Logs_Produccion_Administradores.png',
     'vista_recuperar_pass' => 'images/Color_Icons/Vistas/Restablecer_Contrasena.png',
     'vista_pta_analisis' => 'images/Color_Icons/Vistas/Analisis_Soldadura_PTA.png',
+    'vista_catalogo_materiales' => 'images/Color_Icons/Vistas/Catalogo_Materiales.png',
+    'vista_catalogo_materiales_light' => 'images/Light_Icons/Catalogo_Materiales-Light.png',
+    'vista_catalogo_materiales_shadow' => 'images/Shadow_Icons/Catalogo_Materiales-Shadow.png',
     'inspeccion' => 'images/Color_Icons/Generales/inspeccion.png',
     'quality' => 'images/Color_Icons/Generales/Quality.png',
 

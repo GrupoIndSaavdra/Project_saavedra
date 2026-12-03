@@ -34,6 +34,7 @@ use App\Http\Controllers\ProgramasCncController;
 use App\Http\Controllers\RInternoSalidasController;
 use App\Http\Controllers\InspeccionVisualController;
 use App\Http\Controllers\InspeccionDimensionalController;
+use App\Http\Controllers\MaterialController;
 /*
 |--------------------------------------------------------------------------
 | Web Routes
@@ -923,6 +924,21 @@ Route::middleware(['auth', 'perfil:1,8,10'])->prefix('calidad/inspeccion-dimensi
     Route::get('/{ot}/{clase}', [InspeccionDimensionalController::class, 'show'])
         ->name('show');
 });
+
+/* ===========================
+   Catálogo de Materiales (F-ING-TDM)
+   Acceso: Master (1), Administrador (2), Almacén (7) y Sistemas (10).
+=========================== */
+Route::middleware(['auth', 'perfil:1,2,7,10'])
+    ->prefix('materiales')
+    ->name('materiales.')
+    ->controller(MaterialController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('/{id}', 'update')->whereNumber('id')->name('update');
+        Route::patch('/{id}/toggle', 'toggleStatus')->whereNumber('id')->name('toggle');
+    });
 
 /*
 |--------------------------------------------------------------------------

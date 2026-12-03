@@ -157,6 +157,10 @@ export default defineConfig({
                 // Vista Herramientas Tecamac
                 'resources/css/herramientas_views/herramientas_tecamac.css',
                 'resources/js/herramientas_views/herramientas_tecamac.js',
+
+                // Catálogo de Materiales (F-ING-TDM)
+                'resources/css/materiales_views/materiales.css',
+                'resources/js/materiales_views/materiales.js',
             ],
             refresh: true,
         }),

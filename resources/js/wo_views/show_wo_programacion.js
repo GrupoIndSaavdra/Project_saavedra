@@ -6,11 +6,15 @@
 
 const CLASS_OPTIONS = window.FundicionCatalog || [];
 
-const MATERIAL_OPTIONS = [
+const DEFAULT_MATERIAL_OPTIONS = [
     "HG - SS10", "HG - SS10CR", "HG - SS20", "HG - 50V",
     "HG - DUCTIL 654512", "SSMF - MINOX", "DAMERON", "DAMERON - SSMF",
     "1018", "4140", "INOX 304", "INOX 316", "INOX 416", "ALUMINIO"
 ];
+
+const MATERIAL_OPTIONS = (Array.isArray(window.MaterialesCatalog) && window.MaterialesCatalog.length > 0)
+    ? window.MaterialesCatalog
+    : DEFAULT_MATERIAL_OPTIONS;
 
 const FOUNDRY_PROVIDERS = [
     "SS Metal Foundry, S. de R. L. de C. V.",
@@ -127,7 +131,7 @@ function get_inputAttributes(workOrder, molding, value = null) {
                 label: "10. Material",
                 select: { name: "material", class: "selects" },
                 options: MATERIAL_OPTIONS,
-                currentValue: "HG - SS10",
+                currentValue: MATERIAL_OPTIONS[0] || "HG - SS10",
             },
             proveedor_fundicion: {
                 label: "11. Proveedor de Fundición",

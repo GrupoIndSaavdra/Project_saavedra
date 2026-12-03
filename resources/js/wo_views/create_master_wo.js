@@ -232,11 +232,15 @@ document.addEventListener("DOMContentLoaded", function () {
 
     const CLASS_OPTIONS = window.FundicionCatalog || [];
 
-    const MATERIAL_OPTIONS = [
+    const DEFAULT_MATERIAL_OPTIONS = [
         "HG - SS10", "HG - SS10CR", "HG - SS20", "HG - 50V", "HG - DUCTIL 654512",
         "SSMF - MINOX", "DAMERON", "DAMERON - SSMF", "1018", "4140",
         "INOX 304", "INOX 316", "INOX 416", "ALUMINIO"
     ];
+
+    const MATERIAL_OPTIONS = (Array.isArray(window.MaterialesCatalog) && window.MaterialesCatalog.length > 0)
+        ? window.MaterialesCatalog
+        : DEFAULT_MATERIAL_OPTIONS;
 
     const FOUNDRY_PROVIDERS = [
         "SS Metal Foundry, S. de R. L. de C. V.",
@@ -304,7 +308,14 @@ document.addEventListener("DOMContentLoaded", function () {
 
                 const matSelect = document.getElementById("mod_material");
                 if (matSelect) {
-                    matSelect.value = wo.material ?? "";
+                    const woMatVal = wo.material ?? "";
+                    if (woMatVal && !Array.from(matSelect.options).some(o => o.value === woMatVal)) {
+                        const opt = document.createElement("option");
+                        opt.value = woMatVal;
+                        opt.textContent = `${woMatVal} (Histórico)`;
+                        matSelect.appendChild(opt);
+                    }
+                    matSelect.value = woMatVal;
                 }
 
                 document.getElementById("mod_fecha_entrega_cliente").value = wo.fecha_entrega_cliente ?? "";
@@ -338,7 +349,7 @@ document.addEventListener("DOMContentLoaded", function () {
                                 matOptionsHtml += `<option value="${mat}" ${cl.material === mat ? 'selected' : ''}>${mat}</option>`;
                             });
                             if (cl.material && !MATERIAL_OPTIONS.includes(cl.material)) {
-                                matOptionsHtml += `<option value="${cl.material}" selected>${cl.material}</option>`;
+                                matOptionsHtml += `<option value="${cl.material}" selected>${cl.material} (Histórico)</option>`;
                             }
 
                             let provOptionsHtml = `<option value="" ${(!cl.proveedor || cl.proveedor === '') ? 'selected' : ''}>-- Sin Proveedor / Opcional --</option>`;
