@@ -167,10 +167,12 @@
         'calidad.r_interno_salidas.index': @json(route('calidad.r_interno_salidas.index')),
         'calidad.inspeccion_visual.index': @json(route('calidad.inspeccion_visual.index')),
         'calidad.inspeccion_dimensional.index': @json(route('calidad.inspeccion_dimensional.index')),
+        'materiales.index': @json(route('materiales.index')),
         systemLogsReport: @json(route('systemLogsReport')),
         adminLogsReport: @json(route('systemLogsReport', ['admin_only' => 1]))
     };
     window.FundicionCatalog = @json(array_values(array_unique(\App\Services\FundicionPaths::getStandardMap())));
+    window.MaterialesCatalog = @json(\App\Models\Material::getActiveNames());
     window.FundicionWelding = @json(config('global_classes.welding_classes', []));
     window.FundicionProcess = @json(config('global_classes.process_classes', []));
     window.FundicionProcessExcluded = @json(config('global_classes.process_excluded_classes', []));
