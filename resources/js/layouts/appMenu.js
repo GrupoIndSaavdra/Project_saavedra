@@ -481,6 +481,7 @@ function getRoutes(profile) {
                 // ["priorityManager", "Prioridad de Órdenes de Trabajo"], // Oculta según requerimiento de menú
                 ["showPiecesReport_view", "Reporte de piezas"],
                 ["showReleasePieces_view", "Liberación de piezas"],
+                ["materiales.index", "Catálogo de Materiales"],
             ],
         },
         {
@@ -570,6 +571,7 @@ function getRoutes(profile) {
             routes: [
                 ["manageWO", "Modificar O.T", "almacen_only=1"],
                 ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=almacen"],
+                ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
             ],
         },
         /*
@@ -605,6 +607,7 @@ function getRoutes(profile) {
             routes: [
                 ["manageWO", "Modificar O.T", "almacen_only=1"],
                 ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=almacen"],
+                ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
             ],
         },
         {
@@ -728,6 +731,7 @@ function getRoutes(profile) {
                         ["createMasterWO", "Crear o Modificar Orden de Trabajo"],
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
                         ["showPiecesReport_view", "Reporte de piezas"],
+                        ["materiales.index", "Catálogo de Materiales"],
                     ],
                 },
                 {
@@ -977,6 +981,7 @@ function getRoutes(profile) {
                     routes: [
                         ["manageWO", "Modificar O.T", "almacen_only=1"],
                         ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=almacen"],
+                        ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
                     ],
                 },
                 {
