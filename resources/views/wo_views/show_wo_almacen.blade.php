@@ -273,7 +273,7 @@
                 </div>
                 <div class="resumen-item item-blue">
                     <div class="resumen-valor val-consignacion">0</div>
-                    <div class="resumen-label">Consignación</div>
+                    <div class="resumen-label">Pedido más consignación</div>
                 </div>
                 <div class="resumen-item item-blue">
                     <div class="resumen-valor val-pct">0%</div>
@@ -472,7 +472,7 @@
                 </div>
                 <div class="resumen-item item-amber">
                     <div class="resumen-valor val-consignacion-tratamiento">0</div>
-                    <div class="resumen-label">Consignación</div>
+                    <div class="resumen-label">Pedido más consignación</div>
                 </div>
                 <div class="resumen-item item-amber">
                     <div class="resumen-valor val-pct-tratamiento">0%</div>
