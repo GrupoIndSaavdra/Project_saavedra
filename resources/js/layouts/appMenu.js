@@ -482,6 +482,7 @@ function getRoutes(profile) {
                 ["showPiecesReport_view", "Reporte de piezas"],
                 ["showReleasePieces_view", "Liberación de piezas"],
                 ["materiales.index", "Catálogo de Materiales"],
+                ...(["1", "10", "0"].includes(String(profile)) ? [["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"]] : []),
             ],
         },
         {
@@ -877,6 +878,7 @@ function getRoutes(profile) {
                     title: "Orden de Trabajo",
                     routes: [
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
+                        ["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"],
                     ],
                 },
                 {
@@ -919,6 +921,7 @@ function getRoutes(profile) {
                         ["createMasterWO", "Crear o Modificar Orden de Trabajo"],
                         ["manageWO", "Programación de O.T"],
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
+                        ["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"],
                     ],
                 },
                 {

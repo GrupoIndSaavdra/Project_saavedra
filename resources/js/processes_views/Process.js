@@ -446,6 +446,19 @@ export class Process {
 
                 fields = ["id", "diametro_exterior", "longitud", "diametro_candado", "longitud_candado"];
                 break;
+            default: // Procesos personalizados (Camino A: captura simple Cumple Si/No + observaciones)
+                this.tableTitles = ["Pieza", "Cumple"];
+
+                divisionsCNomi = [null];
+                divisionsTole = [null];
+
+                positionSelects = [
+                    [1, 2],
+                    [["Si", "No"], ["Ninguno", "Fundicion"]]
+                ];
+
+                fields = ["id", "cumple"];
+                break;
         }
 
         if (this.tablePieces) { // Agregar campos de error y observaciones si la tabla es la de piezas
@@ -477,7 +490,7 @@ export class Process {
     crearTabla(names, divisionsCNomi, divisionsTole, values, divisionsTitles = [], fields = [], positionSelects = []) {
         // Crear tabla
         const table = document.createElement("table"); // Crear tabla
-        const compactProcesses = ["Soldadura", "Asentado", "Rectificado", "Soldadura PTA"];
+        const compactProcesses = ["Soldadura", "Asentado", "Rectificado", "Soldadura PTA", ...(window.CustomProcessNames || [])];
         const isCompact = compactProcesses.includes(this.nameProcess);
         if (this.nameProcess == "Copiado") {
             table.className = `table ${this.subprocess}`;
@@ -596,7 +609,7 @@ export class Process {
                 // Crear columnas de cNominal y tolerancias
                 case 1:
                 case 2:
-                    if (this.nameProcess != "Soldadura" && this.nameProcess != "Asentado" && this.nameProcess != "Rectificado" && this.nameProcess != "Soldadura PTA") {
+                    if (!compactProcesses.includes(this.nameProcess)) {
                         tr = document.createElement("tr");
                         tr.className = "table-row-cNominals " + (i == 1 ? "row-cnominal" : "row-tolerancias");
                         let divisions = i == 1 ? divisionsCNomi : divisionsTole;

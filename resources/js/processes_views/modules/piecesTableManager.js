@@ -74,7 +74,7 @@ function createTable() {
         //Insertar boton de ELEGIR o GUARDAR
         insertButton_saveOrChoose(form, table);
     } else {
-        const processesNoCotas = ["Soldadura", "Soldadura PTA", "Asentado", "Rectificado"];
+        const processesNoCotas = ["Soldadura", "Soldadura PTA", "Asentado", "Rectificado", ...(window.CustomProcessNames || [])];
         if (processesNoCotas.includes(window.arrayData["process"])) {
             // Soldadura PTA tiene su propia tabla pre-renderizada por el servidor (rowspans)
             if (window.arrayData["process"] === "Soldadura PTA" && window.ptaTableHtml) {

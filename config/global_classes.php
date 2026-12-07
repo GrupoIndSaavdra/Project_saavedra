@@ -2,25 +2,25 @@
 
 /*
 |--------------------------------------------------------------------------
-| Lista Maestra Única de Clases de Fundición
+| Lista Maestra Única de Clases de Fundición (Respaldo Oficial)
 |--------------------------------------------------------------------------
 |
-| Este archivo contiene la ÚNICA declaración oficial de todas las clases.
-| Las categorías, reglas de procesos, alias de búsqueda y prefijos de código
-| se generan automáticamente a partir de la lista maestra `$clases`.
+| Conserva la numeración oficial de planta por bloques de familia
+| (1-18 Estándar, 30-37 Semiautomático, 38 Plato legacy, 40-44 Prensa Directa,
+| 50-56 Bipartido / Accesorios), ordenados siempre de forma ascendente.
 |
 */
 
 $clases = [
-    1 => 'MOLDE',
-    2 => 'FONDO',
-    3 => 'BOMBILLO',
-    4 => 'OBTURADOR',
-    5 => 'EMBUDO',
-    6 => 'CORONA',
-    7 => 'GUÍA VIAJERA',
-    8 => 'PISTÓN SS',
-    9 => 'CABEZA DE SOPLO',
+    1  => 'MOLDE',
+    2  => 'FONDO',
+    3  => 'BOMBILLO',
+    4  => 'OBTURADOR',
+    5  => 'EMBUDO',
+    6  => 'CORONA',
+    7  => 'GUÍA VIAJERA',
+    8  => 'PISTÓN SS',
+    9  => 'CABEZA DE SOPLO',
     10 => 'GUÍA LIMITADORA',
     11 => 'CUERPO TEMPLADO',
     12 => 'PISTÓN PS',
@@ -50,16 +50,37 @@ $clases = [
     53 => 'RONDANA DE ALUMINIO',
     54 => 'VÁLVULA HEXAGONAL',
     55 => 'CASQUILLO CANDADO SUPERIOR',
-    56 => 'CASQUILLO DE ALTURA'
+    56 => 'CASQUILLO DE ALTURA',
 ];
 
-// IDs asignados a procesos de soldadura (MOLDE, FONDO, BOMBILLO, OBTURADOR, CORONA, etc.)
+// IDs oficiales asignados a procesos de soldadura
 $weldingIds = [1, 2, 3, 4, 6, 30, 32, 35, 40, 43];
 
-// IDs asignados a programación de casillas de procesos / máquinas
-$processIds = [1, 2, 3, 4, 5, 6, 9, 38, 52, 30, 31, 32, 33, 34, 35, 36, 37, 40, 41, 42, 43, 44, 50, 51];
+// IDs oficiales con perfil base de procesos de maquinado por defecto
+$processProfileById = [
+    1  => 'Molde',
+    2  => 'Fondo',
+    3  => 'Bombillo',
+    4  => 'Obturador',
+    5  => 'Embudo',
+    6  => 'Corona',
+    9  => 'Cabeza de Soplo',
+    30 => 'Molde',
+    31 => 'Plato',
+    32 => 'Bombillo',
+    33 => 'Plato',
+    35 => 'Corona',
+    38 => 'Plato',
+    40 => 'Molde',
+    43 => 'Fondo',
+    50 => 'Obturador',
+    51 => 'Plato',
+    52 => 'Candado Obturador',
+];
 
-// Mapeo completo de prefijos por ID de clase de la lista maestra
+$processIds = array_keys($processProfileById);
+
+// Mapeo completo de prefijos por código oficial
 $prefixesById = [
     1  => 'M',     // MOLDE
     2  => 'F',     // FONDO
@@ -139,7 +160,7 @@ $searchableAliases = [
     'cabeza de soplo',
     'pistones',
     'guías',
-    'guias'
+    'guias',
 ];
 
 foreach ($clases as $id => $nombre) {
@@ -171,9 +192,10 @@ return [
     'clases' => $clases,
     'welding_classes' => array_values(array_unique($weldingClasses)),
     'process_classes' => array_values(array_unique($processClasses)),
+    'process_profile_by_id' => $processProfileById,
     'process_excluded_classes' => [
-        'base', 'tip', 'roll pin', 'porta', 'pastilla', 'canastilla'
+        'base', 'tip', 'roll pin', 'porta', 'pastilla', 'canastilla',
     ],
     'searchable_aliases' => array_values(array_unique($searchableAliases)),
-    'class_prefixes' => $classPrefixes
+    'class_prefixes' => $classPrefixes,
 ];

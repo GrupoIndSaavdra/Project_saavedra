@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CatalogoClase;
+use App\Models\CatalogoProceso;
 use App\Models\Clase;
+use App\Models\ClaseProcesoCustom;
 use App\Models\Fecha_proceso;
+use Illuminate\Support\Facades\Schema;
 use App\Models\Metas;
 use App\Models\Orden_trabajo;
 use App\Models\Pieza;
@@ -35,6 +39,9 @@ class ClassController extends Controller
             $processes = [];
             $classIds = $classes->pluck('id')->toArray();
             $procesosCache = Procesos::query()->whereIn('id_clase', $classIds, 'and', false)->get()->keyBy('id_clase');
+            $customCache = Schema::hasTable('clase_procesos_custom')
+                ? ClaseProcesoCustom::with('proceso')->whereIn('id_clase', $classIds, 'and', false)->get()->groupBy('id_clase')
+                : collect();
 
             foreach ($classes as $class) {
                 $process = $procesosCache->get($class->id);
@@ -46,6 +53,11 @@ class ClassController extends Controller
                                 $processes[$class->id][$campo] = $valor;
                             }
                         }
+                    }
+                }
+                foreach ($customCache->get($class->id, collect()) as $customRow) {
+                    if ($customRow->proceso && $customRow->maquinas > 0) {
+                        $processes[$class->id][$customRow->proceso->clave_columna] = $customRow->maquinas;
                     }
                 }
             }
@@ -107,6 +119,9 @@ class ClassController extends Controller
         $class = new Clase();
         $class->id_ot = $request->input('workOrder');
         $class->nombre = $request->input('class');
+        if (Schema::hasColumn('clases', 'catalogo_clase_id')) {
+            $class->catalogo_clase_id = CatalogoClase::resolveByNombre($class->nombre)?->id;
+        }
         $class->material = $request->input('material');
         $class->proveedor = (! empty($prov) && trim($prov) !== '') ? trim($prov) : null;
         $class->pedido = $request->input('order');
@@ -129,6 +144,8 @@ class ClassController extends Controller
             $process = new Procesos();
             $this->storeProcess($class, $request->input('operations'), $request->input('machines'), $process);
         }
+
+        CatalogoClase::clearCache();
 
         SystemLog::create([
             'user_matricula' => auth()->user()->matricula,
@@ -167,6 +184,9 @@ class ClassController extends Controller
                         return redirect()->back()->with('error', '¡El tipo de clase que intentas asignar ya existe en la orden de trabajo!');
                     }
                     $class->nombre = $request->input('class');
+                    if (Schema::hasColumn('clases', 'catalogo_clase_id')) {
+                        $class->catalogo_clase_id = CatalogoClase::resolveByNombre($class->nombre)?->id;
+                    }
                     $nameChanged = true;
                 }
             }
@@ -233,6 +253,8 @@ class ClassController extends Controller
             $this->storeProcess($class, $request->input('operations'), $request->input('machines'), $process); //Verifico las casillas.
         }
 
+        CatalogoClase::clearCache();
+
         SystemLog::create([
             'user_matricula' => auth()->user()->matricula,
             'action' => 'Modificación de OT',
@@ -288,7 +310,11 @@ class ClassController extends Controller
                     }
                 }
             }
+            if (Schema::hasTable('clase_procesos_custom')) {
+                ClaseProcesoCustom::where('id_clase', '=', $class->id, 'and')->delete();
+            }
             Clase::destroy($class->id); //Elimino la clase
+            CatalogoClase::clearCache();
             $text = "La clase {$class->nombre} se elimino exitosamente";
             $param = 'success';
         }
@@ -323,9 +349,21 @@ class ClassController extends Controller
         $class = Clase::query()->find($class->id);
 
         $processNames = [];
+        $customProcessKeys = [];
+        $catClase = $class ? $class->resolveCatalogoClase() : null;
+        if ($catClase && $catClase->procesos && $catClase->procesos->isNotEmpty()) {
+            foreach ($catClase->procesos->where('activo', true) as $catProc) {
+                if ($catProc->es_nativo && in_array($catProc->clave_columna, CatalogoProceso::NATIVE_COLUMNS, true)) {
+                    $processNames[] = $catProc->clave_columna;
+                } elseif (! $catProc->es_nativo) {
+                    $customProcessKeys[$catProc->clave_columna] = $catProc;
+                }
+            }
+        }
+
         $baseType = Clase::normalizeClassName($class->nombre ?? '');
 
-        if ($baseType !== '') {
+        if (empty($processNames) && empty($customProcessKeys) && $baseType !== '') {
             switch ($baseType) {
                 case 'Bombillo':
                     $processNames = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
@@ -463,6 +501,26 @@ class ClassController extends Controller
         }
         $process->save(); //Guardo los cambios.
 
+        // Guardar procesos personalizados (Camino A) en clase_procesos_custom sin alterar estructura de tabla procesos
+        if (! $isUserAlmacen && $dataProcess !== null && Schema::hasTable('clase_procesos_custom')) {
+            $dataProcessArray = is_array($dataProcess) ? $dataProcess : [];
+            $allCustomProcs = CatalogoProceso::getCachedAll()->where('es_nativo', false)->keyBy('clave_columna');
+            ClaseProcesoCustom::where('id_clase', '=', $class->id, 'and')->delete();
+            foreach ($dataProcessArray as $opKey) {
+                $customProc = $customProcessKeys[$opKey] ?? $allCustomProcs->get($opKey);
+                if ($customProc) {
+                    $mVal = (is_array($machines) && isset($machines[$opKey]) && (int) $machines[$opKey] > 0)
+                        ? (int) $machines[$opKey]
+                        : 1;
+                    ClaseProcesoCustom::create([
+                        'id_clase'            => $class->id,
+                        'catalogo_proceso_id' => $customProc->id,
+                        'maquinas'            => $mVal,
+                    ]);
+                }
+            }
+        }
+
         if (isset($processDates)) {
             //Guardar unicamente la fecha de termino
             $class->fecha_termino = Carbon::parse($processDates->fecha_fin)->format('Y-m-d');
@@ -472,6 +530,7 @@ class ClassController extends Controller
             $class->hora_termino = null;
         }
         $class->save();
+        CatalogoClase::clearCache();
     }
 
     /**

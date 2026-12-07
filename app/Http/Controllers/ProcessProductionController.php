@@ -3,12 +3,16 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreHeaderProcessRequest;
+use App\Models\CatalogoClase;
+use App\Models\CatalogoProceso;
 use App\Models\Clase;
 use App\Models\Maquinas;
 use App\Models\Metas;
 use App\Models\Moldura;
 use App\Models\Orden_trabajo;
 use App\Models\Pieza;
+use App\Models\ProcesoGenerico;
+use App\Models\ProcesoGenerico_pza;
 use App\Models\Procesos;
 use App\Models\SoldaduraPTA;
 use App\Models\SoldaduraPTA_pza;
@@ -22,6 +26,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class ProcessProductionController extends Controller
 {
@@ -77,21 +82,66 @@ class ProcessProductionController extends Controller
     }
 
     /**
+     * Determina de forma segura si una clase corresponde a Candado Obturador
+     * (independientemente de si su nombre incluye prefijo numérico o variante del catálogo).
+     */
+    protected function isCandadoClass($class): bool
+    {
+        return $class !== null && ($class->getBaseType() === 'Candado Obturador' || $class->nombre === 'Candado Obturador');
+    }
+
+    /**
+     * Resuelve la clase exacta de una OT priorizando ID explícito, nombre exacto y luego tipo base.
+     */
+    protected function resolveClassFromCollection($otClasses, string $targetClassInput): ?Clase
+    {
+        if (preg_match('/\(#(\d+)\)$/', $targetClassInput, $m)) {
+            $byId = $otClasses->firstWhere('id', (int) $m[1]);
+            if ($byId) {
+                return $byId;
+            }
+        }
+
+        $exact = $otClasses->first(fn ($c) => $c->nombre === $targetClassInput);
+        if ($exact) {
+            return $exact;
+        }
+
+        $byBase = $otClasses->first(fn ($c) => $c->getBaseType() === $targetClassInput);
+        if ($byBase) {
+            return $byBase;
+        }
+
+        $targetNorm = Clase::normalizeClassName($targetClassInput);
+        if ($targetNorm !== '') {
+            return $otClasses->first(fn ($c) => Clase::normalizeClassName($c->nombre) === $targetNorm);
+        }
+
+        return null;
+    }
+
+    /**
      * Construye el árbol de órdenes de trabajo activas con sus clases y procesos.
+     * Solo incluye las clases asignadas a cada OT (finalizada = 0) que tengan procesos activos o plantilla.
      */
     protected function buildActiveWorkOrdersTree()
     {
+        $relations = [
+            'moldura:id,nombre',
+            'clases' => function ($q) {
+                $q->where('finalizada', 0);
+            },
+            'clases.procesos',
+        ];
+        if (Schema::hasTable('clase_procesos_custom')) {
+            $relations[] = 'clases.procesosCustom.proceso';
+        }
+
         $wOrdersFounded = Orden_trabajo::query()
             ->whereHas('clases', function ($q) {
                 $q->where('finalizada', 0);
             })
-            ->with([
-                'moldura:id,nombre',
-                'clases' => function ($q) {
-                    $q->where('finalizada', 0);
-                },
-                'clases.procesos',
-            ])
+            ->with($relations)
             ->get();
 
         $workOrdersTree = [];
@@ -99,24 +149,31 @@ class ProcessProductionController extends Controller
             foreach ($wOrdersFounded as $workOrder) {
                 $classes = $workOrder->clases;
                 if ($classes && $classes->count() > 0) {
-                    foreach ($classes as $key => $class) {
+                    foreach ($classes as $class) {
                         if ($class->finalizada == 0) {
-                            $baseType = $class->getBaseType();
-                            if (! empty($baseType)) {
-                                $processes = $class->procesos;
-                                if (! $processes) {
-                                    $processes = new Procesos();
-                                    $processes->id_clase = $class->id;
-                                    $processes->save();
+                            $processes = $class->procesos;
+                            if (! $processes) {
+                                $processes = new Procesos();
+                                $processes->id_clase = $class->id;
+                                $processes->save();
+                            }
+
+                            $orderedProcesses = $this->setOrderedProcess($class, $processes);
+                            if (! empty($orderedProcesses)) {
+                                if (! array_key_exists($workOrder->id, $workOrdersTree)) {
+                                    $workOrdersTree[$workOrder->id] = [];
+                                    $workOrdersTree[$workOrder->id]['moldura'] = $workOrder->moldura ? $workOrder->moldura->nombre : 'Moldura no encontrada';
                                 }
-                                $orderedProcesses = $this->setOrderedProcess($class, $processes);
-                                if (! empty($orderedProcesses)) {
-                                    if (! array_key_exists($workOrder->id, $workOrdersTree)) {
-                                        $workOrdersTree[$workOrder->id] = [];
-                                        $workOrdersTree[$workOrder->id]['moldura'] = $workOrder->moldura ? $workOrder->moldura->nombre : 'Moldura no encontrada';
-                                    }
-                                    $workOrdersTree[$workOrder->id][$baseType] = $orderedProcesses;
+
+                                // Mostrar siempre el nombre completo real de la clase al operador
+                                $classKey = trim((string) $class->nombre);
+
+                                // Resguardo adicional si por datos históricos repetidos ya existe la llave
+                                if (array_key_exists($classKey, $workOrdersTree[$workOrder->id])) {
+                                    $classKey = $classKey . ' (#' . $class->id . ')';
                                 }
+
+                                $workOrdersTree[$workOrder->id][$classKey] = $orderedProcesses;
                             }
                         }
                     }
@@ -128,97 +185,131 @@ class ProcessProductionController extends Controller
     }
 
     /**
+     * Obtiene la lista ordenada de claves de proceso (nativas y personalizadas) permitidas/activas para una clase.
+     *
      * @param  mixed  $class
+     * @param  mixed  $processes
+     * @return array<int, string>
      */
-    public function setOrderedProcess($class, $processes = null)
+    protected function resolveOrderedProcessKeys($class, $processes = null): array
     {
-        //Establecer el orden de los procesos
         $baseType = $class->getBaseType();
-        switch ($baseType) {
-            case 'Bombillo':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
-                break;
-            case 'Molde':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
-                break;
-            case 'Obturador':
-                $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
-                break;
-            case 'Fondo':
-                $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
-                break;
-            case 'Corona':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
-                break;
-            case 'Plato':
-                $processesInOrder = ['barreno_maniobra', 'operacionEquipo'];
-                break;
-            case 'Embudo':
-                $processesInOrder = ['operacionEquipo', 'embudoCM'];
-                break;
-            case 'Cabeza de Soplo':
-                $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
-                break;
-            case 'Candado Obturador':
-                $processesInOrder = ['operacionEquipo'];
-                break;
-            default:
-                $processesInOrder = [];
-                break;
-        }
-
-        //Verificar los procesos por los que pasa la clase (reutiliza objeto en memoria si existe)
         $processesNotEmpty = $processes ?? $class->procesos ?? Procesos::query()->where('id_clase', $class->id)->first();
-        if ($processesNotEmpty) {
-            foreach ($processesInOrder as $key => $proc) {
-                if (isset($processesNotEmpty->$proc) && $processesNotEmpty->$proc == 0) {
-                    unset($processesInOrder[$key]);
-                }
+
+        // 1. Obtener plantilla oficial desde catalogo_clase_proceso (si existe)
+        $templateKeys = [];
+        $catClase = method_exists($class, 'resolveCatalogoClase') ? $class->resolveCatalogoClase() : null;
+        if ($catClase && $catClase->procesos && $catClase->procesos->isNotEmpty()) {
+            foreach ($catClase->procesos->where('activo', true) as $catProc) {
+                $templateKeys[] = $catProc->clave_columna;
             }
         }
-        // Reindexar el array para mantener los índices consecutivos
-        $processesInOrder = array_values($processesInOrder);
 
-        // Fallback: if all processes are 0 in DB (legacy data), show all expected processes
-        if (empty($processesInOrder)) {
+        // 2. Fallback a reglas por baseType solo si la clase no existe en catalogo_clases (legacy o despliegue sin migración)
+        if (empty($templateKeys) && ! $catClase && $baseType !== '') {
             switch ($baseType) {
                 case 'Bombillo':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                    $templateKeys = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                     break;
                 case 'Molde':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                    $templateKeys = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                     break;
                 case 'Obturador':
                 case 'Fondo':
-                    $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
+                    $templateKeys = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
                     break;
                 case 'Corona':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
+                    $templateKeys = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
                     break;
                 case 'Plato':
-                    $processesInOrder = ['barreno_maniobra', 'operacionEquipo'];
+                    $templateKeys = ['barreno_maniobra', 'operacionEquipo'];
                     break;
                 case 'Embudo':
-                    $processesInOrder = ['operacionEquipo', 'embudoCM'];
+                    $templateKeys = ['operacionEquipo', 'embudoCM'];
                     break;
                 case 'Cabeza de Soplo':
-                    $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
+                    $templateKeys = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
                     break;
                 case 'Candado Obturador':
-                    $processesInOrder = ['operacionEquipo'];
-                    break;
-                default:
-                    $processesInOrder = [];
+                    $templateKeys = ['operacionEquipo'];
                     break;
             }
         }
 
-        // Convertir los procesos a su formato de nombre completo
-        foreach ($processesInOrder as $key => $proc) {
-            $processesInOrder[$key] = $this->processesController->convertProcessToString($proc);
+        // 3. Recolectar procesos explícitamente activos (> 0) en la OT actual (nativos + personalizados Camino A)
+        $activeNativeKeys = [];
+        if ($processesNotEmpty) {
+            foreach (CatalogoProceso::NATIVE_COLUMNS as $col) {
+                if (isset($processesNotEmpty->$col) && (int) $processesNotEmpty->$col > 0) {
+                    $activeNativeKeys[] = $col;
+                }
+            }
         }
 
-        return $processesInOrder;
+        $activeCustomKeys = [];
+        if (Schema::hasTable('clase_procesos_custom')) {
+            $customRows = $class->relationLoaded('procesosCustom')
+                ? $class->procesosCustom
+                : $class->procesosCustom()->with('proceso')->get();
+            foreach ($customRows as $row) {
+                if ($row->proceso && (int) $row->maquinas > 0) {
+                    $activeCustomKeys[] = $row->proceso->clave_columna;
+                }
+            }
+        }
+
+        $hasExplicitConfig = ! empty($activeNativeKeys) || ! empty($activeCustomKeys);
+
+        if ($hasExplicitConfig) {
+            $activeSet = array_flip(array_merge($activeNativeKeys, $activeCustomKeys));
+            // Respetar el orden de la plantilla y agregar al final cualquier proceso activo extra fuera de la plantilla
+            $ordered = [];
+            foreach ($templateKeys as $k) {
+                if (isset($activeSet[$k])) {
+                    $ordered[] = $k;
+                    unset($activeSet[$k]);
+                }
+            }
+            if (! empty($activeSet)) {
+                $catalogSeq = CatalogoProceso::getCachedAll()->pluck('orden_secuencia', 'clave_columna')->toArray();
+                $remaining = array_keys($activeSet);
+                usort($remaining, fn ($a, $b) => ($catalogSeq[$a] ?? 999) <=> ($catalogSeq[$b] ?? 999));
+                $ordered = array_merge($ordered, $remaining);
+            }
+
+            return array_values(array_unique($ordered));
+        }
+
+        // 4. Si no tiene configuración explícita aún (todos en 0), usar la plantilla oficial de la clase
+        return array_values(array_unique($templateKeys));
+    }
+
+    /**
+     * @param  mixed  $class
+     * @param  mixed  $processes
+     */
+    public function setOrderedProcess($class, $processes = null)
+    {
+        $orderedKeys = $this->resolveOrderedProcessKeys($class, $processes);
+        if (empty($orderedKeys)) {
+            return [];
+        }
+
+        $catalogMap = CatalogoProceso::getCachedAll()->keyBy('clave_columna');
+        $result = [];
+        foreach ($orderedKeys as $key) {
+            $catProc = $catalogMap->get($key);
+            if ($catProc) {
+                $result[] = $catProc->nombre_display;
+            } else {
+                $converted = $this->processesController->convertProcessToString($key);
+                if ($converted) {
+                    $result[] = $converted;
+                }
+            }
+        }
+
+        return $result;
     }
 
     /**
@@ -267,7 +358,7 @@ class ProcessProductionController extends Controller
         return [
             'operator' => $this->getOperatorName(),
             'workOrder' => $workOrder->id.' - '.$molding->nombre,
-            'class' => $class->getBaseType() ?: $class->nombre,
+            'class' => $class->nombre,
             'process' => $process,
             'subprocess' => $subprocess,
             'startTime' => $meta->h_inicio,
@@ -414,7 +505,7 @@ class ProcessProductionController extends Controller
             }
 
             //Si no hay piezas vacias asociadas a la meta, se crea una nueva pieza solamente si el proceso es "Cepillado"
-            $isCandadoOpeEquipo = $processString === 'Operacion Equipo' && $class && ($class->getBaseType() === 'Candado Obturador' || $class->nombre === 'Candado Obturador');
+            $isCandadoOpeEquipo = $processString === 'Operacion Equipo' && $this->isCandadoClass($class);
             if ($processString == 'Cepillado' || $isCandadoOpeEquipo) {
                 if (count($availableAssemblies) > 0) {
                     $assembly = $availableAssemblies[0];
@@ -690,7 +781,7 @@ class ProcessProductionController extends Controller
     {
         $processString = str_contains($processName, 'Operacion Equipo') ? $this->getSub_Process($processName, 0) : $processName;
         // Obtener los datos de CNominal y Tolerancia del proceso
-        if ($processString != 'Soldadura' && $processString != 'Asentado' && $processString != 'Rectificado' && $processString != 'Soldadura PTA') {
+        if ($processString != 'Soldadura' && $processString != 'Asentado' && $processString != 'Rectificado' && $processString != 'Soldadura PTA' && ! CatalogoProceso::isCustomProcess($processString)) {
             $id_process = str_replace(' ', '_', $processName).'_'.$class->nombre.'_'.$class->id_ot;
             [$cNominalModel, $toleranceModel] = $this->getModelProcessCNominal_Tolerance($processString, $class);
             $cNominal = $cNominalModel::query()->where('id_proceso', $id_process)->first();
@@ -881,8 +972,11 @@ class ProcessProductionController extends Controller
 
             $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
             // Operacion Equipo is set-based ONLY when class is NOT Candado Obturador
-            if (! ($processString === 'Operacion Equipo' && $class->nombre === 'Candado Obturador')) {
+            if (! ($processString === 'Operacion Equipo' && $this->isCandadoClass($class))) {
                 $processAssembly[] = 'Operacion Equipo';
+            }
+            if (CatalogoProceso::isCustomProcess($processString)) {
+                $processAssembly[] = $processString;
             }
             if (in_array($processString, $processAssembly)) {
                 //Verificar que no exista la pieza que se quiere crear
@@ -1098,16 +1192,11 @@ class ProcessProductionController extends Controller
 
     public function editMeta(Request $request)
     {
-        // Verificar que la clase ingresada exista
+        // Verificar que la clase ingresada exista (priorizando coincidencia exacta por nombre antes de tipo base)
         $workOrder = strtok($request->input('workOrder'), ' ');
-        $targetClassInput = $request->input('class');
-        $class = Clase::query()->where('id_ot', $workOrder)
-            ->get()
-            ->first(function ($c) use ($targetClassInput) {
-                return $c->nombre === $targetClassInput
-                    || $c->getBaseType() === $targetClassInput
-                    || (Clase::normalizeClassName($c->nombre) !== '' && Clase::normalizeClassName($c->nombre) === Clase::normalizeClassName($targetClassInput));
-            });
+        $targetClassInput = (string) $request->input('class');
+        $otClasses = Clase::query()->where('id_ot', $workOrder)->get();
+        $class = $this->resolveClassFromCollection($otClasses, $targetClassInput);
         if ($class) {
             $foundedMeta = Metas::query()->find($request->input('meta'));
             if ($foundedMeta) {
@@ -1184,15 +1273,10 @@ class ProcessProductionController extends Controller
         $validatedData = $request->validated(); //Validación de los datos ingresados.
         $date = Carbon::createFromFormat('Y-m-d', $request->input('date'))->format('Y-m-d');
 
-        // Verificar que la clase ingresada exista
-        $targetClassInput = $request->input('class');
-        $class = Clase::query()->where('id_ot', $request->input('workOrder'))
-            ->get()
-            ->first(function ($c) use ($targetClassInput) {
-                return $c->nombre === $targetClassInput
-                    || $c->getBaseType() === $targetClassInput
-                    || (Clase::normalizeClassName($c->nombre) !== '' && Clase::normalizeClassName($c->nombre) === Clase::normalizeClassName($targetClassInput));
-            });
+        // Verificar que la clase ingresada exista (priorizando coincidencia exacta por nombre antes de tipo base)
+        $targetClassInput = (string) $request->input('class');
+        $otClasses = Clase::query()->where('id_ot', $request->input('workOrder'))->get();
+        $class = $this->resolveClassFromCollection($otClasses, $targetClassInput);
         if ($class) {
             // Verificar si la maquina no esta siendo ocupada
             $machineOccupied = $this->isMachineOccupied($request->input('machine'));
@@ -1402,10 +1486,13 @@ class ProcessProductionController extends Controller
             $modelProcessPieces = $this->get_ModelProcessPieces($processString, $class);
             $occupiedPieces = $modelProcessPieces::query()->where('id_meta', $meta->id)->where('estado', 1)->get();
             if (count($occupiedPieces) > 0) {
-                $isAssemblyOpeEquipo = $processString === 'Operacion Equipo' && $class && $class->nombre !== 'Candado Obturador';
+                $isAssemblyOpeEquipo = $processString === 'Operacion Equipo' && ! $this->isCandadoClass($class);
                 $processesAssemblies = ['Barreno Maniobra', 'Soldadura', 'Soldadura PTA', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
                 if ($isAssemblyOpeEquipo) {
                     $processesAssemblies[] = 'Operacion Equipo';
+                }
+                if (CatalogoProceso::isCustomProcess($processString)) {
+                    $processesAssemblies[] = $processString;
                 }
                 if (in_array($processString, $processesAssemblies)) {
                     foreach ($occupiedPieces as $piece) { // Si es un juego marcar como desocupado
@@ -1769,7 +1856,7 @@ class ProcessProductionController extends Controller
         //Obtener registro del proceso
         $modelProcess = $this->get_ModelProcess($process, $class);
         $processDB = $modelProcess::query()->where('id_proceso', $processId)->first();
-        if ($processDB && ($process != 'Soldadura PTA' && $process != 'Soldadura' && $process != 'Asentado' && $process != 'Rectificado')) { // Si ya hay piezas creadas de  esa clase y proceso
+        if ($processDB && ($process != 'Soldadura PTA' && $process != 'Soldadura' && $process != 'Asentado' && $process != 'Rectificado' && ! CatalogoProceso::isCustomProcess($process))) { // Si ya hay piezas creadas de  esa clase y proceso
             //Obtener las piezas registradas del proceso
             $modelProcessPieces = $this->get_ModelProcessPieces($process, $class);
             $piecesInMeta = $modelProcessPieces::query()->where('id_proceso', $processDB->id)->where('estado', 2)->where('id_meta', $meta->id)->get();
@@ -1853,12 +1940,16 @@ class ProcessProductionController extends Controller
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
 
-        if ($class && $class->nombre == 'Cabeza de Soplo') {
+        if ($class && ($class->getBaseType() === 'Cabeza de Soplo' || $class->nombre == 'Cabeza de Soplo')) {
             return match ($normalizedProcess) {
                 'Primera Operacion Cabeza Soplo' => new PrimeraOperacionCabezaSoploController(),
                 'Segunda Operacion Cabeza Soplo' => new SegundaOperacionCabezaSoploController(),
-                default => null, // Should not happen for this class if configured correctly
+                default => CatalogoProceso::isCustomProcess($normalizedProcess) ? new ProcesoGenericoController() : null,
             };
+        }
+
+        if (CatalogoProceso::isCustomProcess($normalizedProcess)) {
+            return new ProcesoGenericoController();
         }
 
         return match ($normalizedProcess) {
@@ -1883,7 +1974,7 @@ class ProcessProductionController extends Controller
             'Rebajes' => new RebajesController(),
             'Embudo CM' => new EmbudoCMController(),
 
-            'Operacion Equipo' => $class && $class->nombre == 'Candado Obturador' ? new CandadoObturadorController() : new PySOpeSoldaduraController(),
+            'Operacion Equipo' => $this->isCandadoClass($class) ? new CandadoObturadorController() : new PySOpeSoldaduraController(),
             'Primera Operacion Cabeza Soplo' => new PrimeraOperacionCabezaSoploController(),
             'Segunda Operacion Cabeza Soplo' => new SegundaOperacionCabezaSoploController(),
             default => null,
@@ -2061,62 +2152,8 @@ class ProcessProductionController extends Controller
         $processString = str_contains($processName, 'Operacion Equipo') ? $this->getSub_Process($processName, 0) : $processName;
         $process = $this->get_processNameDB($processString);
 
-        //Establecer el orden de los procesos
-        $baseType = $class->getBaseType();
-        switch ($baseType) {
-            case 'Bombillo':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
-                break;
-            case 'Molde':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
-                break;
-            case 'Obturador':
-                $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
-                break;
-            case 'Fondo':
-                $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
-                break;
-            case 'Corona':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
-                break;
-            case 'Plato':
-                $processesInOrder = ['barreno_maniobra', 'operacionEquipo'];
-                break;
-            case 'Embudo':
-                $processesInOrder = ['operacionEquipo', 'embudoCM'];
-                break;
-            case 'Cabeza de Soplo':
-                $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
-                break;
-            case 'Candado Obturador':
-                $processesInOrder = ['operacionEquipo'];
-                break;
-            default:
-                $processesInOrder = [];
-                break;
-        }
-
-        //Verificar los procesos por los que pasa la clase (reutiliza objeto en memoria si existe)
-        $processesNotEmpty = $processes ?? $class->procesos ?? Procesos::query()->where('id_clase', $class->id)->first();
-        if ($processesNotEmpty) {
-            // Solo filtrar si hay al menos un proceso configurado (valor > 0) para esta clase
-            $hasConfiguration = false;
-            foreach ($processesInOrder as $proc) {
-                if (isset($processesNotEmpty->$proc) && $processesNotEmpty->$proc > 0) {
-                    $hasConfiguration = true;
-                    break;
-                }
-            }
-            if ($hasConfiguration) {
-                foreach ($processesInOrder as $key => $proc) {
-                    if (isset($processesNotEmpty->$proc) && $processesNotEmpty->$proc == 0) {
-                        unset($processesInOrder[$key]);
-                    }
-                }
-                // Reindexar el array para mantener los índices consecutivos
-                $processesInOrder = array_values($processesInOrder);
-            }
-        }
+        //Establecer el orden de los procesos (usando catálogo normalizado + configuración activa)
+        $processesInOrder = $this->resolveOrderedProcessKeys($class);
 
         //Obtener el proceso anterior al actual
         $positionActualProcess = array_search($process, $processesInOrder);
@@ -2168,6 +2205,11 @@ class ProcessProductionController extends Controller
     public function get_processNameDB($processName)
     {
         $normalizedProcess = str_contains((string) $processName, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $processName;
+
+        $catProc = CatalogoProceso::resolveByNameOrKey($normalizedProcess);
+        if ($catProc) {
+            return $catProc->clave_columna;
+        }
 
         $process = match ($normalizedProcess) {
             'Cepillado' => 'cepillado',
@@ -2297,8 +2339,11 @@ class ProcessProductionController extends Controller
             } else { // Si el juego ya esta ocupado en el proceso actual pero no ha sido maquinado
                 $processForAssembly = str_contains($process, 'Operacion Equipo') ? 'Operacion Equipo' : $process;
                 $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
-                if (! ($processForAssembly === 'Operacion Equipo' && $class && $class->nombre === 'Candado Obturador')) {
+                if (! ($processForAssembly === 'Operacion Equipo' && $this->isCandadoClass($class))) {
                     $processAssembly[] = 'Operacion Equipo';
+                }
+                if (CatalogoProceso::isCustomProcess($processForAssembly)) {
+                    $processAssembly[] = $processForAssembly;
                 }
                 if (in_array($processForAssembly, $processAssembly)) {
                     if (! in_array($assembly, $machinedPieces)) {
@@ -2508,6 +2553,9 @@ class ProcessProductionController extends Controller
                 $processDB->id_clase = $class->id;
                 $noOperation = explode(' ', $this->getSub_Process($processName, 1));
                 $processDB->operacion = $noOperation[0];
+            } elseif ($modelProcess === ProcesoGenerico::class) {
+                $processDB->id_clase = $class->id;
+                $processDB->catalogo_proceso_id = CatalogoProceso::resolveByNameOrKey($processString)?->id;
             }
             $processDB->save();
         }
@@ -2563,6 +2611,10 @@ class ProcessProductionController extends Controller
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
 
+        if (CatalogoProceso::isCustomProcess($normalizedProcess)) {
+            return ProcesoGenerico::class;
+        }
+
         $modelProcess = match ($normalizedProcess) {
             'Cepillado' => 'Cepillado',
             'Desbaste Exterior' => 'DesbasteExterior',
@@ -2582,7 +2634,7 @@ class ProcessProductionController extends Controller
             'Palomas' => 'Palomas',
             'Rebajes' => 'Rebajes',
             'Grabado' => 'Grabado',
-            'Operacion Equipo' => ($class && $class->nombre == 'Candado Obturador') ? 'CandadoObturador' : 'PySOpeSoldadura',
+            'Operacion Equipo' => $this->isCandadoClass($class) ? 'CandadoObturador' : 'PySOpeSoldadura',
             'Embudo CM' => 'EmbudoCM',
             'Soldadura' => 'Soldadura',
             'Soldadura PTA' => 'SoldaduraPTA',
@@ -2626,7 +2678,7 @@ class ProcessProductionController extends Controller
             'Palomas' => 'Palomas_cnominal',
             'Rebajes' => 'Rebajes_cnominal',
             'Grabado' => 'Grabado_cnominal',
-            'Operacion Equipo' => ($class && $class->nombre == 'Candado Obturador') ? 'CandadoObturador_cnominal' : 'PySOpeSoldadura_cnominal',
+            'Operacion Equipo' => $this->isCandadoClass($class) ? 'CandadoObturador_cnominal' : 'PySOpeSoldadura_cnominal',
             'Embudo CM' => 'EmbudoCM_cnominal',
             'Primera Operacion Cabeza Soplo' => 'PrimeraOperacionCabezaSoplo_cnominal',
             'Segunda Operacion Cabeza Soplo' => 'SegundaOperacionCabezaSoplo_cnominal',
@@ -2652,7 +2704,7 @@ class ProcessProductionController extends Controller
             'Palomas' => 'Palomas_tolerancia',
             'Rebajes' => 'Rebajes_tolerancia',
             'Grabado' => 'Grabado_tolerancia',
-            'Operacion Equipo' => ($class && $class->nombre == 'Candado Obturador') ? 'CandadoObturador_tolerancia' : 'PySOpeSoldadura_tolerancia',
+            'Operacion Equipo' => $this->isCandadoClass($class) ? 'CandadoObturador_tolerancia' : 'PySOpeSoldadura_tolerancia',
             'Embudo CM' => 'EmbudoCM_tolerancias',
             'Primera Operacion Cabeza Soplo' => 'PrimeraOperacionCabezaSoplo_tolerancia',
             'Segunda Operacion Cabeza Soplo' => 'SegundaOperacionCabezaSoplo_tolerancia',
@@ -2671,6 +2723,10 @@ class ProcessProductionController extends Controller
     public function get_ModelProcessPieces($process, $class = null)
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
+
+        if (CatalogoProceso::isCustomProcess($normalizedProcess)) {
+            return ProcesoGenerico_pza::class;
+        }
 
         $modelProcess = match ($normalizedProcess) {
             'Cepillado' => 'Pza_cepillado',
@@ -2691,7 +2747,7 @@ class ProcessProductionController extends Controller
             'Palomas' => 'Palomas_pza',
             'Rebajes' => 'Rebajes_pza',
             // 'Grabado' => "Grabado_pza", // No existe, crearlo
-            'Operacion Equipo' => ($class && $class->nombre == 'Candado Obturador') ? 'CandadoObturador_pza' : 'PySOpeSoldadura_pza',
+            'Operacion Equipo' => $this->isCandadoClass($class) ? 'CandadoObturador_pza' : 'PySOpeSoldadura_pza',
             'Embudo CM' => 'EmbudoCM_pza',
             'Soldadura' => 'Soldadura_pza',
             'Soldadura PTA' => 'SoldaduraPTA_pza',
@@ -2852,7 +2908,9 @@ class ProcessProductionController extends Controller
             case 'soldaduraPTA':
                 return 'Soldadura PTA';
             default:
-                return $process;
+                $catProc = CatalogoProceso::resolveByNameOrKey($process);
+
+                return $catProc ? $catProc->nombre_display : $process;
         }
     }
 

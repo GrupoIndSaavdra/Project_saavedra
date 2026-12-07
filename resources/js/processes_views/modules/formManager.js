@@ -29,17 +29,11 @@ function createSelects(labelText, className) {
         select.appendChild(optionEmpty);
     }
 
-    if (labelText === "Subproceso" || labelText === "Orden de trabajo" || labelText === "Proceso") {
-        if (labelText !== "Proceso") {
-            form_group.classList.add("full-width");
-        }
+    if (labelText === "Clase") {
+        form_group.classList.add("full-width");
+    } else if (labelText === "Subproceso" || labelText === "Orden de trabajo" || labelText === "Proceso") {
+        form_group.classList.add("full-width");
         form_group.id = "processGroup";
-    } else if (labelText === "Subproceso") {
-        let form_groupFounded = document.querySelector(".full-width");
-        if (form_groupFounded) {
-            form_groupFounded.classList.remove("full-width");
-            form_groupFounded.classList.add("normal-width");
-        }
     }
     let label = document.createElement("label");
     label.className = "form-label";
@@ -48,6 +42,7 @@ function createSelects(labelText, className) {
     label.innerHTML = getFieldLabelHtml(iconFile, labelText);
 
     select.addEventListener("change", function () {
+        select.title = select.options[select.selectedIndex]?.textContent || select.value || "";
         disabledSelects(className);
         select.classList.add("cnom-select-white");
         if (select.value) {
@@ -499,7 +494,7 @@ function createInputsWithValue(values, valuesEnabled = []) {
         }
 
         let form_group = document.createElement("div");
-        form_group.className = (key === "workOrder" || key === "subprocess" || key === "startTime") ? "form-group full-width" : "form-group";
+        form_group.className = (key === "workOrder" || key === "class" || key === "process" || key === "subprocess" || key === "startTime") ? "form-group full-width" : "form-group";
 
         if (
             key != "operator" &&
@@ -561,7 +556,7 @@ function createInputsWithValue(values, valuesEnabled = []) {
                 input.readOnly = true;
                 input.setAttribute("tabindex", "-1");
                 input.setAttribute("aria-readonly", "true");
-                input.title = "Este campo está bloqueado y no se puede editar";
+                input.title = (key === "class" || key === "workOrder" || key === "process") ? String(value) : "Este campo está bloqueado y no se puede editar";
 
                 if (key == "machine") {
                     let input_hidden = document.createElement("input");

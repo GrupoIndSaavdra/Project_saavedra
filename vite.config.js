@@ -161,6 +161,10 @@ export default defineConfig({
                 // Catálogo de Materiales (F-ING-TDM)
                 'resources/css/materiales_views/materiales.css',
                 'resources/js/materiales_views/materiales.js',
+
+                // Catálogo de Clases y Procesos (Master / Sistemas)
+                'resources/css/catalogo_views/clases_procesos.css',
+                'resources/js/catalogo_views/clases_procesos.js',
             ],
             refresh: true,
         }),

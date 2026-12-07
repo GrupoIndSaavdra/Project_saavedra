@@ -1,0 +1,576 @@
+.cat-wrapper {
+    width: min(1360px, 95%);
+    margin: 22px auto 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.cat-header-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 24px;
+    flex-wrap: wrap;
+}
+
+.cat-title-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.cat-header-icon {
+    width: 48px;
+    height: 48px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.cat-title-row h1 {
+    margin: 0;
+    font-size: 1.45rem;
+    color: var(--gis-blue, #033966);
+    font-weight: 800;
+}
+
+.cat-subtitle {
+    margin: 4px 0 0;
+    color: var(--gis-gray, #404040);
+    font-size: 0.9rem;
+}
+
+.cat-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.cat-alert-missing {
+    padding: 16px 20px;
+    border-left: 4px solid var(--gis-red, #9c0303);
+    color: #7f1d1d;
+}
+
+.cat-tabs-bar {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.cat-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 20px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(3, 57, 102, 0.18);
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(12px);
+    color: var(--gis-blue, #033966);
+    font-weight: 700;
+    font-size: 0.95rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.cat-tab-btn:hover {
+    background: rgba(255, 255, 255, 0.95);
+    transform: translateY(-1px);
+}
+
+.cat-tab-btn.active {
+    background: var(--gis-blue, #033966);
+    color: #ffffff;
+    border-color: var(--gis-blue, #033966);
+    box-shadow: var(--shadow-blue, 0 8px 20px rgba(3, 57, 102, 0.25));
+}
+
+.cat-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 26px;
+    height: 22px;
+    padding: 0 7px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    background: rgba(3, 57, 102, 0.12);
+    color: var(--gis-blue, #033966);
+}
+
+.cat-tab-btn.active .cat-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}
+
+.cat-tab-panel {
+    display: none;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.cat-tab-panel.active {
+    display: flex;
+}
+
+.cat-filters-bar {
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+
+.cat-search-group {
+    flex: 1 1 260px;
+}
+
+.cat-btn-compact {
+    padding: 9px 16px;
+    min-height: 40px;
+}
+
+.cat-table-card {
+    padding: 18px 20px;
+}
+
+.cat-header-badges {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.cat-table-scroll {
+    overflow-x: auto;
+    margin-top: 10px;
+}
+
+.cat-order-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 9px;
+    background: rgba(3, 57, 102, 0.1);
+    color: var(--gis-blue, #033966);
+    font-weight: 800;
+    font-size: 0.85rem;
+}
+
+.cat-name-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.cat-name-main {
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.cat-name-meta {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.cat-mini-tag {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.cat-mini-tag.welding {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.cat-mini-tag.native {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.cat-mini-tag.custom {
+    background: #ede9fe;
+    color: #5b21b6;
+}
+
+.cat-proc-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-width: 440px;
+}
+
+.cat-proc-pill {
+    display: inline-block;
+    padding: 3px 8px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    background: rgba(3, 57, 102, 0.08);
+    color: #033966;
+    border: 1px solid rgba(3, 57, 102, 0.14);
+}
+
+.cat-proc-pill.is-inactive {
+    background: #f1f5f9;
+    color: #94a3b8;
+    text-decoration: line-through;
+}
+
+.cat-badge-no-proc {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 700;
+    background: #fff7ed;
+    color: #c2410c;
+    border: 1px solid #fdba74;
+}
+
+.cat-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.cat-status-badge.active {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.cat-status-badge.inactive {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.cat-links-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    background: #f1f5f9;
+    color: #334155;
+}
+
+.cat-links-pill.has-links {
+    background: #e0f2fe;
+    color: #0369a1;
+}
+
+.cat-actions-cell {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+}
+
+.cat-action-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 5px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1.5px solid rgba(3, 57, 102, 0.16);
+    border-radius: 12px;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    flex-shrink: 0;
+}
+
+.cat-action-icon-btn img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.18));
+    transition: transform 0.2s ease;
+}
+
+.cat-action-icon-btn:hover {
+    transform: translateY(-2px) scale(1.08);
+    background: #ffffff;
+}
+
+.cat-action-icon-btn:hover img {
+    transform: scale(1.06);
+}
+
+.cat-action-edit:hover {
+    border-color: var(--gis-blue, #033966);
+    background: #f0f7ff;
+    box-shadow: 0 4px 12px rgba(3, 57, 102, 0.22);
+}
+
+.cat-action-inactivate:hover {
+    border-color: var(--gis-red, #9c0303);
+    background: #fef2f2;
+    box-shadow: 0 4px 12px rgba(156, 3, 3, 0.22);
+}
+
+.cat-action-activate:hover {
+    border-color: var(--gis-green, #0a8504);
+    background: #edfbee;
+    box-shadow: 0 4px 12px rgba(10, 133, 4, 0.24);
+}
+
+.cat-action-delete:hover {
+    border-color: #dc2626;
+    background: #fef2f2;
+    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.24);
+}
+
+.cat-action-icon-btn::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    background: #0f172a;
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 5px 9px;
+    border-radius: 7px;
+    white-space: nowrap;
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.15s ease, transform 0.15s ease;
+    z-index: 50;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+}
+
+.cat-action-icon-btn:hover::after,
+.cat-action-icon-btn:focus-visible::after {
+    opacity: 1;
+    visibility: visible;
+    transform: translateX(-50%) translateY(0);
+}
+
+.cat-empty-row {
+    text-align: center;
+    padding: 28px 16px;
+    color: #64748b;
+    font-weight: 600;
+}
+
+/* Modales */
+.cat-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 18px;
+}
+
+.cat-modal-box {
+    width: min(740px, 100%);
+    max-height: 90vh;
+    overflow-y: auto;
+    padding: 22px 24px;
+    background: rgba(255, 255, 255, 0.96);
+}
+
+.cat-modal-box.cat-modal-sm {
+    width: min(520px, 100%);
+}
+
+.cat-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    border-bottom: 1px solid rgba(3, 57, 102, 0.12);
+    padding-bottom: 10px;
+}
+
+.cat-modal-header h3 {
+    margin: 0;
+    font-size: 1.2rem;
+    color: var(--gis-blue, #033966);
+    font-weight: 800;
+}
+
+.cat-modal-close {
+    border: none;
+    background: transparent;
+    font-size: 1.7rem;
+    line-height: 1;
+    cursor: pointer;
+    color: #64748b;
+}
+
+.cat-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.cat-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.cat-field-wide {
+    grid-column: 1 / -1;
+}
+
+.cat-field label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--gis-blue, #033966);
+}
+
+.cat-field input[type="text"],
+.cat-field input[type="number"],
+.cat-field select {
+    padding: 9px 12px;
+    border-radius: 10px;
+    border: 1.5px solid #cbd5e1;
+    font-size: 0.92rem;
+    background: #ffffff;
+}
+
+.cat-field input:disabled {
+    background: #f1f5f9;
+    color: #64748b;
+    cursor: not-allowed;
+}
+
+.cat-field-checkbox {
+    grid-column: 1 / -1;
+}
+
+.cat-inline-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    font-weight: 600;
+    color: #1e293b;
+}
+
+.cat-help-text {
+    font-size: 0.78rem;
+    color: #64748b;
+    margin: 2px 0 0;
+}
+
+.cat-template-section {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(3, 57, 102, 0.12);
+}
+
+.cat-template-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.cat-template-header label {
+    font-size: 0.9rem;
+    font-weight: 800;
+    color: var(--gis-blue, #033966);
+}
+
+.cat-template-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.cat-link-btn {
+    border: none;
+    background: transparent;
+    color: var(--gis-blue, #033966);
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+.cat-procesos-checklist {
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 8px;
+    max-height: 260px;
+    overflow-y: auto;
+    padding: 10px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+}
+
+.cat-check-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #1e293b;
+    cursor: pointer;
+}
+
+.cat-check-item:hover {
+    border-color: var(--gis-blue, #033966);
+}
+
+.cat-check-item.is-custom {
+    border-left: 3px solid #7c3aed;
+}
+
+.cat-info-banner {
+    margin-top: 14px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    color: #1e3a8a;
+    font-size: 0.82rem;
+}
+
+.cat-modal-footer {
+    margin-top: 18px;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+@media (max-width: 720px) {
+    .cat-form-grid {
+        grid-template-columns: 1fr;
+    }
+}
