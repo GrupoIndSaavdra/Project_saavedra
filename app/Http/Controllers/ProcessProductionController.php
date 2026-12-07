@@ -136,8 +136,10 @@ class ProcessProductionController extends Controller
         $baseType = $class->getBaseType();
         switch ($baseType) {
             case 'Bombillo':
+                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                break;
             case 'Molde':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                 break;
             case 'Obturador':
                 $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
@@ -181,8 +183,10 @@ class ProcessProductionController extends Controller
         if (empty($processesInOrder)) {
             switch ($baseType) {
                 case 'Bombillo':
+                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                    break;
                 case 'Molde':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'acabadoMolde'];
+                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                     break;
                 case 'Obturador':
                 case 'Fondo':
@@ -867,12 +871,19 @@ class ProcessProductionController extends Controller
 
         // Crear las piezas la tabla de piezas del proceso
         if ($request->input('selectedAssembly')) {
+            $noAssembly = substr($request->input('selectedAssembly'), 0, -1); // Extraer el numero de juego
+            if ($processString == 'Soldadura' || $processString == 'Soldadura PTA') {
+                $reverseBlockMsg = $this->isAssemblyOccupiedInReverseWelding($processString, $class, $meta, $request->input('selectedAssembly'), $noAssembly);
+                if ($reverseBlockMsg !== null) {
+                    return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with('error', $reverseBlockMsg);
+                }
+            }
+
             $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
             // Operacion Equipo is set-based ONLY when class is NOT Candado Obturador
             if (! ($processString === 'Operacion Equipo' && $class->nombre === 'Candado Obturador')) {
                 $processAssembly[] = 'Operacion Equipo';
             }
-            $noAssembly = substr($request->input('selectedAssembly'), 0, -1); // Extraer el numero de juego
             if (in_array($processString, $processAssembly)) {
                 //Verificar que no exista la pieza que se quiere crear
                 $existingPiece = $modelPieces::query()->where('id_proceso', $process->id)
@@ -880,23 +891,6 @@ class ProcessProductionController extends Controller
                     ->first();
 
                 if (! $existingPiece || ($existingPiece && ($existingPiece->id_meta == $meta->id || $existingPiece->estado == 0))) {
-                    if ($processString == 'Soldadura' || $processString == 'Soldadura PTA') {
-                        $reverseProcess = $processString == 'Soldadura' ? 'Soldadura PTA' : 'Soldadura';
-                        $processReverseIdString = str_replace(' ', '_', $reverseProcess).'_'.$class->nombre.'_'.$class->id_ot;
-                        $modelProcessReverse = $this->get_ModelProcess($reverseProcess, $class);
-                        $reverseProcessDB = $modelProcessReverse::query()->where('id_proceso', $processReverseIdString)->first();
-                        $modelReversePieces = $this->get_ModelProcessPieces($reverseProcess, $class);
-
-                        $existingReverse = $modelReversePieces::query()->where('id_proceso', $reverseProcessDB->id)
-                            ->where('n_juego', $request->input('selectedAssembly'))
-                            ->first();
-                        if ($existingReverse && $existingReverse->id_meta != $meta->id && $existingReverse->estado != 0) {
-                            $param = 'error';
-                            $message = 'El juego '.$noAssembly.' ya está en uso en '.$reverseProcess.'. Por favor, elija otro juego.';
-
-                            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with($param, $message);
-                        }
-                    }
                     // Obtener el proceso anterior
                     $previousProcess = $this->convertProcessToString($this->get_previousProcess($class, $request->input('process')));
                     if ($previousProcess == 'Desbaste Exterior' || $previousProcess == 'Revision Laterales') {
@@ -1640,6 +1634,49 @@ class ProcessProductionController extends Controller
     }
 
     /**
+     * Verifica si un juego ya está ocupado o procesado en el proceso inverso de soldadura (Soldadura <-> Soldadura PTA).
+     */
+    private function isAssemblyOccupiedInReverseWelding(string $processString, Clase $class, Metas $meta, string $selectedAssembly, string $noAssembly): ?string
+    {
+        $reverseProcess = $processString === 'Soldadura' ? 'Soldadura PTA' : 'Soldadura';
+        $processReverseIdString = str_replace(' ', '_', $reverseProcess).'_'.$class->nombre.'_'.$class->id_ot;
+        $modelProcessReverse = $this->get_ModelProcess($reverseProcess, $class);
+        if (! $modelProcessReverse) {
+            return null;
+        }
+
+        $reverseProcessDB = $modelProcessReverse::query()->where('id_proceso', '=', $processReverseIdString, 'and')->first();
+        if (! $reverseProcessDB) {
+            return null;
+        }
+
+        $modelReversePieces = $this->get_ModelProcessPieces($reverseProcess, $class);
+        if (! $modelReversePieces) {
+            return null;
+        }
+
+        $existingRows = $modelReversePieces::query()
+            ->where('id_proceso', '=', $reverseProcessDB->id, 'and')
+            ->where('n_juego', '=', $selectedAssembly, 'and')
+            ->get();
+
+        foreach ($existingRows as $existingReverse) {
+            if ((int) $existingReverse->estado === 2) {
+                return 'El juego '.$noAssembly.' ya está procesado en '.$reverseProcess.'. Por favor, elija otro juego.';
+            }
+
+            if ((int) $existingReverse->estado === 1 && $existingReverse->id_meta != $meta->id) {
+                $hasActiveMachine = Maquinas::query()->where('id_meta', '=', $existingReverse->id_meta, 'and')->exists();
+                if ($hasActiveMachine) {
+                    return 'El juego '.$noAssembly.' ya está en uso en '.$reverseProcess.'. Por favor, elija otro juego.';
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @param  mixed  $reverseProcess
      * @param  mixed  $class
      * @param  mixed  &$availableAssemblies
@@ -1647,7 +1684,7 @@ class ProcessProductionController extends Controller
      */
     public function get_FilteredPiecesSoldadura_SoldaduraPTA($reverseProcess, $class, &$availableAssemblies, &$remainingPieces)
     {
-        // Filtrar los juegos que aun no han sido maquinados en el proceso inverso
+        // Filtrar los juegos que ya están ocupados o maquinados en el proceso inverso
         [$occupiedAssemblies, $machinedPieces] = $this->get_machinedPieces($reverseProcess, $class);
         foreach ($occupiedAssemblies as $occAssembly) {
             if (in_array($occAssembly, $availableAssemblies)) {
@@ -1661,9 +1698,28 @@ class ProcessProductionController extends Controller
                     $processDB = $modelProcess::query()->where('id_proceso', $id_processId)->first();
                     if ($processDB) {
                         $modelProcessPieces = $this->get_ModelProcessPieces($reverseProcess, $class);
-                        $targetPiece = $modelProcessPieces::query()->where('id_proceso', $processDB->id)->where('n_juego', $occAssembly)->first();
-                        if ($targetPiece && $targetPiece->estado == 2) {
-                            $remainingPieces -= 1;
+                        if ($reverseProcess === 'Soldadura PTA') {
+                            $finishedPieces = $modelProcessPieces::query()
+                                ->where('id_proceso', '=', $processDB->id, 'and')
+                                ->where('n_juego', '=', $occAssembly, 'and')
+                                ->where('estado', '=', 2, 'and')
+                                ->pluck('n_pieza')
+                                ->unique()
+                                ->values();
+                            if ($finishedPieces->isNotEmpty()) {
+                                $isWholeGame = $finishedPieces->contains(fn ($np) => str_ends_with(strtoupper((string) $np), 'J'));
+                                $decrement = $isWholeGame ? 1 : min(1, $finishedPieces->count() * 0.5);
+                                $remainingPieces = max(0, $remainingPieces - $decrement);
+                            }
+                        } else {
+                            $hasFinished = $modelProcessPieces::query()
+                                ->where('id_proceso', '=', $processDB->id, 'and')
+                                ->where('n_juego', '=', $occAssembly, 'and')
+                                ->where('estado', '=', 2, 'and')
+                                ->exists();
+                            if ($hasFinished) {
+                                $remainingPieces = max(0, $remainingPieces - 1);
+                            }
                         }
                     }
                 }
@@ -2009,8 +2065,10 @@ class ProcessProductionController extends Controller
         $baseType = $class->getBaseType();
         switch ($baseType) {
             case 'Bombillo':
+                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                break;
             case 'Molde':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                 break;
             case 'Obturador':
                 $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
@@ -2070,7 +2128,7 @@ class ProcessProductionController extends Controller
         $previousProcess = $positionActualProcess !== 0 ? $processesInOrder[$positionActualProcess - 1] : null;
 
         // Modificación para procesos paralelos (Barreno Profundidad y Cavidades)
-        if ($process == 'cavidades') {
+        if ($process == 'cavidades' && $previousProcess == 'barreno_profundidad') {
             // Forzar a que Cavidades mire hacia atrás al mismo proceso que Barreno Profundidad
             // En la lista: ... acabadoMolde, barreno_profundidad, cavidades ...
             // barreno_profundidad es el índice X. cavidades es X+1.
@@ -2302,8 +2360,8 @@ class ProcessProductionController extends Controller
 
                     //Guardar en un array los juegos restantes de la piezas del proceso anterior
                     foreach ($prePieces as $prePiece) {
-                        // Skip if already occupied or machined in current process or already counted
-                        if (in_array($prePiece->n_juego, $occupiedAssemblies) || in_array($prePiece->n_juego, $countedAssemblies)) {
+                        // Skip if already counted
+                        if (in_array($prePiece->n_juego, $countedAssemblies)) {
                             continue;
                         }
 
@@ -2311,6 +2369,7 @@ class ProcessProductionController extends Controller
                         array_push($countedAssemblies, $prePiece->n_juego);
                         $status = 0;
                         $correct = 0;
+                        $isGoodInPrevious = false;
 
                         if ($assembly->count() > 1) { //Si el juego tiene dos mitades
                             foreach ($assembly as $piece) {
@@ -2352,17 +2411,41 @@ class ProcessProductionController extends Controller
                                 }
                             }
                             if ($status > 1 && ($correct == 0 || $correct > 1)) { //Si las dos piezas estan correctas o liberadas contar el juego
-                                $remainingPieces++;
-                                $totalGood++;
-                                array_push($availableAssemblies, $prePiece->n_juego);
+                                $isGoodInPrevious = true;
                             }
                         } else { // Si el juego es completo
                             // Verificar si la pieza esta correcta
                             $generalPiece = $generalPieces->get($previousProcess)?->where('n_pieza', $assembly[0]->n_juego)->first();
                             if ($this->verifyPiece($generalPiece)) {
+                                $isGoodInPrevious = true;
+                            }
+                        }
+
+                        if ($isGoodInPrevious) {
+                            $totalGood++;
+                            if (! in_array($prePiece->n_juego, $occupiedAssemblies)) {
                                 $remainingPieces++;
-                                $totalGood++;
                                 array_push($availableAssemblies, $prePiece->n_juego);
+                            } else {
+                                $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
+                                if (! ($processForCheck === 'Operacion Equipo' && $class && $class->nombre === 'Candado Obturador')) {
+                                    $processAssembly[] = 'Operacion Equipo';
+                                }
+                                if ($processForCheck === 'Soldadura PTA' && $class && in_array(strtoupper($class->getBaseType() ?: $class->nombre), ['OBTURADOR', 'FONDO'], true)) {
+                                    $processAssembly[] = 'Soldadura PTA';
+                                }
+                                if (in_array($processForCheck, $processAssembly, true)) {
+                                    if (! in_array($prePiece->n_juego, $machinedPieces)) {
+                                        $remainingPieces += 1;
+                                    }
+                                } else {
+                                    for ($i = 1; $i <= 2; $i++) {
+                                        $halfPiece = substr($prePiece->n_juego, 0, -1).($i == 1 ? 'H' : 'M');
+                                        if (! in_array($halfPiece, $machinedPieces)) {
+                                            $remainingPieces += 0.5;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -3312,6 +3395,38 @@ class ProcessProductionController extends Controller
     }
 
     /**
+     * Evalúa si una pieza individual está en estado válido/bueno según las reglas de proceso y liberación.
+     *
+     * @param  Pieza|null  $piece
+     */
+    private function evaluatePieceStatus($piece, string $pName): bool
+    {
+        if (! $piece) {
+            return false;
+        }
+
+        $lib = (int) $piece->liberacion;
+        $err = (string) ($piece->error ?? 'Ninguno');
+
+        if ($pName === 'Soldadura PTA') {
+            if (in_array($lib, [2, 4, 5], true)) {
+                return false;
+            }
+            if (in_array($lib, [1, 3], true)) {
+                return true;
+            }
+
+            return ! in_array($err, ['Fundicion', 'Fundición'], true);
+        }
+
+        if (in_array($lib, [1, 3], true)) {
+            return true;
+        }
+
+        return $lib === 0 && $err === 'Ninguno';
+    }
+
+    /**
      * @param  mixed  $class
      * @param  mixed  $processName
      * @param  mixed  &$piecesBadData
@@ -3339,91 +3454,46 @@ class ProcessProductionController extends Controller
                         preg_match('/^\d+/', $piece->n_pieza, $noSet);
                         if (isset($noSet[0])) {
                             $noSet = $noSet[0];
-                            if (! in_array($noSet, $setStoredParts)) {
-                                array_push($setStoredParts, $noSet);
+                            $setKey = $pName.'_'.$noSet;
+                            if (! in_array($setKey, $setStoredParts, true)) {
+                                array_push($setStoredParts, $setKey);
 
                                 $pFemale = $piecesIndex ? $piecesIndex->get($noSet.'H') : Pieza::query()->where('n_pieza', $noSet.'H')->where('id_clase', $class->id)->where('proceso', $pName)->first();
                                 $pMale = $piecesIndex ? $piecesIndex->get($noSet.'M') : Pieza::query()->where('n_pieza', $noSet.'M')->where('id_clase', $class->id)->where('proceso', $pName)->first();
 
                                 if ($pFemale && $pMale) {
-                                    if ($pFemale->liberacion == 0) {
-                                        if ($pFemale->error == 'Ninguno' && $pMale->error == 'Ninguno') {
-                                            array_push($piecesArray['good'], $pFemale, $pMale);
-                                        } else {
-                                            // Modificación para PTA: solo Fundicion bloquea
-                                            if ($processName === 'Soldadura PTA') {
-                                                if (in_array($pFemale->error, ['Fundicion', 'Fundición']) || in_array($pMale->error, ['Fundicion', 'Fundición'])) {
-                                                    array_push($piecesArray['bad'], $pFemale, $pMale);
-                                                    if (in_array($pFemale->error, ['Fundicion', 'Fundición'])) {
-                                                        array_push($piecesBadData, $this->getBadPiecesData($pFemale, null, '- - - ', $usersCache));
-                                                    }
-                                                    if (in_array($pMale->error, ['Fundicion', 'Fundición'])) {
-                                                        array_push($piecesBadData, $this->getBadPiecesData($pMale, null, '- - - ', $usersCache));
-                                                    }
-                                                } else {
-                                                    array_push($piecesArray['good'], $pFemale, $pMale);
-                                                }
-                                            } else {
-                                                array_push($piecesArray['bad'], $pFemale, $pMale);
-                                                if ($pFemale->error != 'Ninguno') {
-                                                    array_push($piecesBadData, $this->getBadPiecesData($pFemale, null, '- - - ', $usersCache));
-                                                }
-                                                if ($pMale->error != 'Ninguno') {
-                                                    array_push($piecesBadData, $this->getBadPiecesData($pMale, null, '- - - ', $usersCache));
-                                                }
-                                            }
-                                        }
-                                    } elseif ($pFemale->liberacion == 1) {
+                                    $fGood = $this->evaluatePieceStatus($pFemale, $pName);
+                                    $mGood = $this->evaluatePieceStatus($pMale, $pName);
+
+                                    if ($fGood && $mGood) {
                                         array_push($piecesArray['good'], $pFemale, $pMale);
                                     } else {
                                         array_push($piecesArray['bad'], $pFemale, $pMale);
-                                        if ($pFemale->error != 'Ninguno') {
-                                            array_push($piecesBadData, $this->getBadPiecesData($pFemale, null, '- - - ', $usersCache));
-                                        } else {
-                                            array_push($piecesBadData, $this->getBadPiecesData($pFemale, 'Rechazada', '- - - ', $usersCache));
+                                        if (! $fGood) {
+                                            $label = ($pFemale->error != 'Ninguno' && ! ((int) $pFemale->liberacion === 2 && $pFemale->error == 'Ninguno')) ? null : 'Rechazada';
+                                            array_push($piecesBadData, $this->getBadPiecesData($pFemale, $label, '- - - ', $usersCache));
                                         }
-                                        if ($pMale->error != 'Ninguno') {
-                                            array_push($piecesBadData, $this->getBadPiecesData($pMale, null, '- - - ', $usersCache));
-                                        } else {
-                                            array_push($piecesBadData, $this->getBadPiecesData($pMale, 'Rechazada', '- - - ', $usersCache));
+                                        if (! $mGood) {
+                                            $label = ($pMale->error != 'Ninguno' && ! ((int) $pMale->liberacion === 2 && $pMale->error == 'Ninguno')) ? null : 'Rechazada';
+                                            array_push($piecesBadData, $this->getBadPiecesData($pMale, $label, '- - - ', $usersCache));
                                         }
                                     }
                                 } else {
                                     $imcompletePiece = $pFemale ? $pFemale : $pMale;
-                                    if ($imcompletePiece && $imcompletePiece->liberacion == 2) {
+                                    if ($imcompletePiece && in_array((int) $imcompletePiece->liberacion, [2, 4, 5], true)) {
                                         array_push($piecesArray['bad'], $imcompletePiece, $imcompletePiece);
-                                        array_push($piecesBadData, $this->getBadPiecesData($imcompletePiece, 'Rechazada', '- - - ', $usersCache));
+                                        array_push($piecesBadData, $this->getBadPiecesData($imcompletePiece, $imcompletePiece->error != 'Ninguno' ? null : 'Rechazada', '- - - ', $usersCache));
                                     }
                                 }
                             }
                         }
                     } else {
                         $pares = false;
-                        if ($piece->liberacion == 0) {
-                            if ($piece->error == 'Ninguno') {
-                                array_push($piecesArray['good'], $piece);
-                            } else {
-                                if ($processName === 'Soldadura PTA') {
-                                    if (in_array($piece->error, ['Fundicion', 'Fundición'])) {
-                                        array_push($piecesArray['bad'], $piece);
-                                        array_push($piecesBadData, $this->getBadPiecesData($piece, null, '- - - ', $usersCache));
-                                    } else {
-                                        array_push($piecesArray['good'], $piece);
-                                    }
-                                } else {
-                                    array_push($piecesArray['bad'], $piece);
-                                    array_push($piecesBadData, $this->getBadPiecesData($piece, null, '- - - ', $usersCache));
-                                }
-                            }
-                        } elseif ($piece->liberacion == 1) {
+                        if ($this->evaluatePieceStatus($piece, $pName)) {
                             array_push($piecesArray['good'], $piece);
                         } else {
                             array_push($piecesArray['bad'], $piece);
-                            if ($piece->error != 'Ninguno') {
-                                array_push($piecesBadData, $this->getBadPiecesData($piece, null, '- - - ', $usersCache));
-                            } else {
-                                array_push($piecesBadData, $this->getBadPiecesData($piece, 'Rechazada', '- - - ', $usersCache));
-                            }
+                            array_push($piecesBadData, $this->getBadPiecesData($piece, $piece->error != 'Ninguno' ? null : 'Rechazada', '- - - ', $usersCache));
                         }
                     }
                 }
