@@ -513,19 +513,9 @@ class WOController extends Controller
         $startWeek = $request->input('start_week');
         $endWeek = $request->input('end_week');
         $otId = $request->input('ot_id');
-        $hasExplicitWeekRange = $request->has('week_range');
-        $weekRange = (string) $request->input('week_range', '');
         $currentYear = (int) now()->year;
         $currentWeek = Orden_trabajo::calendarWeekForDate();
         $currentWeekKey = ($currentYear * 100) + $currentWeek;
-
-        if (! $hasExplicitWeekRange && empty($startWeek) && empty($endWeek) && empty($otId)) {
-            $weekRange = 'current_future';
-        }
-
-        if (! in_array($weekRange, ['all', 'current_future', 'current_past'], true)) {
-            $weekRange = (! empty($startWeek) || ! empty($endWeek) || ! empty($otId)) ? 'all' : 'current_future';
-        }
 
         $startWeekParsed = Orden_trabajo::parsePriorityWeek($startWeek, null, $currentYear);
         $endWeekParsed = Orden_trabajo::parsePriorityWeek($endWeek, null, $currentYear);
@@ -550,7 +540,7 @@ class WOController extends Controller
             ->get();
 
         // Agrupar por semana+año (YYYY-S##) y aplicar filtrado cronológico (año * 100 + semana)
-        // Las OTs "Sin Semana" siempre aparecen al final en los 3 modos de Periodo; solo se excluyen al usar rango manual De/A Semana.
+        // Las OTs "Sin Semana" siempre aparecen en su sección al final; solo se excluyen al usar rango manual De/A Semana.
         $hasManualWeekRange = $startWeekKey !== null || $endWeekKey !== null;
         $groupedWOs = [];
         foreach ($workOrders as $wo) {
@@ -559,16 +549,6 @@ class WOController extends Controller
 
             if ($woKey === null && $hasManualWeekRange) {
                 continue;
-            }
-
-            if ($weekRange === 'current_future' && $woKey !== null) {
-                if ($woKey < $currentWeekKey) {
-                    continue;
-                }
-            } elseif ($weekRange === 'current_past' && $woKey !== null) {
-                if ($woKey > $currentWeekKey) {
-                    continue;
-                }
             }
 
             if ($startWeekKey !== null && $woKey !== null && $woKey < $startWeekKey) {
@@ -582,8 +562,8 @@ class WOController extends Controller
             $groupedWOs[$semana][] = $wo;
         }
 
-        // Ordenar semanas priorizando semana actual y futuras (ascendente, incluyendo año siguiente), luego pasadas (descendente), y "Sin Semana" al final
-        uksort($groupedWOs, function ($a, $b) use ($weekRange, $currentWeekKey, $currentYear, $hasManualWeekRange) {
+        // Ordenar semanas en orden cronológico ascendente (Semanas Pasadas desde Sem 1, luego Actuales y Futuras, y "Sin Semana" al final)
+        uksort($groupedWOs, function ($a, $b) use ($currentYear) {
             if ($a === 'Sin Semana') {
                 return 1;
             }
@@ -595,21 +575,6 @@ class WOController extends Controller
             $pb = Orden_trabajo::parsePriorityWeek((string) $b, null, $currentYear);
             $ka = $pa['key'] ?? 0;
             $kb = $pb['key'] ?? 0;
-
-            if ($hasManualWeekRange) {
-                return $ka <=> $kb;
-            }
-
-            if ($weekRange === 'current_past') {
-                return $kb <=> $ka;
-            }
-
-            if ($weekRange === 'all') {
-                $sortA = ($ka >= $currentWeekKey) ? $ka : (10000000 - $ka);
-                $sortB = ($kb >= $currentWeekKey) ? $kb : (10000000 - $kb);
-
-                return $sortA <=> $sortB;
-            }
 
             return $ka <=> $kb;
         });
@@ -657,7 +622,6 @@ class WOController extends Controller
             'startWeek',
             'endWeek',
             'otId',
-            'weekRange',
             'currentWeek',
             'currentYear',
             'currentWeekKey'
@@ -1390,19 +1354,9 @@ class WOController extends Controller
         $startWeek = $request->input('start_week');
         $endWeek = $request->input('end_week');
         $otId = $request->input('ot_id');
-        $hasExplicitWeekRange = $request->has('week_range');
-        $weekRange = (string) $request->input('week_range', '');
         $currentYear = (int) now()->year;
         $currentWeek = Orden_trabajo::calendarWeekForDate();
         $currentWeekKey = ($currentYear * 100) + $currentWeek;
-
-        if (! $hasExplicitWeekRange && empty($startWeek) && empty($endWeek) && empty($otId)) {
-            $weekRange = 'current_future';
-        }
-
-        if (! in_array($weekRange, ['all', 'current_future', 'current_past'], true)) {
-            $weekRange = (! empty($startWeek) || ! empty($endWeek) || ! empty($otId)) ? 'all' : 'current_future';
-        }
 
         $startWeekParsed = Orden_trabajo::parsePriorityWeek($startWeek, null, $currentYear);
         $endWeekParsed = Orden_trabajo::parsePriorityWeek($endWeek, null, $currentYear);
@@ -1427,6 +1381,24 @@ class WOController extends Controller
             ->get();
 
         $hasManualWeekRange = $startWeekKey !== null || $endWeekKey !== null;
+        $hasActiveFilters = $hasManualWeekRange || ! empty($otId);
+
+        $validSections = ['past', 'current_future', 'unassigned'];
+        $selectedSections = null;
+        if (! $hasActiveFilters) {
+            $rawSections = $request->input('sections', '');
+            $parsedSections = is_array($rawSections)
+                ? $rawSections
+                : explode(',', (string) $rawSections);
+            $parsedSections = array_values(array_unique(array_filter(
+                array_map('trim', $parsedSections),
+                static fn ($sec) => in_array($sec, $validSections, true)
+            )));
+
+            // Si no hay filtros activos ni secciones desplegadas, descargar actual a futuros por defecto
+            $selectedSections = count($parsedSections) > 0 ? $parsedSections : ['current_future'];
+        }
+
         $groupedWOs = [];
         foreach ($workOrders as $wo) {
             $parsedWeek = Orden_trabajo::parsePriorityWeek($wo->semana_entrega_cliente, $wo->fecha_entrega_cliente, $currentYear);
@@ -1436,16 +1408,6 @@ class WOController extends Controller
                 continue;
             }
 
-            if ($weekRange === 'current_future' && $woKey !== null) {
-                if ($woKey < $currentWeekKey) {
-                    continue;
-                }
-            } elseif ($weekRange === 'current_past' && $woKey !== null) {
-                if ($woKey > $currentWeekKey) {
-                    continue;
-                }
-            }
-
             if ($startWeekKey !== null && $woKey !== null && $woKey < $startWeekKey) {
                 continue;
             }
@@ -1453,12 +1415,26 @@ class WOController extends Controller
                 continue;
             }
 
+            if ($selectedSections !== null) {
+                if ($woKey === null) {
+                    $woSection = 'unassigned';
+                } elseif ($woKey >= $currentWeekKey) {
+                    $woSection = 'current_future';
+                } else {
+                    $woSection = 'past';
+                }
+
+                if (! in_array($woSection, $selectedSections, true)) {
+                    continue;
+                }
+            }
+
             $semana = $parsedWeek ? $parsedWeek['code'] : 'Sin Semana';
             $groupedWOs[$semana][] = $wo;
         }
 
-        // Ordenar semanas priorizando semana actual y futuras (ascendente, incluyendo año siguiente), luego pasadas (descendente), y "Sin Semana" al final
-        uksort($groupedWOs, function ($a, $b) use ($weekRange, $currentWeekKey, $currentYear, $hasManualWeekRange) {
+        // Ordenar semanas en orden cronológico ascendente (Semanas Pasadas desde Sem 1, luego Actuales y Futuras, y "Sin Semana" al final)
+        uksort($groupedWOs, function ($a, $b) use ($currentYear) {
             if ($a === 'Sin Semana') {
                 return 1;
             }
@@ -1468,21 +1444,6 @@ class WOController extends Controller
 
             $ka = Orden_trabajo::parsePriorityWeek((string) $a, null, $currentYear)['key'] ?? 0;
             $kb = Orden_trabajo::parsePriorityWeek((string) $b, null, $currentYear)['key'] ?? 0;
-
-            if ($hasManualWeekRange) {
-                return $ka <=> $kb;
-            }
-
-            if ($weekRange === 'current_past') {
-                return $kb <=> $ka;
-            }
-
-            if ($weekRange === 'all') {
-                $sortA = ($ka >= $currentWeekKey) ? $ka : (10000000 - $ka);
-                $sortB = ($kb >= $currentWeekKey) ? $kb : (10000000 - $kb);
-
-                return $sortA <=> $sortB;
-            }
 
             return $ka <=> $kb;
         });
@@ -1504,7 +1465,8 @@ class WOController extends Controller
             'groupedWOs',
             'startWeek',
             'endWeek',
-            'weekRange',
+            'otId',
+            'selectedSections',
             'currentWeek',
             'currentYear',
             'currentWeekKey'

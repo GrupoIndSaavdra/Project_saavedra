@@ -116,16 +116,19 @@
                     $fmtPdfPart = static fn (?array $p, string $fallback) => $p
                         ? ($p['showYear'] ? "{$p['week']} ({$p['year']})" : (string) $p['week'])
                         : $fallback;
+                    $pdfSelectedSections = is_array($selectedSections ?? null) ? $selectedSections : null;
                 @endphp
                 <h2 style="font-size: 13px; margin: 0; font-family: Arial, sans-serif;">
-                    @if(($weekRange ?? '') === 'current_future')
-                        SEM {{ $pdfCurrentWeek }} - FUTURAS
-                    @elseif(($weekRange ?? '') === 'current_past')
-                        SEMANAS {{ $pdfCurrentWeek }}-1
-                    @elseif($pdfStart && $pdfEnd && $pdfStart['code'] === $pdfEnd['code'])
+                    @if($pdfStart && $pdfEnd && $pdfStart['code'] === $pdfEnd['code'])
                         SEMANA {{ $fmtPdfPart($pdfStart, '') }}
                     @elseif($pdfStart || $pdfEnd)
                         SEMANAS {{ $fmtPdfPart($pdfStart, '1') }}-{{ $fmtPdfPart($pdfEnd, '53') }}
+                    @elseif($pdfSelectedSections === ['current_future'])
+                        SEM {{ $pdfCurrentWeek }} - FUTURAS
+                    @elseif($pdfSelectedSections === ['past'])
+                        SEMANAS 1-{{ max(1, $pdfCurrentWeek - 1) }}
+                    @elseif($pdfSelectedSections === ['unassigned'])
+                        SIN SEMANA
                     @else
                         SEMANA {{ $pdfCurrentWeek }}
                     @endif
@@ -183,8 +186,7 @@
                     $activeCurrentYear = (int) ($currentYear ?? \Carbon\Carbon::now()->year);
                     $activeCurrentWeek = (int) ($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
                     $activeCurrentKey = (int) ($currentWeekKey ?? (($activeCurrentYear * 100) + $activeCurrentWeek));
-                    $activeRangeMode = (string) ($weekRange ?? 'current_future');
-                    $showSectionDividers = empty($startWeek) && empty($endWeek);
+                    $showSectionDividers = empty($startWeek) && empty($endWeek) && empty($otId);
                     $renderedSectionKey = null;
                 @endphp
                 @foreach($groupedWOs as $semana => $wos)
@@ -200,10 +202,6 @@
                             $sectionKey = 'unassigned';
                             $sectionTitle = 'SIN SEMANA ASIGNADA';
                             $sectionStyle = 'background-color: #e2e8f0; color: #1e293b;';
-                        } elseif ($activeRangeMode === 'current_past') {
-                            $sectionKey = 'current_past';
-                            $sectionTitle = 'SEMANAS ACTUAL A PASADAS (Sem ' . $activeCurrentWeek . ' - 1)';
-                            $sectionStyle = 'background-color: #334155; color: #ffffff;';
                         } elseif ($pdfGroupKey !== null && $pdfGroupKey >= $activeCurrentKey) {
                             $sectionKey = 'current_future';
                             $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' ' . $activeCurrentYear . ' - ' . ($activeCurrentYear + 1) . ')';
@@ -211,7 +209,7 @@
                         } else {
                             $sectionKey = 'past';
                             $pastMaxWeek = max(1, $activeCurrentWeek - 1);
-                            $sectionTitle = 'SEMANAS PASADAS (Sem ' . $pastMaxWeek . ' - 1)';
+                            $sectionTitle = 'SEMANAS PASADAS (Sem 1 - ' . $pastMaxWeek . ')';
                             $sectionStyle = 'background-color: #475569; color: #ffffff;';
                         }
                     } else {

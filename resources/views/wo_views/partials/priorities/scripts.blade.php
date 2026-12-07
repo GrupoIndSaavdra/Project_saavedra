@@ -1,6 +1,83 @@
 <script>
     window.isReadOnlyPriorities = @json($isReadOnly);
     window.prioritiesWOsData = @json($wosJsData);
+    window.prioritiesHasActiveFilters = @json(!empty($startWeek) || !empty($endWeek) || !empty($otId));
+
+    window.getPriorityExportSections = function() {
+        if (window.prioritiesHasActiveFilters) {
+            return null;
+        }
+        var table = document.getElementById('prioritiesTable');
+        if (!table) {
+            return ['current_future'];
+        }
+        var dividers = table.querySelectorAll('tbody tr.week-section-divider');
+        if (!dividers.length) {
+            return null;
+        }
+        var expanded = [];
+        dividers.forEach(function(div) {
+            if (div.getAttribute('data-expanded') === 'true') {
+                var sec = div.getAttribute('data-section');
+                if (sec) expanded.push(sec);
+            }
+        });
+        return expanded.length > 0 ? expanded : ['current_future'];
+    };
+
+    window.syncPrioritiesPdfHref = function() {
+        var link = document.getElementById('btnDownloadPrioritiesPdf');
+        if (!link) return null;
+        var baseUrl = link.getAttribute('data-base-url') || link.getAttribute('href');
+        if (!baseUrl) return null;
+        var url = new URL(baseUrl, window.location.origin);
+        var sections = window.getPriorityExportSections();
+        if (sections && sections.length > 0) {
+            url.searchParams.set('sections', sections.join(','));
+        } else {
+            url.searchParams.delete('sections');
+        }
+        link.setAttribute('href', url.toString());
+        return url.toString();
+    };
+
+    window.handlePrioritiesPdfClick = function(event, link) {
+        var finalUrl = window.syncPrioritiesPdfHref();
+        if (finalUrl && link) {
+            link.setAttribute('href', finalUrl);
+        }
+        return true;
+    };
+
+    document.addEventListener('DOMContentLoaded', function() {
+        window.syncPrioritiesPdfHref();
+    });
+
+    window.togglePrioritySection = function(sectionKey) {
+        if (!sectionKey) return;
+        var table = document.getElementById('prioritiesTable');
+        if (!table) return;
+        var divider = table.querySelector('tbody tr.week-section-divider[data-section="' + sectionKey + '"]');
+        if (!divider) return;
+
+        var isExpanded = divider.getAttribute('data-expanded') === 'true';
+        var nextExpanded = !isExpanded;
+
+        divider.setAttribute('data-expanded', nextExpanded ? 'true' : 'false');
+        divider.setAttribute('aria-expanded', nextExpanded ? 'true' : 'false');
+        divider.setAttribute('title', nextExpanded ? 'Clic para contraer sección' : 'Clic para desplegar sección');
+        divider.classList.toggle('is-collapsed', !nextExpanded);
+
+        table.querySelectorAll('tbody tr.pm-table-row[data-section="' + sectionKey + '"]').forEach(function(row) {
+            row.classList.toggle('is-section-collapsed', !nextExpanded);
+        });
+
+        window.syncPrioritiesPdfHref();
+
+        if (typeof window._syncPrioritySelectionState === 'function') {
+            window._syncPrioritySelectionState();
+        }
+    };
 
     function _escapeHtmlAttr(str) {
         return String(str || '')
@@ -828,7 +905,8 @@
         // Modo Selección Múltiple
         function updateSelectionState() {
             var checkedBoxes = document.querySelectorAll('.ot-select-checkbox:checked');
-            var totalBoxes = document.querySelectorAll('.ot-select-checkbox');
+            var visibleBoxes = document.querySelectorAll('tr.pm-table-row:not(.is-section-collapsed) .ot-select-checkbox');
+            var checkedVisibleBoxes = document.querySelectorAll('tr.pm-table-row:not(.is-section-collapsed) .ot-select-checkbox:checked');
             var count = checkedBoxes.length;
 
             if (selectedCountText) {
@@ -839,11 +917,17 @@
                 btnConfirmDeactivate.disabled = (count === 0);
             }
 
-            if (selectAllCheckbox && totalBoxes.length > 0) {
-                selectAllCheckbox.checked = (count === totalBoxes.length);
-                selectAllCheckbox.indeterminate = (count > 0 && count < totalBoxes.length);
+            if (selectAllCheckbox) {
+                if (visibleBoxes.length > 0) {
+                    selectAllCheckbox.checked = (checkedVisibleBoxes.length === visibleBoxes.length);
+                    selectAllCheckbox.indeterminate = (checkedVisibleBoxes.length > 0 && checkedVisibleBoxes.length < visibleBoxes.length);
+                } else {
+                    selectAllCheckbox.checked = false;
+                    selectAllCheckbox.indeterminate = false;
+                }
             }
         }
+        window._syncPrioritySelectionState = updateSelectionState;
 
         // Iniciar modo desactivar
         if (btnStartDeactivateMode) {
@@ -885,11 +969,11 @@
             });
         }
 
-        // Seleccionar / Deseleccionar todas
+        // Seleccionar / Deseleccionar todas las visibles
         if (selectAllCheckbox) {
             selectAllCheckbox.addEventListener('change', function() {
                 var isChecked = this.checked;
-                document.querySelectorAll('.ot-select-checkbox').forEach(function(cb) {
+                document.querySelectorAll('tr.pm-table-row:not(.is-section-collapsed) .ot-select-checkbox').forEach(function(cb) {
                     cb.checked = isChecked;
                     var tr = cb.closest('tr');
                     if (tr) {
@@ -1229,7 +1313,6 @@
         }
 
         // ── Helpers compartidos de Semanas + Año (con rangos de fechas solo en edición) ──
-        var activeWeekRange = @json($weekRange ?? 'current_future');
         var activeCurrentYear = @json($currentYear ?? (int) now()->year);
         var currentCalendarWeek = @json($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
         var activeCurrentKey = @json($currentWeekKey ?? (((int) now()->year * 100) + \App\Models\Orden_trabajo::calendarWeekForDate()));
@@ -1366,13 +1449,7 @@
 
         function weekSortKey(info) {
             if (!info || !info.key) return 99999999;
-            var k = info.key;
-            if (hasManualWeekRange) return k;
-            if (activeWeekRange === 'current_past') return 10000000 - k;
-            if (activeWeekRange === 'all') {
-                return (k >= activeCurrentKey) ? k : (10000000 - k);
-            }
-            return k;
+            return info.key;
         }
 
         function isWeekOutsideActiveView(info) {
@@ -1382,12 +1459,6 @@
                 if (manualStartKey !== null && k < manualStartKey) return true;
                 if (manualEndKey !== null && k > manualEndKey) return true;
                 return false;
-            }
-            if (activeWeekRange === 'current_future' && k < activeCurrentKey) {
-                return true;
-            }
-            if (activeWeekRange === 'current_past' && k > activeCurrentKey) {
-                return true;
             }
             return false;
         }
@@ -1422,13 +1493,8 @@
             if (isWeekOutsideActiveView(selectedInfo)) {
                 movedRow.remove();
                 renumberRows();
-                var destLabel = (activeWeekRange === 'current_future' && !hasManualWeekRange)
-                    ? 'Semana actual a pasadas'
-                    : ((activeWeekRange === 'current_past' && !hasManualWeekRange)
-                        ? 'Semana actual a futuras'
-                        : 'Todas las semanas');
                 if (typeof window.gisToast === 'function') {
-                    window.gisToast('OT #' + targetOtId + ' movida a ' + labelTxt + ' (visible en "' + destLabel + '")', 'info');
+                    window.gisToast('OT #' + targetOtId + ' movida a ' + labelTxt + ' (fuera del filtro de semanas activo)', 'info');
                 }
                 autoSaveTablePriorities(targetOtId, selectedInfo.code, 1200);
                 return;
