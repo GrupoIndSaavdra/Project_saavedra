@@ -17,13 +17,18 @@
             border-bottom: 2px solid #3498db;
             padding-bottom: 0.5rem;
         }
+        .tabla-wrapper {
+            width: 100%;
+            overflow-x: auto;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        }
         .tabla-procesos {
             width: 100%;
             border-collapse: collapse;
             background: #fff;
             border-radius: 8px;
             overflow: hidden;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.12);
         }
         .tabla-procesos thead tr {
             background: #2c3e50;
@@ -70,56 +75,51 @@
 
         @isset($ot)
             @if(count($ot) > 0)
-                <table class="tabla-procesos">
-                    <thead>
-                        <tr>
-                            <th>OT</th>
-                            <th>Moldura</th>
-                            <th>Clase</th>
-                            <th>Cepillado</th>
-                            <th>Desbaste</th>
-                            <th>Rev. Laterales</th>
-                            <th>1ª Ope. Sold.</th>
-                            <th>2ª Ope. Sold.</th>
-                            <th>Pedido</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach($ot as $fila)
+                <div class="tabla-wrapper">
+                    <table class="tabla-procesos">
+                        <thead>
                             <tr>
-                                <td><strong>{{ $fila[0] ?? '—' }}</strong></td>
-                                <td>{{ $fila[1] ?? '—' }}</td>
-                                <td>{{ $fila[2] ?? '—' }}</td>
-                                <td>
-                                    <span class="badge-num {{ ($fila[3] ?? 0) == 0 ? 'badge-zero' : '' }}">
-                                        {{ $fila[3] ?? 0 }}
-                                    </span>
-                                </td>
-                                <td>
-                                    <span class="badge-num {{ ($fila[4] ?? 0) == 0 ? 'badge-zero' : '' }}">
-                                        {{ $fila[4] ?? 0 }}
-                                    </span>
-                                </td>
-                                <td>
-                                    <span class="badge-num {{ ($fila[5] ?? 0) == 0 ? 'badge-zero' : '' }}">
-                                        {{ $fila[5] ?? 0 }}
-                                    </span>
-                                </td>
-                                <td>
-                                    <span class="badge-num {{ ($fila[6] ?? 0) == 0 ? 'badge-zero' : '' }}">
-                                        {{ $fila[6] ?? 0 }}
-                                    </span>
-                                </td>
-                                <td>
-                                    <span class="badge-num {{ ($fila[7] ?? 0) == 0 ? 'badge-zero' : '' }}">
-                                        {{ $fila[7] ?? 0 }}
-                                    </span>
-                                </td>
-                                <td>{{ $fila[25] ?? '—' }}</td>
+                                <th>OT</th>
+                                <th>Moldura</th>
+                                <th>Clase</th>
+                                <th>Cepillado</th>
+                                <th>Desbaste</th>
+                                <th>Rev. Laterales</th>
+                                <th>1ª Ope. Sold.</th>
+                                <th>Barreno Man.</th>
+                                <th>2ª Ope. Sold.</th>
+                                <th>Soldadura / PTA</th>
+                                <th>Rectificado</th>
+                                <th>Asentado</th>
+                                <th>Calificado</th>
+                                <th>Acabado</th>
+                                <th>Barreno Prof.</th>
+                                <th>Cavidades</th>
+                                <th>Copiado</th>
+                                <th>Ope. Eq. 1</th>
+                                <th>Ope. Eq. 2</th>
+                                <th>Pedido</th>
                             </tr>
-                        @endforeach
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody>
+                            @foreach($ot as $fila)
+                                <tr>
+                                    <td><strong>{{ $fila[0] ?? '—' }}</strong></td>
+                                    <td>{{ $fila[1] ?? '—' }}</td>
+                                    <td>{{ $fila[2] ?? '—' }}</td>
+                                    @foreach([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as $idx)
+                                        <td>
+                                            <span class="badge-num {{ ($fila[$idx] ?? 0) == 0 ? 'badge-zero' : '' }}">
+                                                {{ $fila[$idx] ?? 0 }}
+                                            </span>
+                                        </td>
+                                    @endforeach
+                                    <td>{{ $fila[25] ?? '—' }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
             @else
                 <p class="sin-datos">No hay órdenes de trabajo activas en este momento.</p>
             @endif

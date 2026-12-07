@@ -416,8 +416,11 @@ class SoldaduraPTAController extends Controller
             if ($idProceso) {
                 $activeProgram = SoldaduraPTA::query()->where('id', '=', $idProceso, 'and')->value('programa_pta');
             } elseif ($claseModel) {
-                $procStr = 'Soldadura_PTA_'.str_replace(' ', '_', $claseModel->nombre).'_'.$otModel->id;
-                $activeProgram = SoldaduraPTA::query()->where('id_proceso', '=', $procStr, 'and')->value('programa_pta');
+                $procStrExact = 'Soldadura_PTA_'.$claseModel->nombre.'_'.$otModel->id;
+                $procStrUnderscore = 'Soldadura_PTA_'.str_replace(' ', '_', $claseModel->nombre).'_'.$otModel->id;
+                $activeProgram = SoldaduraPTA::query()
+                    ->whereIn('id_proceso', [$procStrExact, $procStrUnderscore], 'and', false)
+                    ->value('programa_pta');
             }
 
             $currentFiles = $this->readPtaDirectoryFiles($disk, $currentDir, $otFolder, $claseFolder);
@@ -578,8 +581,11 @@ class SoldaduraPTAController extends Controller
             } elseif (! empty($data['ot_id']) && ! empty($data['clase_id'])) {
                 $clase = Clase::query()->find($data['clase_id']);
                 if ($clase) {
-                    $procStr = 'Soldadura_PTA_'.str_replace(' ', '_', $clase->nombre).'_'.$data['ot_id'];
-                    $proceso = SoldaduraPTA::query()->where('id_proceso', '=', $procStr, 'and')->first();
+                    $procStrExact = 'Soldadura_PTA_'.$clase->nombre.'_'.$data['ot_id'];
+                    $procStrUnderscore = 'Soldadura_PTA_'.str_replace(' ', '_', $clase->nombre).'_'.$data['ot_id'];
+                    $proceso = SoldaduraPTA::query()
+                        ->whereIn('id_proceso', [$procStrExact, $procStrUnderscore], 'and', false)
+                        ->first();
                 }
             }
 
