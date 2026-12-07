@@ -11,23 +11,8 @@
 <div class="toolbar no-print">
     <form method="GET" action="{{ route('master.priorities') }}" class="filters-form">
         <div class="filter-group">
-            <label for="week_range">Periodo:</label>
-            <select id="week_range" name="week_range" onchange="var s=document.getElementById('start_week'); var e=document.getElementById('end_week'); if(s) s.value=''; if(e) e.value=''; this.form.submit()">
-                <option value="current_future" {{ ($weekRange ?? 'current_future') === 'current_future' ? 'selected' : '' }}>
-                    Semana actual a futuras (Sem {{ $tbCurrentWeek }} → {{ $tbNextYear }})
-                </option>
-                <option value="current_past" {{ ($weekRange ?? '') === 'current_past' ? 'selected' : '' }}>
-                    Semana actual a pasadas (Sem {{ $tbCurrentWeek }} → 1)
-                </option>
-                <option value="all" {{ ($weekRange ?? '') === 'all' ? 'selected' : '' }}>
-                    Todas las semanas
-                </option>
-            </select>
-        </div>
-
-        <div class="filter-group">
             <label for="start_week">De Semana:</label>
-            <select id="start_week" name="start_week" onchange="var wr=document.getElementById('week_range'); if(wr) wr.value='all'; this.form.submit()">
+            <select id="start_week" name="start_week" onchange="this.form.submit()">
                 <option value="">Cualquiera</option>
                 <optgroup label="{{ $tbCurrentYear }}">
                     @for ($i = 1; $i <= $tbWeeksCurrYear; $i++)
@@ -46,7 +31,7 @@
 
         <div class="filter-group">
             <label for="end_week">A Semana:</label>
-            <select id="end_week" name="end_week" onchange="var wr=document.getElementById('week_range'); if(wr) wr.value='all'; this.form.submit()">
+            <select id="end_week" name="end_week" onchange="this.form.submit()">
                 <option value="">Cualquiera</option>
                 <optgroup label="{{ $tbCurrentYear }}">
                     @for ($i = 1; $i <= $tbWeeksCurrYear; $i++)
@@ -65,7 +50,7 @@
 
         <div class="filter-group">
             <label for="ot_id">Por OT:</label>
-            <select id="ot_id" name="ot_id" onchange="if(this.value){ var wr=document.getElementById('week_range'); if(wr) wr.value='all'; } this.form.submit()">
+            <select id="ot_id" name="ot_id" onchange="this.form.submit()">
                 <option value="">Todas las OTs</option>
                 @foreach ($allOts as $ot)
                     <option value="{{ $ot->id }}" {{ $otId == $ot->id ? 'selected' : '' }}>
@@ -148,7 +133,11 @@
                         <small>Exportar archivo tabular .xls</small>
                     </div>
                 </button>
-                <a href="{{ route('master.priorities.pdf', request()->all()) }}" class="actions-menu-item item-pdf"
+                <a href="{{ route('master.priorities.pdf', request()->all()) }}"
+                    id="btnDownloadPrioritiesPdf"
+                    data-base-url="{{ route('master.priorities.pdf', request()->except('sections')) }}"
+                    onclick="return window.handlePrioritiesPdfClick(event, this)"
+                    class="actions-menu-item item-pdf"
                     style="text-decoration:none;">
                     <div class="action-icon-wrapper">
                         <img src="{{ asset('images/Color_Icons/Generales/Descargar_PDF-Icon.png') }}"

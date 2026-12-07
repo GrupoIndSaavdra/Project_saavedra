@@ -316,4 +316,8 @@ body {
         page-break-inside: avoid !important;
         break-inside: avoid !important;
     }
+
+    tr.pm-table-row.is-section-collapsed {
+        display: table-row !important;
+    }
 }

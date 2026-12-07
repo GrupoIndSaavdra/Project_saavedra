@@ -193,10 +193,30 @@ if (!function_exists('safeDateParseDisplay')) {
                         $activeCurrentYear = (int) ($currentYear ?? \Carbon\Carbon::now()->year);
                         $activeCurrentWeek = (int) ($currentWeek ?? \App\Models\Orden_trabajo::calendarWeekForDate());
                         $activeCurrentKey = (int) ($currentWeekKey ?? (($activeCurrentYear * 100) + $activeCurrentWeek));
-                        $activeRangeMode = (string) ($weekRange ?? 'current_future');
                         $showSectionDividers = empty($startWeek) && empty($endWeek) && empty($otId);
                         $tableVisibleCols = 17 + (int) (!$isReadOnly);
                         $renderedSectionKey = null;
+
+                        $sectionCounts = [
+                            'current_future' => 0,
+                            'past' => 0,
+                            'unassigned' => 0,
+                        ];
+                        if ($showSectionDividers) {
+                            foreach ($groupedWOs as $gSemana => $gWos) {
+                                if ($gSemana === 'Sin Semana') {
+                                    $sectionCounts['unassigned'] += count($gWos);
+                                } else {
+                                    $gParsed = \App\Models\Orden_trabajo::parsePriorityWeek((string) $gSemana, null, $activeCurrentYear);
+                                    $gKey = $gParsed['key'] ?? null;
+                                    if ($gKey !== null && $gKey >= $activeCurrentKey) {
+                                        $sectionCounts['current_future'] += count($gWos);
+                                    } else {
+                                        $sectionCounts['past'] += count($gWos);
+                                    }
+                                }
+                            }
+                        }
                     @endphp
                     @foreach ($groupedWOs as $semana => $wos)
                         @php
@@ -211,33 +231,54 @@ if (!function_exists('safeDateParseDisplay')) {
                                     $sectionKey = 'unassigned';
                                     $sectionTitle = 'SIN SEMANA ASIGNADA';
                                     $sectionStyle = 'background: #e2e8f0; color: #1e293b; border-left: 5px solid #64748b;';
-                                } elseif ($activeRangeMode === 'current_past') {
-                                    $sectionKey = 'current_past';
-                                    $sectionTitle = 'SEMANAS ACTUAL A PASADAS (Sem ' . $activeCurrentWeek . ' → 1)';
-                                    $sectionStyle = 'background: #334155; color: #ffffff; border-left: 5px solid #f59e0b;';
+                                    $isSectionExpanded = false;
                                 } elseif ($semanaGroupKey !== null && $semanaGroupKey >= $activeCurrentKey) {
                                     $sectionKey = 'current_future';
                                     $sectionTitle = 'SEMANAS ACTUALES Y FUTURAS (Sem ' . $activeCurrentWeek . ' ' . $activeCurrentYear . ' → ' . ($activeCurrentYear + 1) . ')';
                                     $sectionStyle = 'background: #033966; color: #ffffff; border-left: 5px solid #0A8504;';
+                                    $isSectionExpanded = true;
                                 } else {
                                     $sectionKey = 'past';
                                     $pastMaxWeek = max(1, $activeCurrentWeek - 1);
-                                    $sectionTitle = 'SEMANAS PASADAS (Sem ' . $pastMaxWeek . ' → 1)';
+                                    $sectionTitle = 'SEMANAS PASADAS (Sem 1 → ' . $pastMaxWeek . ')';
                                     $sectionStyle = 'background: #475569; color: #ffffff; border-left: 5px solid #f59e0b;';
+                                    $isSectionExpanded = false;
                                 }
+                                $sectionOtCount = $sectionCounts[$sectionKey] ?? 0;
                             } else {
                                 $sectionKey = null;
+                                $isSectionExpanded = true;
+                                $sectionOtCount = 0;
                             }
                         @endphp
                         @if ($showSectionDividers && $sectionKey !== $renderedSectionKey)
                             @php $renderedSectionKey = $sectionKey; @endphp
-                            <tr class="week-section-divider" data-section="{{ $sectionKey }}">
+                            <tr class="week-section-divider {{ $isSectionExpanded ? '' : 'is-collapsed' }}"
+                                data-section="{{ $sectionKey }}"
+                                data-expanded="{{ $isSectionExpanded ? 'true' : 'false' }}"
+                                role="button"
+                                tabindex="0"
+                                aria-expanded="{{ $isSectionExpanded ? 'true' : 'false' }}"
+                                title="{{ $isSectionExpanded ? 'Clic para contraer sección' : 'Clic para desplegar sección' }}"
+                                onclick="window.togglePrioritySection('{{ $sectionKey }}')"
+                                onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.togglePrioritySection('{{ $sectionKey }}');}">
                                 @if ($canEditPriorities)
                                     <td class="col-select no-print" style="{{ $sectionStyle }} border-right: none; padding: 0;"></td>
                                 @endif
                                 <td colspan="{{ $tableVisibleCols }}"
-                                    style="{{ $sectionStyle }} text-align: center; padding: 10px 14px; font-weight: 800; font-size: 15px; letter-spacing: 1.5px; text-transform: uppercase;">
-                                    {{ $sectionTitle }}
+                                    class="week-section-divider-cell"
+                                    style="{{ $sectionStyle }}">
+                                    <div class="week-section-divider-inner">
+                                        <span class="section-toggle-chevron no-print" aria-hidden="true">
+                                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round">
+                                                <polyline points="6 9 12 15 18 9"></polyline>
+                                            </svg>
+                                        </span>
+                                        <span class="week-section-title">{{ $sectionTitle }}</span>
+                                        <span class="week-section-count-badge no-print">
+                                            {{ $sectionOtCount }} {{ $sectionOtCount === 1 ? 'OT' : 'OTs' }}
+                                        </span>
+                                    </div>
                                 </td>
                             </tr>
                         @endif
@@ -298,8 +339,9 @@ if (!function_exists('safeDateParseDisplay')) {
                                     'hasCastingPfc' => $hasCastingPfc,
                                 ];
                             @endphp
-                            <tr class="pm-table-row {{ $isInactive ? 'is-inactive-ot' : '' }}"
+                            <tr class="pm-table-row {{ $isInactive ? 'is-inactive-ot' : '' }} {{ $showSectionDividers && !$isSectionExpanded ? 'is-section-collapsed' : '' }}"
                                 data-ot-id="{{ $wo->id }}" data-is-inactive="{{ $isInactive ? '1' : '0' }}"
+                                @if ($showSectionDividers) data-section="{{ $sectionKey }}" @endif
                                 style="background-color: {{ $rowColor }};">
                                 @if ($canEditPriorities)
                                     <td class="col-select no-print text-center">

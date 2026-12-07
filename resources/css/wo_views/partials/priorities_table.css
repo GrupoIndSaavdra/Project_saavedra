@@ -365,3 +365,80 @@ tr.row-selected-delete td {
     color: #7f1d1d !important;
     font-weight: 700;
 }
+
+/* ── Encabezados de Sección Desplegables (Acordeón) ─────────────── */
+tr.week-section-divider {
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: filter 0.16s ease;
+}
+
+tr.week-section-divider:hover {
+    filter: brightness(1.07);
+}
+
+tr.week-section-divider:focus-visible {
+    outline: 2px solid #0a8504;
+    outline-offset: -2px;
+}
+
+tr.week-section-divider td.week-section-divider-cell {
+    text-align: center;
+    padding: 10px 14px !important;
+    font-weight: 800 !important;
+    font-size: 14.5px;
+    letter-spacing: 1.4px;
+    text-transform: uppercase;
+}
+
+.week-section-divider-inner {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+}
+
+.section-toggle-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.14);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease;
+    flex-shrink: 0;
+}
+
+tr.week-section-divider[data-section="unassigned"] .section-toggle-chevron {
+    background: rgba(15, 23, 42, 0.08);
+}
+
+tr.week-section-divider.is-collapsed .section-toggle-chevron {
+    transform: rotate(-90deg);
+}
+
+.week-section-count-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    flex-shrink: 0;
+}
+
+tr.week-section-divider[data-section="unassigned"] .week-section-count-badge {
+    background: rgba(15, 23, 42, 0.09);
+    border-color: rgba(15, 23, 42, 0.18);
+    color: #1e293b;
+}
+
+tr.pm-table-row.is-section-collapsed {
+    display: none;
+}
