@@ -1823,8 +1823,33 @@ class WOController extends Controller
         // Flag para indicar si la clase lleva el proceso Soldadura PTA activo.
         // Se usa en el frontend para decidir si montar la PTACardComponent.
         $hasPTA = false;
-        if ($class->procesos && $class->procesos->soldaduraPTA != 0) {
-            $hasPTA = true;
+        if ($class->procesos) {
+            if ($class->procesos->soldaduraPTA != 0) {
+                $hasPTA = true;
+            } else {
+                $baseType = $class->getBaseType();
+                $ptaCapableTypes = ['Bombillo', 'Molde', 'Corona', 'Obturador', 'Fondo'];
+                if (in_array($baseType, $ptaCapableTypes, true)) {
+                    $allProcs = [
+                        'cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion',
+                        'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA',
+                        'rectificado', 'asentado', 'calificado', 'acabadoBombillo',
+                        'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado',
+                        'offSet', 'palomas', 'rebajes', 'grabado', 'operacionEquipo',
+                        'embudoCM', 'primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo',
+                    ];
+                    $anyActive = false;
+                    foreach ($allProcs as $pCol) {
+                        if (($class->procesos->$pCol ?? 0) != 0) {
+                            $anyActive = true;
+                            break;
+                        }
+                    }
+                    if (! $anyActive) {
+                        $hasPTA = true;
+                    }
+                }
+            }
         }
         $array[$class->nombre]['hasPTA'] = $hasPTA;
     }
@@ -1842,8 +1867,10 @@ class WOController extends Controller
         $baseType = $class->getBaseType();
         switch ($baseType) {
             case 'Bombillo':
+                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                break;
             case 'Molde':
-                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                 break;
             case 'Corona':
                 $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
@@ -1872,7 +1899,7 @@ class WOController extends Controller
         $soldaduraBand = false;
         if ($processesFounded) {
             // Fallback: if all relevant processes are 0 (legacy data saved with wrong JS keys),
-            // treat all processes in the expected list as active.
+            // treat the standard processes for the class (or any with registered pieces) as active.
             $anyActive = false;
             foreach ($processesInOrder as $p) {
                 if ($processesFounded[$p] != 0) {
@@ -1880,6 +1907,12 @@ class WOController extends Controller
                     break;
                 }
             }
+
+            $defaultFallbackProcesses = match ($baseType) {
+                'Bombillo' => ['cepillado', 'desbaste_exterior', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad'],
+                'Molde' => ['cepillado', 'desbaste_exterior', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades'],
+                default => $processesInOrder,
+            };
 
             foreach ($processesInOrder as $process) {
                 $field = $process == 'operacionEquipo' ? ['1 operacion', '2 operacion'] : [$process];
@@ -1899,10 +1932,11 @@ class WOController extends Controller
                     $pieces = $this->getPieces($class, $processName, $piecesBadData);
 
                     // Decidir si está activo:
-                    // 1. Si hay al menos un proceso configurado (>0 en la BD), usamos la configuración de la BD.
-                    // 2. Si no hay configuración (todo en 0), solo lo mostramos si tiene piezas registradas (total > 0).
+                    // 1. Si hay al menos un proceso configurado (!= 0 en la BD), usamos la configuración de la BD.
+                    // 2. Si no hay configuración (todo en 0), mostramos el flujo estándar de la clase o cualquier proceso con piezas registradas.
                     $dbActive = $processesFounded->$process != 0;
-                    $isActive = $anyActive ? $dbActive : ($pieces['total'] > 0);
+                    $isDefaultFallback = in_array($process, $defaultFallbackProcesses, true);
+                    $isActive = $anyActive ? $dbActive : ($isDefaultFallback || $pieces['total'] > 0);
 
                     if ($isActive) {
                         if (str_contains($process, 'soldadura') && $soldaduraBand) { // Verificar si soldadura o soldadura PTA ya fueron insertadas
@@ -2916,8 +2950,10 @@ class WOController extends Controller
             $baseType = $clase->getBaseType();
             switch ($baseType) {
                 case 'Bombillo':
+                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                    break;
                 case 'Molde':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                     break;
                 case 'Corona':
                     $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
@@ -3277,8 +3313,12 @@ class WOController extends Controller
             if (str_contains($key, 'Soldadura')) {
                 if (! $bandSold) {
                     $bandSold = true;
-                    foreach (['Soldadura', 'Soldadura PTA'] as $processSold) {
-                        $counterRejected += array_key_exists($processSold, $arrayProcesses) ? $arrayProcesses[$processSold]['pieces']['bad'] : 0;
+                    if (array_key_exists('Soldadura y Soldadura PTA', $arrayProcesses)) {
+                        $counterRejected += $arrayProcesses['Soldadura y Soldadura PTA']['pieces']['bad'];
+                    } else {
+                        foreach (['Soldadura', 'Soldadura PTA'] as $processSold) {
+                            $counterRejected += array_key_exists($processSold, $arrayProcesses) ? $arrayProcesses[$processSold]['pieces']['bad'] : 0;
+                        }
                     }
                 }
             } else { // Sumar las piezas rechazadas del proceso actual
@@ -3286,11 +3326,16 @@ class WOController extends Controller
             }
 
             //Sumar las piezas buenas de los procesos
-            if (($key == 'Soldadura' || $key == 'Soldadura PTA')) {
+            if ($key == 'Soldadura y Soldadura PTA') {
+                $total = $process['pieces']['good'];
+                $text = 'No se puede finalizar el pedido porque las piezas no se han completado en las soldaduras';
+            } elseif (($key == 'Soldadura' || $key == 'Soldadura PTA')) {
                 if (array_key_exists('Soldadura', $arrayProcesses) && array_key_exists('Soldadura PTA', $arrayProcesses)) {
                     foreach (['Soldadura', 'Soldadura PTA'] as $processSold) {
                         $total += array_key_exists($processSold, $arrayProcesses) ? $arrayProcesses[$processSold]['pieces']['good'] : 0;
                     }
+                } else {
+                    $total = $process['pieces']['good'];
                 }
                 $text = 'No se puede finalizar el pedido porque las piezas no se han completado en las soldaduras';
             } else {
@@ -3356,6 +3401,39 @@ class WOController extends Controller
     }
 
     /**
+     * Evalúa si una pieza individual está en estado válido/bueno según las reglas de proceso y liberación.
+     *
+     * @param  Pieza|null  $piece
+     */
+    private function evaluatePieceStatus($piece, string $pName): bool
+    {
+        if (! $piece) {
+            return false;
+        }
+
+        $lib = (int) $piece->liberacion;
+        $err = (string) ($piece->error ?? 'Ninguno');
+
+        if ($pName === 'Soldadura PTA') {
+            if (in_array($lib, [2, 4, 5], true)) {
+                return false;
+            }
+            if (in_array($lib, [1, 3], true)) {
+                return true;
+            }
+
+            // liberacion == 0: solo Fundicion bloquea en PTA
+            return ! in_array($err, ['Fundicion', 'Fundición'], true);
+        }
+
+        if (in_array($lib, [1, 3], true)) {
+            return true;
+        }
+
+        return $lib === 0 && $err === 'Ninguno';
+    }
+
+    /**
      * @param  mixed  $class
      * @param  string  $processName
      * @param  array  $piecesBadData
@@ -3396,75 +3474,43 @@ class WOController extends Controller
                     $pares = true;
                     preg_match('/^\d+/', $piece->n_pieza, $noSet);
                     $noSet = $noSet[0];
+                    $setKey = $pName.'_'.$noSet;
 
-                    if (! in_array($noSet, $setStoredParts)) {
-                        $setStoredParts[] = $noSet;
+                    if (! in_array($setKey, $setStoredParts, true)) {
+                        $setStoredParts[] = $setKey;
 
                         // ── 0 queries: buscar H/M desde el mapa en memoria ──
                         $pFemale = $piecesMap->get($noSet.'H');
                         $pMale = $piecesMap->get($noSet.'M');
 
                         if ($pFemale && $pMale) {
-                            if ($pFemale->liberacion == 0) {
-                                if ($pFemale->error === 'Ninguno' && $pMale->error === 'Ninguno') {
-                                    array_push($piecesArray['good'], $pFemale, $pMale);
-                                } else {
-                                    if ($processName === 'Soldadura PTA') {
-                                        if (in_array($pFemale->error, ['Fundicion', 'Fundición']) || in_array($pMale->error, ['Fundicion', 'Fundición'])) {
-                                            array_push($piecesArray['bad'], $pFemale, $pMale);
-                                            if (in_array($pFemale->error, ['Fundicion', 'Fundición'])) {
-                                                array_push($piecesBadData, $this->getBadPiecesData($pFemale, null, '- - - ', $usersCache));
-                                            }
-                                            if (in_array($pMale->error, ['Fundicion', 'Fundición'])) {
-                                                array_push($piecesBadData, $this->getBadPiecesData($pMale, null, '- - - ', $usersCache));
-                                            }
-                                        } else {
-                                            array_push($piecesArray['good'], $pFemale, $pMale);
-                                        }
-                                    } else {
-                                        array_push($piecesArray['bad'], $pFemale, $pMale);
-                                        if ($pFemale->error !== 'Ninguno') {
-                                            array_push($piecesBadData, $this->getBadPiecesData($pFemale, null, '- - - ', $usersCache));
-                                        }
-                                        if ($pMale->error !== 'Ninguno') {
-                                            array_push($piecesBadData, $this->getBadPiecesData($pMale, null, '- - - ', $usersCache));
-                                        }
-                                    }
-                                }
-                            } elseif ($pFemale->liberacion == 1) {
+                            $fGood = $this->evaluatePieceStatus($pFemale, $pName);
+                            $mGood = $this->evaluatePieceStatus($pMale, $pName);
+
+                            if ($fGood && $mGood) {
                                 array_push($piecesArray['good'], $pFemale, $pMale);
                             } else {
                                 array_push($piecesArray['bad'], $pFemale, $pMale);
-                                $piecesBadData[] = $this->getBadPiecesData($pFemale, $pFemale->error !== 'Ninguno' ? null : 'Rechazada', '- - - ', $usersCache);
-                                $piecesBadData[] = $this->getBadPiecesData($pMale, $pMale->error !== 'Ninguno' ? null : 'Rechazada', '- - - ', $usersCache);
+                                if (! $fGood) {
+                                    $label = ($pFemale->error !== 'Ninguno' && ! ((int) $pFemale->liberacion === 2 && $pFemale->error === 'Ninguno')) ? null : 'Rechazada';
+                                    $piecesBadData[] = $this->getBadPiecesData($pFemale, $label, '- - - ', $usersCache);
+                                }
+                                if (! $mGood) {
+                                    $label = ($pMale->error !== 'Ninguno' && ! ((int) $pMale->liberacion === 2 && $pMale->error === 'Ninguno')) ? null : 'Rechazada';
+                                    $piecesBadData[] = $this->getBadPiecesData($pMale, $label, '- - - ', $usersCache);
+                                }
                             }
                         } else {
                             $incompletePiece = $pFemale ?? $pMale;
-                            if ($incompletePiece && $incompletePiece->liberacion == 2) {
+                            if ($incompletePiece && in_array((int) $incompletePiece->liberacion, [2, 4, 5], true)) {
                                 array_push($piecesArray['bad'], $incompletePiece, $incompletePiece);
-                                $piecesBadData[] = $this->getBadPiecesData($incompletePiece, 'Rechazada', '- - - ', $usersCache);
+                                $piecesBadData[] = $this->getBadPiecesData($incompletePiece, $incompletePiece->error !== 'Ninguno' ? null : 'Rechazada', '- - - ', $usersCache);
                             }
                         }
                     }
                 } else {
                     $pares = false;
-                    if ($piece->liberacion == 0) {
-                        if ($piece->error === 'Ninguno') {
-                            array_push($piecesArray['good'], $piece);
-                        } else {
-                            if ($processName === 'Soldadura PTA') {
-                                if (in_array($piece->error, ['Fundicion', 'Fundición'])) {
-                                    array_push($piecesArray['bad'], $piece);
-                                    $piecesBadData[] = $this->getBadPiecesData($piece, null, '- - - ', $usersCache);
-                                } else {
-                                    array_push($piecesArray['good'], $piece);
-                                }
-                            } else {
-                                array_push($piecesArray['bad'], $piece);
-                                $piecesBadData[] = $this->getBadPiecesData($piece, null, '- - - ', $usersCache);
-                            }
-                        }
-                    } elseif ($piece->liberacion == 1) {
+                    if ($this->evaluatePieceStatus($piece, $pName)) {
                         array_push($piecesArray['good'], $piece);
                     } else {
                         array_push($piecesArray['bad'], $piece);

@@ -451,7 +451,9 @@ class Dashboard {
         }
         let completedPieces;
         let lastProcess = Object.keys(classArray["processes"])[Object.keys(classArray["processes"]).length - 1];
-        if (lastProcess == "Soldadura PTA" || lastProcess == "Soldadura") {
+        if (lastProcess === "Soldadura y Soldadura PTA") {
+            completedPieces = classArray["processes"][lastProcess]["pieces"]["good"];
+        } else if (lastProcess == "Soldadura PTA" || lastProcess == "Soldadura") {
             // Si ultimo proceso es Soldadura o Soldadura PTA
             let otherProcess = lastProcess == "Soldadura PTA" ? "Soldadura" : "Soldadura PTA";
             // Si se incluyen los dos procesos en la clase, sumar las piezas buenas
