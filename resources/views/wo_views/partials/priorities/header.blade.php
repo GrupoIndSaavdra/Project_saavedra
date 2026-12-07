@@ -20,11 +20,7 @@
             : $fallback;
     @endphp
     <div class="header-week">
-        @if (($weekRange ?? '') === 'current_future')
-            <h2>SEM {{ $hdrCurrentWeek }} → FUTURAS</h2>
-        @elseif(($weekRange ?? '') === 'current_past')
-            <h2>SEMANAS {{ $hdrCurrentWeek }}-1</h2>
-        @elseif ($hdrStart && $hdrEnd && $hdrStart['code'] === $hdrEnd['code'])
+        @if ($hdrStart && $hdrEnd && $hdrStart['code'] === $hdrEnd['code'])
             <h2>SEMANA {{ $fmtHdrPart($hdrStart, '') }}</h2>
         @elseif($hdrStart || $hdrEnd)
             <h2>SEMANAS {{ $fmtHdrPart($hdrStart, '1') }} – {{ $fmtHdrPart($hdrEnd, '53') }}</h2>

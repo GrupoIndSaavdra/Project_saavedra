@@ -31,6 +31,24 @@ function exportTableToExcel(tableID, filename = '') {
     var thead = originalThead.cloneNode(true);
     var tbody = originalTbody.cloneNode(true);
 
+    // 2.5 Determinar secciones a exportar cuando no hay filtros activos
+    var targetSections = null;
+    if (typeof window.getPriorityExportSections === 'function') {
+        targetSections = window.getPriorityExportSections();
+    } else {
+        var originalDividers = originalTbody.querySelectorAll('tr.week-section-divider');
+        if (originalDividers.length > 0) {
+            var expandedSecs = [];
+            originalDividers.forEach(function(div) {
+                if (div.getAttribute('data-expanded') === 'true') {
+                    var s = div.getAttribute('data-section');
+                    if (s) expandedSecs.push(s);
+                }
+            });
+            targetSections = expandedSecs.length > 0 ? expandedSecs : ['current_future'];
+        }
+    }
+
     // 3. Eliminar elementos interactivos y columnas no imprimibles
     thead.querySelectorAll('.no-print, .col-drag, .col-select').forEach(function(el) {
         el.remove();
@@ -38,6 +56,36 @@ function exportTableToExcel(tableID, filename = '') {
     tbody.querySelectorAll('.no-print, .cell-drag, .col-select, tr.week-section-divider').forEach(function(el) {
         el.remove();
     });
+
+    // Filtrar filas por secciones desplegadas (o fallback 'current_future') cuando no hay filtros activos
+    if (Array.isArray(targetSections)) {
+        tbody.querySelectorAll('tr.pm-table-row').forEach(function(tr) {
+            var rowSec = tr.getAttribute('data-section');
+            if (rowSec && targetSections.indexOf(rowSec) === -1) {
+                tr.remove();
+            }
+        });
+    }
+
+    tbody.querySelectorAll('tr.is-section-collapsed').forEach(function(tr) {
+        tr.classList.remove('is-section-collapsed');
+        tr.style.display = '';
+    });
+
+    // Renumerar la columna Nº secuencialmente según las filas exportadas
+    var exportRowIndex = 1;
+    tbody.querySelectorAll('tr.pm-table-row').forEach(function(tr) {
+        var numCell = tr.querySelector('.cell-row-num') || tr.querySelector('td');
+        if (numCell) {
+            numCell.textContent = String(exportRowIndex++);
+        }
+    });
+
+    if (tbody.querySelectorAll('tr.pm-table-row').length === 0 && tbody.querySelectorAll('tr').length === 0) {
+        var emptyTr = document.createElement('tr');
+        emptyTr.innerHTML = '<td colspan="16" style="background-color:#ffffff; color:#dc2626; font-weight:bold; text-align:center; padding:16px;">No hay Órdenes de Trabajo en los apartados seleccionados.</td>';
+        tbody.appendChild(emptyTr);
+    }
 
     // 4. Limpiar cualquier atributo o estilo de height y rowspan que deforme o colapse filas en Excel
     thead.querySelectorAll('th, td, tr').forEach(function(el) {
