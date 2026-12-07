@@ -240,6 +240,21 @@ class ProcessesController extends Controller
 
     public function getDefaultProcessesByClass(string $className): ?array
     {
+        // 1. Fuente oficial: catálogo normalizado en BD (solo procesos activos con cotas)
+        $cat = \App\Models\CatalogoClase::resolveByNombre($className);
+        if ($cat && $cat->procesos && $cat->procesos->isNotEmpty()) {
+            $withCotas = $cat->procesos
+                ->where('activo', true)
+                ->where('tiene_cotas', true)
+                ->pluck('nombre_display')
+                ->values()
+                ->all();
+            if (! empty($withCotas)) {
+                return $withCotas;
+            }
+        }
+
+        // 2. Fallback para registros legacy o despliegue sin migración
         $baseType = Clase::normalizeClassName($className);
 
         return match ($baseType) {

@@ -454,6 +454,9 @@ class WOController extends Controller
                         $class = new Clase();
                         $class->id_ot = $ot->id;
                         $class->nombre = $nombre;
+                        if (\Illuminate\Support\Facades\Schema::hasColumn('clases', 'catalogo_clase_id')) {
+                            $class->catalogo_clase_id = \App\Models\CatalogoClase::resolveByNombre($nombre)?->id;
+                        }
                         $class->pedido = $cantidad;
                         $class->piezas = $cantidad;
                         $class->tamanio = 'Chico';
@@ -497,6 +500,8 @@ class WOController extends Controller
         $finalMsg = $successMsg.' '.implode(' ', $details);
 
         $redirect = redirect()->route('createMasterWO', ['mode' => 'modify', 'ot_id' => $ot->id])->with('success', $finalMsg);
+
+        \App\Models\CatalogoClase::clearCache();
 
         if (count($failedDeletes) > 0) {
             $redirect->with('error', 'No se pudieron eliminar las siguientes clases porque ya tienen piezas o metas registradas: '.implode(', ', $failedDeletes));
@@ -656,6 +661,7 @@ class WOController extends Controller
             $affectedClasses = Clase::whereIn('id_ot', $otIds)->update(['finalizada' => 2]);
 
             DB::commit();
+            \App\Models\CatalogoClase::clearCache();
 
             return response()->json([
                 'success' => true,
@@ -897,6 +903,7 @@ class WOController extends Controller
                 ->update(['finalizada' => 0]);
 
             DB::commit();
+            \App\Models\CatalogoClase::clearCache();
 
             return response()->json([
                 'success' => true,
@@ -1184,6 +1191,7 @@ class WOController extends Controller
 
                 // 6. Ocultar la OT (actualizar clases a finalizada = 3) sin borrar ningún registro
                 Clase::where('id_ot', '=', $ot->id, 'and')->update(['finalizada' => 3]);
+                \App\Models\CatalogoClase::clearCache();
 
                 // 7. Registrar en SystemLog
                 SystemLog::create([

@@ -103,21 +103,40 @@ class tiemposProduccionController extends Controller
             case 'Fondo':
             case 'Embudo':
             case 'Candado Obturador':
-                return ['Operacion Equipo' => 24, 'Soldadura' => 30, 'Soldadura PTA' => 15];
+                $baseTimes = ['Operacion Equipo' => 24, 'Soldadura' => 30, 'Soldadura PTA' => 15, 'Embudo CM' => 24];
+                break;
             case 'Corona':
-                return ['Cepillado' => 35, 'Desbaste Exterior' => 26, 'Primera Operacion' => 24, 'Segunda Operacion' => 24, 'Soldadura' => 24, 'Soldadura PTA' => 24, 'Rectificado' => 12, 'Asentado' => 20, 'Calificado' => 22, 'Acabado Bombillo' => 15];
+                $baseTimes = ['Cepillado' => 35, 'Desbaste Exterior' => 26, 'Primera Operacion' => 24, 'Segunda Operacion' => 24, 'Soldadura' => 24, 'Soldadura PTA' => 24, 'Rectificado' => 12, 'Asentado' => 20, 'Calificado' => 22, 'Acabado Bombillo' => 15];
+                break;
             case 'Plato':
-                return ['Barreno Maniobra' => 15, 'Operacion Equipo' => 24];
+                $baseTimes = ['Barreno Maniobra' => 15, 'Operacion Equipo' => 24];
+                break;
             case 'Cabeza de Soplo':
-                return match ($class->tamanio) {
+                $baseTimes = match ($class->tamanio) {
                     'Chico' => ['Primera Operacion Cabeza Soplo' => 24, 'Segunda Operacion Cabeza Soplo' => 24],
                     'Mediano' => ['Primera Operacion Cabeza Soplo' => 28, 'Segunda Operacion Cabeza Soplo' => 28],
                     'Grande' => ['Primera Operacion Cabeza Soplo' => 32, 'Segunda Operacion Cabeza Soplo' => 32],
                     default => ['Primera Operacion Cabeza Soplo' => 24, 'Segunda Operacion Cabeza Soplo' => 24],
                 };
+                break;
             default:
-                return null;
+                $baseTimes = [];
+                break;
         }
+
+        // Asegurar tiempos estándar por defecto para procesos asignados en la plantilla del catálogo
+        if (method_exists($class, 'resolveCatalogoClase')) {
+            $cat = $class->resolveCatalogoClase();
+            if ($cat && $cat->procesos && $cat->procesos->isNotEmpty()) {
+                foreach ($cat->procesos->where('activo', true) as $catProc) {
+                    if (! isset($baseTimes[$catProc->nombre_display])) {
+                        $baseTimes[$catProc->nombre_display] = 20;
+                    }
+                }
+            }
+        }
+
+        return ! empty($baseTimes) ? $baseTimes : null;
     }
 
     /**
