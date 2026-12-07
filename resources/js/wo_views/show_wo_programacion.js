@@ -699,8 +699,25 @@ function createSelectOrInput(element, attributesArray, nameInput) {
 // ────────────────────────────────────────
 // Procesos / Casillas (Panel derecho)
 // ────────────────────────────────────────
+function resolveTemplateProcesses(className) {
+    if (!className || !window.ClaseProcesosTemplates) return null;
+    const raw = String(className).trim();
+    const upper = raw.toUpperCase();
+    const withoutPrefix = upper.replace(/^\d+\s*-\s*/, '').trim();
+    const templates = window.ClaseProcesosTemplates;
+
+    if (Array.isArray(templates[raw])) return templates[raw];
+    if (Array.isArray(templates[upper])) return templates[upper];
+    if (Array.isArray(templates[withoutPrefix])) return templates[withoutPrefix];
+    return null;
+}
+
 function isClassWithProcesses(className) {
     if (!className) return false;
+    const tpl = resolveTemplateProcesses(className);
+    if (tpl !== null) {
+        return tpl.length > 0;
+    }
     let clLower = className.toLowerCase();
     let isExcluded = (window.FundicionProcessExcluded || []).some(ext => clLower.includes(ext));
     if (isExcluded) return false;
@@ -733,9 +750,24 @@ function get_operationsArray(className) {
     let operationsArray = [];
     if (!isClassWithProcesses(className)) return [[], []];
 
+    const tpl = resolveTemplateProcesses(className);
+    if (tpl !== null && tpl.length > 0) {
+        tpl.forEach(p => {
+            operations.push(p.clave_columna === "operacionEquipo" ? "1ra y 2da Operación Equipo" : p.nombre_display);
+            operationsArray.push(p.clave_columna);
+        });
+        return [operations, operationsArray];
+    }
+
     let clLower = (className || "").toLowerCase();
 
-    if (clLower.includes("bombillo") || clLower.includes("molde")) {
+    if (clLower.includes("candado")) {
+        operations = ["1ra y 2da Operación Equipo"];
+        operationsArray = ["operacionEquipo"];
+    } else if (clLower.includes("plato")) {
+        operations = ["Barreno Maniobra", "1ra y 2da Operación Equipo"];
+        operationsArray = ["barreno_maniobra", "operacionEquipo"];
+    } else if (clLower.includes("bombillo") || clLower.includes("molde")) {
         let labelName = clLower.includes("bombillo") ? "Bombillo" : "Molde";
         operations = ["Cepillado", "Desbaste exterior", "Revision Laterales", "1ra Operación", "Barreno maniobra", "2da Operación", "Soldadura", "Soldadura PTA", "Rectificado", "Asentado", "Calificado", "Acabado " + labelName, "Barreno profundidad", "Cavidades", "Copiado", "Offset", "Palomas", "Rebajes", "Grabado"];
         operationsArray = ["cepillado", "desbaste_exterior", "revision_laterales", "pOperacion", "barreno_maniobra", "sOperacion", "soldadura", "soldaduraPTA", "rectificado", "asentado", "calificado", "acabado" + labelName, "barreno_profundidad", "cavidades", "copiado", "offSet", "palomas", "rebajes", "grabado"];
@@ -745,18 +777,12 @@ function get_operationsArray(className) {
     } else if (clLower.includes("corona")) {
         operations = ["Cepillado", "Desbaste exterior", "1ra Operacion", "2da Operacion", "Soldadura", "Soldadura PTA", "Rectificado", "Asentado", "Calificado"];
         operationsArray = ["cepillado", "desbaste_exterior", "pOperacion", "sOperacion", "soldadura", "soldaduraPTA", "rectificado", "asentado", "calificado"];
-    } else if (clLower.includes("plato")) {
-        operations = ["Barreno Maniobra", "1ra y 2da Operación Equipo"];
-        operationsArray = ["barreno_maniobra", "operacionEquipo"];
     } else if (clLower.includes("embudo")) {
         operations = ["1ra y 2da Operación Equipo", "Embudo C.M."];
         operationsArray = ["operacionEquipo", "embudoCM"];
     } else if (clLower.includes("cabeza de soplo")) {
         operations = ["Primera Operacion", "Segunda Operacion"];
         operationsArray = ["primeraOperacionCabezaSoplo", "segundaOperacionCabezaSoplo"];
-    } else if (clLower.includes("candado")) {
-        operations = ["1ra y 2da Operación Equipo"];
-        operationsArray = ["operacionEquipo"];
     }
     return [operations, operationsArray];
 }

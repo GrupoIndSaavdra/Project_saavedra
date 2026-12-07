@@ -197,40 +197,45 @@ final class FundicionPaths
      */
     public static function getStandardMap(): array
     {
-        $clases = config('global_classes.clases', []);
+        $clases = \App\Models\CatalogoClase::getActiveIdNameMap();
+        if (empty($clases)) {
+            $clases = config('global_classes.clases', []);
+        }
+        ksort($clases, SORT_NUMERIC);
+
         $map = [];
         foreach ($clases as $id => $nombre) {
             if (empty(trim($nombre))) continue;
-            $nombreVal = trim(strtoupper($nombre));
+            $nombreVal = trim(mb_strtoupper($nombre, 'UTF-8'));
             $nombreOficial = "$id - $nombreVal";
             $map[$nombreVal] = $nombreOficial;
             $map[$nombreOficial] = $nombreOficial;
-            
-            // Variaciones comunes y plurales
+
+            // Variaciones comunes y plurales (sin sobrescribir entradas previas para preservar orden)
             if ($nombreVal === 'MOLDE') {
-                $map['MOLDES'] = $nombreOficial;
+                $map['MOLDES'] ??= $nombreOficial;
             }
             if ($nombreVal === 'FONDO') {
-                $map['FONDOS'] = $nombreOficial;
+                $map['FONDOS'] ??= $nombreOficial;
             }
             if ($nombreVal === 'BOMBILLO') {
-                $map['BOMBILLOS'] = $nombreOficial;
+                $map['BOMBILLOS'] ??= $nombreOficial;
             }
             if ($nombreVal === 'OBTURADOR') {
-                $map['OBTURADORES'] = $nombreOficial;
+                $map['OBTURADORES'] ??= $nombreOficial;
             }
             if (str_contains($nombreVal, 'GUÍA')) {
-                $map['GUIAS'] = $nombreOficial;
-                $map['GUÍAS'] = $nombreOficial;
-                $map['GUIA'] = $nombreOficial;
-                $map['GUÍA'] = $nombreOficial;
+                $map['GUIAS'] ??= $nombreOficial;
+                $map['GUÍAS'] ??= $nombreOficial;
+                $map['GUIA'] ??= $nombreOficial;
+                $map['GUÍA'] ??= $nombreOficial;
             }
             if (str_contains($nombreVal, 'PISTÓN')) {
-                $map['PISTONES'] = $nombreOficial;
-                $map['PISTON'] = $nombreOficial;
-                $map['PISTÓN'] = $nombreOficial;
+                $map['PISTONES'] ??= $nombreOficial;
+                $map['PISTON'] ??= $nombreOficial;
+                $map['PISTÓN'] ??= $nombreOficial;
             }
-            
+
             // Agregar versiones sin tildes para búsqueda flexible
             $sinTilde = str_replace(
                 ['Á', 'É', 'Í', 'Ó', 'Ú', 'Ü'],
@@ -238,7 +243,7 @@ final class FundicionPaths
                 $nombreVal
             );
             if ($sinTilde !== $nombreVal) {
-                $map[$sinTilde] = $nombreOficial;
+                $map[$sinTilde] ??= $nombreOficial;
             }
         }
 

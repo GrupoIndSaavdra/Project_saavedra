@@ -35,6 +35,7 @@ use App\Http\Controllers\RInternoSalidasController;
 use App\Http\Controllers\InspeccionVisualController;
 use App\Http\Controllers\InspeccionDimensionalController;
 use App\Http\Controllers\MaterialController;
+use App\Http\Controllers\CatalogoClasesProcesosController;
 /*
 |--------------------------------------------------------------------------
 | Web Routes
@@ -938,6 +939,27 @@ Route::middleware(['auth', 'perfil:1,2,7,10'])
         Route::post('/', 'store')->name('store');
         Route::put('/{id}', 'update')->whereNumber('id')->name('update');
         Route::patch('/{id}/toggle', 'toggleStatus')->whereNumber('id')->name('toggle');
+    });
+
+/* ===========================
+   Catálogo de Clases y Procesos
+   Acceso: Master (1), Ingeniería (4), Diseño y Programación (5) y Sistemas (10 / 0).
+=========================== */
+Route::middleware(['auth', 'perfil:1,4,5,10'])
+    ->prefix('catalogo-clases-procesos')
+    ->controller(CatalogoClasesProcesosController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('catalogo.clases_procesos.index');
+
+        Route::post('/clases', 'storeClase')->name('catalogo.clases.store');
+        Route::put('/clases/{id}', 'updateClase')->whereNumber('id')->name('catalogo.clases.update');
+        Route::patch('/clases/{id}/toggle', 'toggleClase')->whereNumber('id')->name('catalogo.clases.toggle');
+        Route::delete('/clases/{id}', 'destroyClase')->whereNumber('id')->name('catalogo.clases.destroy');
+
+        Route::post('/procesos', 'storeProceso')->name('catalogo.procesos.store');
+        Route::put('/procesos/{id}', 'updateProceso')->whereNumber('id')->name('catalogo.procesos.update');
+        Route::patch('/procesos/{id}/toggle', 'toggleProceso')->whereNumber('id')->name('catalogo.procesos.toggle');
+        Route::delete('/procesos/{id}', 'destroyProceso')->whereNumber('id')->name('catalogo.procesos.destroy');
     });
 
 /*

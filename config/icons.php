@@ -51,6 +51,8 @@ return [
     */
     'liberar' => 'images/Color_Icons/Generales/Liberar.png',
     'rechazar' => 'images/Color_Icons/Generales/Rechazar.png',
+    'activar' => 'images/Color_Icons/Generales/activar.png',
+    'inactivar' => 'images/Color_Icons/Generales/inactivar.png',
     'eliminar' => 'images/Color_Icons/Generales/delete.png',
     'cancelar' => 'images/Light_Icons/Cancelar-Light.png',
     'quitar' => 'images/Color_Icons/Generales/quitar.png',
