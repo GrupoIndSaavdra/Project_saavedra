@@ -13,9 +13,12 @@ use App\Models\Pieza;
 use App\Models\PreOrdenFundicion;
 use App\Models\Procesos;
 use App\Models\RDimensional;
+use App\Models\RDimensionalPdf;
 use App\Models\RemisionOt;
 use App\Models\RInternoSalida;
+use App\Models\RInternoSalidaPdf;
 use App\Models\RVisual;
+use App\Models\RVisualPdf;
 use App\Models\ScarModelo;
 use App\Models\TratamientoTermico;
 use Illuminate\Http\Request;
@@ -43,6 +46,8 @@ class PriorityDocumentsController extends Controller
         'DOCUMENTACION_GIS/REMISIONES',
         'DOCUMENTACION_GIS/CERTIFICADOS_FUNDICION',
         'DOCUMENTACION_GIS/REPORTES_INTERNOS_SALIDAS',
+        'DOCUMENTACION_GIS/REPORTES_DIMENSIONALES',
+        'DOCUMENTACION_GIS/REPORTES_VOLUMETRICOS',
         'DOCUMENTACION_GIS/PROGRAMAS_MAQUINADOS',
         'DOCUMENTACION_GIS/PROGRAMAS_SOLDADURA_PTA',
     ];
@@ -58,7 +63,14 @@ class PriorityDocumentsController extends Controller
     {
         abort_unless(in_array((string) $request->user()->perfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true), 403);
 
-        return response()->json(['success' => true, 'ot' => $ot->id, 'sections' => $this->documentSections($ot)]);
+        $ot->loadMissing(['moldura', 'clases']);
+
+        return response()->json([
+            'success' => true,
+            'ot' => $ot->id,
+            'classes' => $this->orderedClassLabels($ot),
+            'sections' => $this->documentSections($ot),
+        ]);
     }
 
     private function documentSections(Orden_trabajo $ot, bool $allVersions = false): array
@@ -108,12 +120,13 @@ class PriorityDocumentsController extends Controller
             $type = $item['key'];
             $title = $item['title'];
             $required = $item['required'];
+            $groupByClass = ! in_array($type, ['orden_trabajo', 'piezas'], true);
 
             try {
                 $files = match ($type) {
                     'orden_trabajo' => $this->workOrderPdf($ot),
                     'maquinados' => $this->drawings($ot, 'maquinados'),
-                    'fundicion' => $this->mergeUniqueFiles($this->drawings($ot, 'fundicion'), $fundicionBuckets['fundicion']),
+                    'fundicion' => $this->mergeUniqueFiles($ot, $this->drawings($ot, 'fundicion'), $fundicionBuckets['fundicion']),
                     'preordenes' => $this->preordenesFiles($ot, $fundicionBuckets['preordenes']),
                     'liberacion_modelo' => $this->liberacionFiles($ot, $fundicionBuckets['liberacion_modelo']),
                     'rechazo_modelo' => $this->rechazoFiles($ot, $fundicionBuckets['rechazo_modelo']),
@@ -131,10 +144,27 @@ class PriorityDocumentsController extends Controller
                     default => [],
                 };
 
+                if ($groupByClass && $files !== []) {
+                    $files = array_map(function (array $file) use ($ot): array {
+                        $file['class'] = $this->resolveClassLabel($ot, $file['class'] ?? null);
+                        if (! empty($file['previous_versions']) && is_array($file['previous_versions'])) {
+                            $file['previous_versions'] = array_map(function (array $version) use ($ot): array {
+                                $version['class'] = $this->resolveClassLabel($ot, $version['class'] ?? null);
+
+                                return $version;
+                            }, $file['previous_versions']);
+                        }
+
+                        return $file;
+                    }, $files);
+                    $files = $this->sortFilesForOrder($ot, $files);
+                }
+
                 $sections[] = [
                     'key' => $type,
                     'title' => $title,
                     'required' => $required,
+                    'group_by_class' => $groupByClass,
                     'files' => $files,
                     'error' => null,
                 ];
@@ -149,6 +179,7 @@ class PriorityDocumentsController extends Controller
                     'key' => $type,
                     'title' => $title,
                     'required' => $required,
+                    'group_by_class' => $groupByClass,
                     'files' => [],
                     'error' => 'No se pudo consultar esta sección. Vuelve a intentarlo.',
                 ];
@@ -564,8 +595,9 @@ class PriorityDocumentsController extends Controller
                         $detail = 'Documento · '.$ownerLabel;
                     }
 
-                    // Deduplicar archivos espejados entre ALMACEN_FUNDICION y CALIDAD_FUNDICION
-                    $dedupeKey = $bucket.'|'.strtolower($name);
+                    // Deduplicar archivos espejados entre ALMACEN_FUNDICION y CALIDAD_FUNDICION conservando cada clase
+                    $resolvedClass = $this->resolveClassLabel($ot, $claseLabel);
+                    $dedupeKey = $bucket.'|'.$this->normalizeClassKey($resolvedClass, false).'|'.strtolower($name);
                     if (isset($seenKeys[$dedupeKey])) {
                         continue;
                     }
@@ -573,7 +605,7 @@ class PriorityDocumentsController extends Controller
 
                     $buckets[$bucket][] = [
                         'name' => $name,
-                        'class' => $claseLabel,
+                        'class' => $resolvedClass,
                         'detail' => $detail,
                         'available' => true,
                         'url' => URL::signedRoute('master.priorities.documents.open', [
@@ -585,7 +617,7 @@ class PriorityDocumentsController extends Controller
         }
 
         foreach ($buckets as $k => $list) {
-            $buckets[$k] = collect($list)->sortBy(['class', 'name'])->values()->all();
+            $buckets[$k] = $this->sortFilesForOrder($ot, $list);
         }
 
         return $buckets;
@@ -593,7 +625,12 @@ class PriorityDocumentsController extends Controller
 
     private function preordenesFiles(Orden_trabajo $ot, array $diskFiles): array
     {
-        $existingNames = array_flip(array_map(fn ($f) => strtolower($f['name']), $diskFiles));
+        $existingKeys = [];
+        foreach ($diskFiles as $f) {
+            $resolved = $this->resolveClassLabel($ot, $f['class'] ?? null);
+            $existingKeys[$this->normalizeClassKey($resolved, false).'|'.strtolower($f['name'])] = true;
+            $existingKeys['*|'.strtolower($f['name'])] = true;
+        }
         $records = PreOrdenFundicion::query()->where('ot', 'like', '%'.$ot->id.'%')->get();
 
         foreach ($records as $rec) {
@@ -601,10 +638,10 @@ class PriorityDocumentsController extends Controller
                 continue;
             }
             $fname = (string) ($rec->pdf_filename ?? '');
-            if ($fname === '' || isset($existingNames[strtolower($fname)])) {
+            if ($fname === '' || isset($existingKeys['*|'.strtolower($fname)])) {
                 continue;
             }
-            $existingNames[strtolower($fname)] = true;
+            $existingKeys['*|'.strtolower($fname)] = true;
             $diskFiles[] = [
                 'name' => $fname,
                 'class' => 'General',
@@ -614,12 +651,22 @@ class PriorityDocumentsController extends Controller
             ];
         }
 
-        return collect($diskFiles)->sortBy(['class', 'name'])->values()->all();
+        return $this->sortFilesForOrder($ot, $diskFiles);
     }
 
     private function liberacionFiles(Orden_trabajo $ot, array $diskFiles): array
     {
-        $existingNames = array_flip(array_map(fn ($f) => strtolower($f['name']), $diskFiles));
+        $existingKeys = [];
+        $existingGeneralNames = [];
+        foreach ($diskFiles as $f) {
+            $resolved = $this->resolveClassLabel($ot, $f['class'] ?? null);
+            $normClass = $this->normalizeClassKey($resolved, false);
+            $lowName = strtolower($f['name']);
+            $existingKeys[$normClass.'|'.$lowName] = true;
+            if ($normClass === 'GENERAL') {
+                $existingGeneralNames[$lowName] = true;
+            }
+        }
         $records = LiberacionModeloFundicion::query()
             ->where('ot', 'like', '%'.$ot->id.'%')
             ->where('decision', '!=', 'rechazar')
@@ -630,25 +677,42 @@ class PriorityDocumentsController extends Controller
                 continue;
             }
             $fname = (string) ($rec->pdf_filename ?? '');
-            if ($fname === '' || isset($existingNames[strtolower($fname)])) {
+            if ($fname === '') {
                 continue;
             }
-            $existingNames[strtolower($fname)] = true;
+            $resolvedClass = $this->resolveClassLabel($ot, $rec->tipo_modelo ?: 'General');
+            $normClass = $this->normalizeClassKey($resolvedClass, false);
+            $lowName = strtolower($fname);
+            $key = $normClass.'|'.$lowName;
+            if (isset($existingKeys[$key]) || ($normClass === 'GENERAL' && isset($existingGeneralNames[$lowName]))) {
+                continue;
+            }
+            $existingKeys[$key] = true;
             $diskFiles[] = [
                 'name' => $fname,
-                'class' => $rec->tipo_modelo ?: 'General',
+                'class' => $resolvedClass,
                 'detail' => 'Formato de liberación · Archivo no localizado en disco',
                 'available' => false,
                 'url' => null,
             ];
         }
 
-        return collect($diskFiles)->sortBy(['class', 'name'])->values()->all();
+        return $this->sortFilesForOrder($ot, $diskFiles);
     }
 
     private function rechazoFiles(Orden_trabajo $ot, array $diskFiles): array
     {
-        $existingNames = array_flip(array_map(fn ($f) => strtolower($f['name']), $diskFiles));
+        $existingKeys = [];
+        $existingGeneralNames = [];
+        foreach ($diskFiles as $f) {
+            $resolved = $this->resolveClassLabel($ot, $f['class'] ?? null);
+            $normClass = $this->normalizeClassKey($resolved, false);
+            $lowName = strtolower($f['name']);
+            $existingKeys[$normClass.'|'.$lowName] = true;
+            if ($normClass === 'GENERAL') {
+                $existingGeneralNames[$lowName] = true;
+            }
+        }
         $records = LiberacionModeloFundicion::query()
             ->where('ot', 'like', '%'.$ot->id.'%')
             ->where('decision', '=', 'rechazar', 'and')
@@ -659,40 +723,64 @@ class PriorityDocumentsController extends Controller
                 continue;
             }
             $fname = (string) ($rec->pdf_filename ?? '');
-            if ($fname === '' || isset($existingNames[strtolower($fname)])) {
+            if ($fname === '') {
                 continue;
             }
-            $existingNames[strtolower($fname)] = true;
+            $resolvedClass = $this->resolveClassLabel($ot, $rec->tipo_modelo ?: 'General');
+            $normClass = $this->normalizeClassKey($resolvedClass, false);
+            $lowName = strtolower($fname);
+            $key = $normClass.'|'.$lowName;
+            if (isset($existingKeys[$key]) || ($normClass === 'GENERAL' && isset($existingGeneralNames[$lowName]))) {
+                continue;
+            }
+            $existingKeys[$key] = true;
             $diskFiles[] = [
                 'name' => $fname,
-                'class' => $rec->tipo_modelo ?: 'General',
+                'class' => $resolvedClass,
                 'detail' => 'Formato de rechazo · Archivo no localizado en disco',
                 'available' => false,
                 'url' => null,
             ];
         }
 
-        return collect($diskFiles)->sortBy(['class', 'name'])->values()->all();
+        return $this->sortFilesForOrder($ot, $diskFiles);
     }
 
     private function scarFiles(Orden_trabajo $ot, array $diskFiles): array
     {
-        $existingNames = array_flip(array_map(fn ($f) => strtolower($f['name']), $diskFiles));
+        $existingKeys = [];
+        $existingGeneralNames = [];
+        foreach ($diskFiles as $f) {
+            $resolved = $this->resolveClassLabel($ot, $f['class'] ?? null);
+            $normClass = $this->normalizeClassKey($resolved, false);
+            $lowName = strtolower($f['name']);
+            $existingKeys[$normClass.'|'.$lowName] = true;
+            if ($normClass === 'GENERAL') {
+                $existingGeneralNames[$lowName] = true;
+            }
+        }
         $records = ScarModelo::query()->where('ot', 'like', '%'.$ot->id.'%')->get();
 
         foreach ($records as $rec) {
             if (! $this->isOrderFolder((string) $rec->ot, (string) $ot->id, true)) {
                 continue;
             }
+            $resolvedClass = $this->resolveClassLabel($ot, $rec->tipo_modelo ?: 'General');
+            $normClass = $this->normalizeClassKey($resolvedClass, false);
             foreach ([$rec->pdf_filename, $rec->pdf_firmado_filename] as $fname) {
                 $fname = (string) ($fname ?? '');
-                if ($fname === '' || isset($existingNames[strtolower($fname)])) {
+                if ($fname === '') {
                     continue;
                 }
-                $existingNames[strtolower($fname)] = true;
+                $lowName = strtolower($fname);
+                $key = $normClass.'|'.$lowName;
+                if (isset($existingKeys[$key]) || ($normClass === 'GENERAL' && isset($existingGeneralNames[$lowName]))) {
+                    continue;
+                }
+                $existingKeys[$key] = true;
                 $diskFiles[] = [
                     'name' => $fname,
-                    'class' => $rec->tipo_modelo ?: 'General',
+                    'class' => $resolvedClass,
                     'detail' => 'SCAR '.($rec->no_scar ?: '').' · Archivo no localizado en disco',
                     'available' => false,
                     'url' => null,
@@ -700,7 +788,7 @@ class PriorityDocumentsController extends Controller
             }
         }
 
-        return collect($diskFiles)->sortBy(['class', 'name'])->values()->all();
+        return $this->sortFilesForOrder($ot, $diskFiles);
     }
 
     private function tratamientosFiles(Orden_trabajo $ot, array $claseIds): array
@@ -828,17 +916,25 @@ class PriorityDocumentsController extends Controller
     private function rInternoSalidasFiles(Orden_trabajo $ot, bool $allVersions = false): array
     {
         $files = [];
-        $seenNames = [];
+        $seenPaths = [];
+        $seenClassNames = [];
 
         $reports = RInternoSalida::query()
-            ->where('ot_id', '=', $ot->id, 'and')
+            ->where('ot_id', '=', trim((string) $ot->id), 'and')
             ->get();
 
         foreach ($reports as $report) {
-            // Registrar todos los nombres existentes en BD para no duplicarlos con folderTreeFiles
-            foreach ($report->pdfs()->pluck('nombre_archivo') as $existingName) {
-                if ($existingName) {
-                    $seenNames[strtolower((string) $existingName)] = true;
+            $resolvedClass = $this->resolveClassLabel($ot, $report->clase ?: 'General');
+            $normClass = $this->normalizeClassKey($resolvedClass, false);
+
+            // Registrar rutas y (clase + nombre) existentes en BD para no duplicarlos con folderTreeFiles
+            foreach ($report->pdfs()->get(['ruta', 'nombre_archivo']) as $pdfRow) {
+                $path = strtolower(str_replace('\\', '/', (string) ($pdfRow->ruta ?? '')));
+                if ($path !== '') {
+                    $seenPaths[$path] = true;
+                }
+                if (! empty($pdfRow->nombre_archivo)) {
+                    $seenClassNames[$normClass.'|'.strtolower((string) $pdfRow->nombre_archivo)] = true;
                 }
             }
 
@@ -857,16 +953,27 @@ class PriorityDocumentsController extends Controller
             }
         }
 
-        foreach ($this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/REPORTES_INTERNOS_SALIDAS', 'r_interno_salidas', 'Reporte Interno de Salidas') as $extra) {
-            if (! isset($seenNames[strtolower($extra['name'])])) {
-                $files[] = $extra;
+        $diskExtras = [];
+        foreach ($this->folderTreeFiles($ot, 'DOCUMENTACION_GIS/REPORTES_INTERNOS_SALIDAS', 'r_interno_salidas', 'Reporte Interno de Salidas', $seenPaths) as $extra) {
+            $resolvedClass = $this->resolveClassLabel($ot, $extra['class'] ?? 'General');
+            $key = $this->normalizeClassKey($resolvedClass, false).'|'.strtolower($extra['name']);
+            if (isset($seenClassNames[$key])) {
+                continue;
             }
+            $extra['class'] = $resolvedClass;
+            $extra['registered_at'] = null;
+            $extra['date_source'] = 'Sin fecha verificable';
+            $diskExtras[] = $extra;
         }
 
-        return collect($files)->sortBy(['class', 'name'])->values()->all();
+        foreach ($this->groupDiskVersionedFiles($diskExtras) as $grouped) {
+            $files[] = $grouped;
+        }
+
+        return $this->sortFilesForOrder($ot, array_values($files));
     }
 
-    private function rInternoSalidaPdfFile(Orden_trabajo $ot, RInternoSalida $report, $pdf): array
+    private function rInternoSalidaPdfFile(Orden_trabajo $ot, RInternoSalida $report, RInternoSalidaPdf $pdf): array
     {
         $disk = Storage::disk('local');
         $path = str_replace('\\', '/', (string) ($pdf->ruta ?? ''));
@@ -893,7 +1000,7 @@ class PriorityDocumentsController extends Controller
 
         return [
             'name' => $name,
-            'class' => $report->clase ?: 'General',
+            'class' => $this->resolveClassLabel($ot, $report->clase ?: 'General'),
             'detail' => 'PDF generado · Versión '.($pdf->version ?? 1),
             'registered_at' => $pdf->created_at?->toISOString(),
             'date_source' => 'Creación de la versión PDF',
@@ -950,17 +1057,19 @@ class PriorityDocumentsController extends Controller
         return collect($files)->sortBy(['class', 'name'])->values()->all();
     }
 
-    private function mergeUniqueFiles(array $primary, array $secondary): array
+    private function mergeUniqueFiles(Orden_trabajo $ot, array $primary, array $secondary): array
     {
         $merged = [];
         foreach (array_merge($primary, $secondary) as $file) {
-            $k = strtolower($file['name'].'|'.($file['class'] ?? ''));
+            $resolvedClass = $this->resolveClassLabel($ot, $file['class'] ?? null);
+            $file['class'] = $resolvedClass;
+            $k = $this->normalizeClassKey($resolvedClass, false).'|'.strtolower($file['name']);
             if (! isset($merged[$k])) {
                 $merged[$k] = $file;
             }
         }
 
-        return collect($merged)->sortBy(['class', 'name'])->values()->all();
+        return $this->sortFilesForOrder($ot, array_values($merged));
     }
 
     private function isOrderFolder(string $folder, string $id, bool $allowReproceso = false): bool
@@ -986,13 +1095,29 @@ class PriorityDocumentsController extends Controller
         $attachmentRoute = $type === 'volumetricos' ? 'view_archivo' : 'view_excel';
         $disk = Storage::disk('local');
         $files = [];
-        $reports = $model::query()->where('ot_id', '=', $ot->id, 'and')->get();
+        $seenPaths = [];
+        $seenClassNames = [];
+
+        $reports = $model::query()->where('ot_id', '=', trim((string) $ot->id), 'and')->get();
         foreach ($reports as $report) {
+            $resolvedClass = $this->resolveClassLabel($ot, $report->clase ?: 'General');
+            $normClass = $this->normalizeClassKey($resolvedClass, false);
+
+            foreach ($report->pdfs()->get(['ruta', 'nombre_archivo']) as $pdfRow) {
+                $pdfPath = strtolower(str_replace('\\', '/', (string) ($pdfRow->ruta ?? '')));
+                if ($pdfPath !== '') {
+                    $seenPaths[$pdfPath] = true;
+                }
+                if (! empty($pdfRow->nombre_archivo)) {
+                    $seenClassNames[$normClass.'|'.strtolower((string) $pdfRow->nombre_archivo)] = true;
+                }
+            }
+
             // Tres versiones iniciales y una fila adicional para detectar si hay más.
             $query = $report->pdfs()->reorder()->orderByDesc('version')->orderByDesc('id');
             $pdfs = $allVersions ? $query->get() : $query->limit(4)->get();
             $initial = $allVersions ? $pdfs : $pdfs->take(3);
-            $versions = $initial->map(fn ($pdf) => $this->reportPdfFile($report, $pdf, $type))->all();
+            $versions = $initial->map(fn ($pdf) => $this->reportPdfFile($report, $pdf, $type, $ot))->all();
 
             if ($versions !== []) {
                 $latest = array_shift($versions);
@@ -1008,10 +1133,15 @@ class PriorityDocumentsController extends Controller
                     continue;
                 }
 
+                $attPath = str_replace('\\', '/', (string) $attachment['ruta']);
+                $attName = $attachment['nombre'] ?? basename($attPath);
+                $seenPaths[strtolower($attPath)] = true;
+                $seenClassNames[$normClass.'|'.strtolower($attName)] = true;
+
                 $available = $disk->fileExists($attachment['ruta']);
                 $files[$attachment['ruta']] = [
-                    'name' => $attachment['nombre'] ?? basename($attachment['ruta']),
-                    'class' => $report->clase,
+                    'name' => $attName,
+                    'class' => $resolvedClass,
                     'detail' => 'Archivo adjunto',
                     'registered_at' => is_array($rawAttachments) ? ($attachment['fecha'] ?? null) : null,
                     'date_source' => 'Carga registrada del adjunto',
@@ -1021,7 +1151,30 @@ class PriorityDocumentsController extends Controller
             }
         }
 
-        return collect($files)->sortBy(['class', 'name'])->values()->all();
+        // Respaldo de disco para reportes guardados en storage que aún no tengan enlace activo en BD
+        $diskRoot = $type === 'volumetricos'
+            ? 'DOCUMENTACION_GIS/REPORTES_VOLUMETRICOS'
+            : 'DOCUMENTACION_GIS/REPORTES_DIMENSIONALES';
+        $detailLabel = $type === 'volumetricos' ? 'Reporte Volumétrico' : 'Reporte Dimensional';
+
+        $diskExtras = [];
+        foreach ($this->folderTreeFiles($ot, $diskRoot, $type, $detailLabel, $seenPaths) as $extra) {
+            $resolvedClass = $this->resolveClassLabel($ot, $extra['class'] ?? 'General');
+            $key = $this->normalizeClassKey($resolvedClass, false).'|'.strtolower($extra['name']);
+            if (isset($seenClassNames[$key])) {
+                continue;
+            }
+            $extra['class'] = $resolvedClass;
+            $extra['registered_at'] = null;
+            $extra['date_source'] = 'Sin fecha verificable';
+            $diskExtras[] = $extra;
+        }
+
+        foreach ($this->groupDiskVersionedFiles($diskExtras) as $grouped) {
+            $files[] = $grouped;
+        }
+
+        return $this->sortFilesForOrder($ot, array_values($files));
     }
 
     public function reportVersions(Request $request, Orden_trabajo $ot, string $type, int $report)
@@ -1051,19 +1204,22 @@ class PriorityDocumentsController extends Controller
             'success' => true,
             'files' => $page->map(fn ($pdf) => $type === 'salidas'
                 ? $this->rInternoSalidaPdfFile($ot, $record, $pdf)
-                : $this->reportPdfFile($record, $pdf, $type))->values()->all(),
+                : $this->reportPdfFile($record, $pdf, $type, $ot))->values()->all(),
             'next_url' => $pdfs->count() > 5 ? $this->reportVersionsUrl($ot, $record, $type, $page->last()) : null,
         ]);
     }
 
-    private function reportPdfFile($report, $pdf, string $type): array
+    private function reportPdfFile(RVisual|RDimensional $report, RVisualPdf|RDimensionalPdf $pdf, string $type, ?Orden_trabajo $ot = null): array
     {
         $prefix = $type === 'volumetricos' ? 'calidad.inspeccion_visual.' : 'calidad.inspeccion_dimensional.';
         $available = Storage::disk('local')->fileExists($pdf->ruta);
+        $classLabel = $ot
+            ? $this->resolveClassLabel($ot, $report->clase ?: 'General')
+            : str_replace('+', ' ', (string) ($report->clase ?: 'General'));
 
         return [
             'name' => $pdf->nombre_archivo,
-            'class' => $report->clase,
+            'class' => $classLabel,
             'detail' => 'PDF generado · Versión '.$pdf->version,
             'registered_at' => $pdf->created_at?->toISOString(),
             'date_source' => 'Creación de la versión PDF',
@@ -1072,11 +1228,188 @@ class PriorityDocumentsController extends Controller
         ];
     }
 
-    private function reportVersionsUrl($ot, $report, string $type, $last): string
+    private function reportVersionsUrl(Orden_trabajo $ot, RVisual|RDimensional|RInternoSalida $report, string $type, RVisualPdf|RDimensionalPdf|RInternoSalidaPdf $last): string
     {
         return route('master.priorities.documents.versions', [
             'ot' => $ot->id, 'type' => $type, 'report' => $report->id,
             'before_version' => $last->version, 'before_id' => $last->id,
         ]);
+    }
+
+    private function orderedClassLabels(Orden_trabajo $ot): array
+    {
+        $ot->loadMissing('clases');
+        $counts = [];
+        foreach ($ot->clases as $cl) {
+            $key = $this->normalizeClassKey($cl->nombre, true);
+            $counts[$key] = ($counts[$key] ?? 0) + 1;
+        }
+
+        $labels = [];
+        foreach ($ot->clases as $cl) {
+            $key = $this->normalizeClassKey($cl->nombre, true);
+            $nombre = trim((string) $cl->nombre);
+            $tamanio = trim((string) ($cl->tamanio ?? ''));
+            $label = ($counts[$key] ?? 0) > 1 && $tamanio !== ''
+                ? trim($nombre.' '.$tamanio)
+                : $nombre;
+            if ($label !== '' && ! in_array($label, $labels, true)) {
+                $labels[] = $label;
+            }
+        }
+
+        return $labels;
+    }
+
+    private function normalizeClassKey(?string $value, bool $stripSize = true): string
+    {
+        $str = trim((string) $value);
+        if ($str === '') {
+            return 'GENERAL';
+        }
+
+        $str = str_replace('+', ' ', $str);
+        $str = str_replace('_-_', ' - ', $str);
+        $str = str_replace('_', ' ', $str);
+        $str = preg_replace('/\s+/', ' ', $str) ?? $str;
+        $str = mb_strtoupper(trim($str), 'UTF-8');
+        $str = strtr($str, [
+            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U', 'Ñ' => 'N',
+        ]);
+        $str = trim((string) preg_replace('/^\d+\s*[-_.]?\s*/', '', $str));
+
+        if ($stripSize) {
+            $str = trim((string) preg_replace('/\s+(?:EXTRA\s+GRANDE|CHICO|CHICA|MEDIANO|MEDIANA|GRANDE)$/u', '', $str));
+        }
+
+        $plurals = [
+            'MOLDES' => 'MOLDE',
+            'FONDOS' => 'FONDO',
+            'BOMBILLOS' => 'BOMBILLO',
+            'OBTURADORES' => 'OBTURADOR',
+            'EMBUDOS' => 'EMBUDO',
+            'PLATOS' => 'PLATO',
+            'CORONAS' => 'CORONA',
+            'ANILLOS' => 'ANILLO',
+            'CONOS' => 'CONO',
+        ];
+        if (isset($plurals[$str])) {
+            $str = $plurals[$str];
+        }
+
+        return $str !== '' ? $str : 'GENERAL';
+    }
+
+    private function resolveClassLabel(Orden_trabajo $ot, ?string $rawClass): string
+    {
+        $clean = str_replace('+', ' ', (string) ($rawClass ?? ''));
+        $clean = str_replace('_-_', ' - ', $clean);
+        $clean = trim((string) (preg_replace('/\s+/', ' ', $clean) ?? $clean));
+
+        if ($clean === '' || strcasecmp($clean, 'General') === 0) {
+            return 'General';
+        }
+        if (strcasecmp($clean, 'Todas las clases activas') === 0) {
+            return 'Todas las clases activas';
+        }
+
+        $ot->loadMissing('clases');
+        $canonicalLabels = $this->orderedClassLabels($ot);
+
+        // Coincidencia exacta primero (sin quitar tamaño), útil si hay homónimas con distinto tamaño
+        $rawWithSize = $this->normalizeClassKey($clean, false);
+        $sizeMatches = [];
+        foreach ($canonicalLabels as $label) {
+            if ($this->normalizeClassKey($label, false) === $rawWithSize) {
+                $sizeMatches[] = $label;
+            }
+        }
+        if (count($sizeMatches) === 1) {
+            return $sizeMatches[0];
+        }
+
+        // Coincidencia normalizada sin tamaño (ej. "MOLDE" o "1_-_MOLDE" o "Molde Chico" -> "1 - MOLDE")
+        $rawNoSize = $this->normalizeClassKey($clean, true);
+        $baseMatches = [];
+        foreach ($canonicalLabels as $label) {
+            if ($this->normalizeClassKey($label, true) === $rawNoSize) {
+                $baseMatches[] = $label;
+            }
+        }
+        if (count($baseMatches) === 1) {
+            return $baseMatches[0];
+        }
+
+        return trim(str_replace('_', ' ', $clean));
+    }
+
+    private function sortFilesForOrder(Orden_trabajo $ot, array $files): array
+    {
+        $orderMap = array_flip($this->orderedClassLabels($ot));
+
+        usort($files, static function (array $a, array $b) use ($orderMap): int {
+            $ca = $a['class'] ?? 'General';
+            $cb = $b['class'] ?? 'General';
+
+            $rankA = $orderMap[$ca] ?? (strcasecmp($ca, 'General') === 0 ? PHP_INT_MAX : PHP_INT_MAX - 1);
+            $rankB = $orderMap[$cb] ?? (strcasecmp($cb, 'General') === 0 ? PHP_INT_MAX : PHP_INT_MAX - 1);
+
+            if ($rankA !== $rankB) {
+                return $rankA <=> $rankB;
+            }
+            $classCmp = strnatcasecmp($ca, $cb);
+            if ($classCmp !== 0) {
+                return $classCmp;
+            }
+            $nameCmp = strnatcasecmp($a['name'] ?? '', $b['name'] ?? '');
+            if ($nameCmp !== 0) {
+                return $nameCmp;
+            }
+
+            return strnatcasecmp($a['detail'] ?? '', $b['detail'] ?? '');
+        });
+
+        return array_values($files);
+    }
+
+    private function groupDiskVersionedFiles(array $diskFiles): array
+    {
+        $versionGroups = [];
+        $plainFiles = [];
+
+        foreach ($diskFiles as $file) {
+            $name = (string) ($file['name'] ?? '');
+            if (preg_match('/^(.+)-V(\d+)\.pdf$/i', $name, $m)) {
+                $base = $m[1];
+                $ver = (int) $m[2];
+                $groupKey = $this->normalizeClassKey($file['class'] ?? 'General', false).'|'.strtolower($base);
+                $file['_ver'] = $ver;
+                $versionGroups[$groupKey][] = $file;
+            } else {
+                $plainFiles[] = $file;
+            }
+        }
+
+        $grouped = [];
+        foreach ($versionGroups as $items) {
+            usort($items, static fn (array $a, array $b): int => $b['_ver'] <=> $a['_ver']);
+            $normalized = array_map(static function (array $item): array {
+                $ver = $item['_ver'];
+                unset($item['_ver']);
+                if (! str_contains((string) ($item['detail'] ?? ''), 'Versión')) {
+                    $item['detail'] = trim(($item['detail'] ?? 'PDF generado').' · Versión '.$ver);
+                }
+
+                return $item;
+            }, $items);
+
+            $latest = array_shift($normalized);
+            if ($normalized !== []) {
+                $latest['previous_versions'] = $normalized;
+            }
+            $grouped[] = $latest;
+        }
+
+        return array_merge($grouped, $plainFiles);
     }
 }

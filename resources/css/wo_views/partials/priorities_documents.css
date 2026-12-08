@@ -105,6 +105,59 @@
     font-size: 0.8rem;
     font-weight: 600;
 }
+.priority-class-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px 16px 18px;
+}
+.priority-class-group {
+    border: 1px solid rgba(3, 57, 102, 0.18);
+    border-radius: 10px;
+    background: rgba(248, 250, 252, 0.78);
+    overflow: hidden;
+}
+.priority-class-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 14px;
+    background: rgba(3, 57, 102, 0.08);
+    border-bottom: 1px solid rgba(3, 57, 102, 0.14);
+}
+.priority-class-title {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--gis-blue);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+}
+.priority-class-count {
+    font-size: 0.75rem;
+    font-weight: 700;
+    color: var(--gis-blue);
+    background: var(--gis-white);
+    border: 1px solid rgba(3, 57, 102, 0.2);
+    border-radius: 999px;
+    padding: 2px 10px;
+    white-space: nowrap;
+}
+.priority-class-group .priority-documents-grid {
+    padding: 12px 14px 16px;
+}
+.priority-class-missing {
+    margin: 0 16px 16px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #fffbeb;
+    border: 1px dashed #f59e0b;
+    color: #92400e;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
 @media (max-width: 600px) {
     .priority-documents-dialog { padding: 16px; }
+    .priority-class-groups { padding: 4px 10px 14px; }
+    .priority-class-missing { margin: 0 10px 14px; }
 }
