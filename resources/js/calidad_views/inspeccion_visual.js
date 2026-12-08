@@ -1,6 +1,6 @@
 /**
  * inspeccion_visual.js
- * Módulo de Inspección Visual — Desplazamiento de Molduras (Formato 4CAL-01)
+ * Módulo de Inspección Visual — Desplazamiento de Molduras (Formato F-CAL-RVM)
  * Grupo Industrial Saavedra
  */
 import * as XLSX from 'xlsx';

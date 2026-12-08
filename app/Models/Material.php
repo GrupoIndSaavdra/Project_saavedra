@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Schema;
  * @property string|null     $descripcion
  * @property string|null     $uso
  * @property string|null     $compra
+ * @property string|null     $composicion_archivo
+ * @property string|null     $composicion_nombre
+ * @property string|null     $composicion_mime
  * @property bool            $activo
  * @property int|null        $created_by
  * @property int|null        $updated_by
@@ -60,6 +63,9 @@ class Material extends Model
         'descripcion',
         'uso',
         'compra',
+        'composicion_archivo',
+        'composicion_nombre',
+        'composicion_mime',
         'activo',
         'created_by',
         'updated_by',
@@ -91,6 +97,33 @@ class Material extends Model
     public function updater()
     {
         return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    /**
+     * Indica si el material tiene archivo de composición química adjunto.
+     */
+    public function hasComposicion(): bool
+    {
+        return ! empty($this->composicion_archivo);
+    }
+
+    /**
+     * Determina el tipo de archivo adjunto ('pdf', 'image' o '').
+     */
+    public function getComposicionTipo(): string
+    {
+        if (! $this->hasComposicion()) {
+            return '';
+        }
+
+        $mime = strtolower((string) ($this->composicion_mime ?? ''));
+        $ext = strtolower(pathinfo((string) ($this->composicion_nombre ?: $this->composicion_archivo), PATHINFO_EXTENSION));
+
+        if ($mime === 'application/pdf' || $ext === 'pdf') {
+            return 'pdf';
+        }
+
+        return 'image';
     }
 
     /**

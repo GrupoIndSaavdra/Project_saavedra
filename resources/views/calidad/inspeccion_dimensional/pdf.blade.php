@@ -307,7 +307,7 @@
                 <td>19-nov-25</td>
                 <td>20-nov-25</td>
                 <td>0</td>
-                <td style="color: #033966; font-size: 8.5px;">{{ $esMolde ? '4CAL-04' : '4CAL-02' }}</td>
+                <td style="color: #033966; font-size: 8.5px;">{{ $diagramaInfo['codigo_formato'] ?? \App\Models\RDimensional::resolverCodigoFormato($reporte->clase) }}</td>
             </tr>
         </tbody>
     </table>
