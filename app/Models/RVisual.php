@@ -9,6 +9,8 @@ class RVisual extends Model
 {
     use HasFactory;
 
+    public const CODIGO_FORMATO = 'F-CAL-RVM';
+
     protected $table = 'r_visuales';
 
     protected $fillable = [

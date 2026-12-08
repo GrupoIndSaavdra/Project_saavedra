@@ -4,12 +4,12 @@
    ============================================================================= */
 
 .mat-wrapper {
-    width: 94%;
-    max-width: 1380px;
-    margin: 92px auto 40px;
+    width: 96%;
+    max-width: none;
+    margin: 20px auto 40px;
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
+    gap: 1.15rem;
 }
 
 /* ── Congelar fondo cuando el modal está abierto (Patrón viewers_modal.css) ── */
@@ -20,7 +20,8 @@ body.mat-modal-open .mat-wrapper * {
     animation-play-state: paused !important;
 }
 
-/* ── Encabezado (Usa variables GIS de global.css sin blur para cero lag) ───── */
+/* ── Encabezado (Fondo azul degradado GIS sin blur para cero lag) ─────────── */
+.glass-panel.mat-header-panel,
 .mat-header-panel {
     display: flex;
     align-items: center;
@@ -28,9 +29,10 @@ body.mat-modal-open .mat-wrapper * {
     gap: 1.25rem;
     flex-wrap: wrap;
     padding: 1.35rem 1.8rem;
-    background: var(--glass-bg-white);
-    border: 1.5px solid var(--glass-border-white);
-    box-shadow: var(--glass-shadow);
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     contain: layout style;
@@ -43,8 +45,12 @@ body.mat-modal-open .mat-wrapper * {
 }
 
 .mat-header-icon {
-    width: 54px;
-    height: 54px;
+    width: 58px;
+    height: 58px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
     object-fit: contain;
     flex-shrink: 0;
 }
@@ -52,14 +58,14 @@ body.mat-modal-open .mat-wrapper * {
 .mat-header-panel h1 {
     font-size: 1.55rem;
     font-weight: 800;
-    color: var(--gis-blue);
+    color: var(--gis-white);
     margin: 0 0 0.2rem;
     line-height: 1.2;
 }
 
 .mat-subtitle {
     font-size: 0.9rem;
-    color: var(--gis-gray);
+    color: rgba(255, 255, 255, 0.86);
     margin: 0;
     display: flex;
     align-items: center;
@@ -72,7 +78,8 @@ body.mat-modal-open .mat-wrapper * {
     align-items: center;
     padding: 2px 10px;
     border-radius: 999px;
-    background: var(--gis-blue);
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(147, 197, 253, 0.45);
     color: #ffffff;
     font-size: 0.75rem;
     font-weight: 700;
@@ -86,15 +93,22 @@ body.mat-modal-open .mat-wrapper * {
     padding: 1rem 1.4rem;
 }
 
-/* ── Filtros (Variables de filters.css + global.css sin blur para rendimiento) */
+/* ── Filtros (Fondo azul degradado GIS sin blur para rendimiento) ─────────── */
+.filters-bar.mat-filters-bar,
 .mat-filters-bar {
     margin-bottom: 0;
-    background: var(--glass-bg-white);
-    border: 5px solid var(--glass-border-white);
-    box-shadow: var(--glass-shadow);
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
     contain: layout style;
+}
+
+.filters-bar.mat-filters-bar .filter-group label,
+.mat-filters-bar .filter-group label {
+    color: var(--gis-white) !important;
 }
 
 .mat-search-group {
@@ -103,14 +117,14 @@ body.mat-modal-open .mat-wrapper * {
 
 .mat-search-group .filter-input {
     width: 100%;
-    border: 1.5px solid #cbd5e1;
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
     background: var(--gis-white);
     color: var(--gis-gray);
     transition: border-color var(--trans), box-shadow var(--trans);
 }
 
 .mat-filters-bar .filter-select {
-    border: 1.5px solid #cbd5e1;
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
     background: var(--gis-white);
     color: var(--gis-gray);
     min-width: 150px;
@@ -119,8 +133,21 @@ body.mat-modal-open .mat-wrapper * {
 
 .mat-filters-bar .filter-input:focus,
 .mat-filters-bar .filter-select:focus {
-    border-color: var(--gis-blue);
-    box-shadow: 0 0 0 3px rgba(3, 57, 102, 0.22);
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+}
+
+.mat-filters-bar #btn-limpiar-filtros {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    color: var(--gis-white);
+    box-shadow: 0 4px 10px rgba(0, 10, 25, 0.25);
+}
+
+.mat-filters-bar #btn-limpiar-filtros:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: #93c5fd;
+    box-shadow: 0 6px 14px rgba(0, 10, 25, 0.35);
 }
 
 .mat-btn-compact {
@@ -148,6 +175,12 @@ body.mat-modal-open .mat-wrapper * {
 .mat-table-scroll {
     width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+#mat-table {
+    width: 100%;
+    min-width: 960px;
 }
 
 .mat-text-center {
@@ -235,13 +268,102 @@ body.mat-modal-open .mat-wrapper * {
     color: var(--gis-blue);
 }
 
-/* ── Botones de acciones en fila ───────────────────────────────────────────── */
+/* ── Botones de acciones en fila (estilo Catálogo de Clases con iconos) ────── */
 .mat-actions-group {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.45rem;
+    gap: 8px;
     flex-wrap: nowrap;
+}
+
+.mat-action-icon-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 5px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1.5px solid rgba(3, 57, 102, 0.16);
+    border-radius: 12px;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+    transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    flex-shrink: 0;
+}
+
+.mat-action-icon-btn img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.18));
+    transition: transform 0.2s ease;
+}
+
+.mat-action-icon-btn:hover {
+    transform: translateY(-2px) scale(1.08);
+    background: #ffffff;
+}
+
+.mat-action-icon-btn:hover img {
+    transform: scale(1.06);
+}
+
+.mat-action-edit:hover {
+    border-color: var(--gis-blue, #033966);
+    background: #f0f7ff;
+    box-shadow: 0 4px 12px rgba(3, 57, 102, 0.22);
+}
+
+.mat-action-inactivate:hover {
+    border-color: var(--gis-red, #9c0303);
+    background: #fef2f2;
+    box-shadow: 0 4px 12px rgba(156, 3, 3, 0.22);
+}
+
+.mat-action-activate:hover {
+    border-color: var(--gis-green, #0a8504);
+    background: #edfbee;
+    box-shadow: 0 4px 12px rgba(10, 133, 4, 0.24);
+}
+
+/* Tooltip flotante inteligente (renderizado en body, nunca recortado) */
+.mat-floating-tooltip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    max-width: min(300px, calc(100vw - 20px));
+    background: #0b2440;
+    color: #ffffff;
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.38;
+    padding: 7px 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 22px rgba(3, 25, 50, 0.34);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    transform: translateY(4px);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    z-index: 12000;
+    text-align: left;
+    word-wrap: break-word;
+}
+
+.mat-floating-tooltip[data-placement="bottom"] {
+    transform: translateY(-4px);
+}
+
+.mat-floating-tooltip.is-visible {
+    opacity: 1;
+    visibility: visible;
+    transform: translateY(0);
 }
 
 .mat-row-btn {
@@ -249,6 +371,216 @@ body.mat-modal-open .mat-wrapper * {
     font-size: 0.78rem;
     border-radius: 7px;
     white-space: nowrap;
+}
+
+.mat-file-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+}
+
+.mat-file-mini-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+/* ── Campo de archivo de composición química en modal ─────────────────────── */
+.mat-optional-tag {
+    font-weight: 500;
+    color: #64748b;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 0.78rem;
+}
+
+.mat-current-file-box[hidden] {
+    display: none !important;
+}
+
+.mat-current-file-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.8rem;
+    border-radius: 8px;
+    background: #f0f6fc;
+    border: 1.5px solid #bfdbfe;
+    margin-bottom: 0.25rem;
+    flex-wrap: wrap;
+}
+
+.mat-current-file-box.is-marked-delete {
+    background: #fef2f2;
+    border-color: #fca5a5;
+}
+
+.mat-current-file-box.is-marked-delete .mat-current-file-name {
+    text-decoration: line-through;
+    color: var(--gis-red);
+}
+
+.mat-current-file-info {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    flex: 1 1 180px;
+}
+
+.mat-current-file-name {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--gis-blue);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mat-current-file-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+}
+
+.mat-mini-btn {
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    border-radius: 6px;
+}
+
+.mat-file-input {
+    padding: 0.48rem 0.65rem !important;
+    font-size: 0.84rem !important;
+    cursor: pointer;
+}
+
+.mat-file-hint {
+    font-size: 0.75rem;
+    color: #64748b;
+    line-height: 1.35;
+}
+
+/* ── Modal Visor de Composición Química (Sin blur, 60fps) ─────────────────── */
+.mat-viewer-overlay {
+    z-index: 1350;
+}
+
+.mat-viewer-card {
+    width: 94vw;
+    max-width: 1080px;
+    height: 88vh;
+    max-height: 88vh;
+    background: var(--gis-white);
+    border-radius: 18px;
+    border: 2px solid var(--gis-blue);
+    box-shadow: 0 24px 56px rgba(0, 10, 25, 0.55);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    contain: layout paint;
+    animation: matModalIn 0.14s ease-out;
+}
+
+.mat-viewer-header {
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.mat-viewer-title-wrap {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+
+.mat-viewer-subtitle {
+    font-size: 0.78rem;
+    color: rgba(255, 255, 255, 0.85);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mat-viewer-header-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    flex-shrink: 0;
+}
+
+.mat-viewer-download {
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mat-viewer-body {
+    flex: 1;
+    position: relative;
+    background: #eef3f8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+}
+
+.mat-viewer-loading[hidden],
+.mat-viewer-pdf[hidden],
+.mat-viewer-img-wrap[hidden] {
+    display: none !important;
+}
+
+.mat-viewer-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    background: #eef3f8;
+    color: var(--gis-blue);
+    font-weight: 700;
+    font-size: 0.9rem;
+    z-index: 2;
+}
+
+.mat-viewer-loading img {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+}
+
+.mat-viewer-pdf {
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: #ffffff;
+}
+
+.mat-viewer-img-wrap {
+    width: 100%;
+    height: 100%;
+    padding: 1rem;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mat-viewer-img-wrap img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 15, 35, 0.18);
+    background: #ffffff;
 }
 
 /* ── Modal Alta / Edición (Estándar global.css .modal-overlay sin blur) ────── */
@@ -441,17 +773,65 @@ body.mat-modal-open .mat-wrapper * {
     object-fit: contain;
 }
 
+@media (max-width: 1024px) {
+    .mat-wrapper {
+        width: 97%;
+        margin-top: 16px;
+    }
+
+    .mat-filters-bar {
+        gap: 0.75rem;
+    }
+
+    .mat-filters-bar .filter-group {
+        flex: 1 1 200px;
+    }
+
+    .mat-filters-bar .filter-select {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
 @media (max-width: 768px) {
     .mat-wrapper {
         width: 96%;
-        margin-top: 82px;
-    }
-
-    .mat-form-row {
-        grid-template-columns: 1fr;
+        margin-top: 14px;
+        gap: 1rem;
     }
 
     .mat-header-panel {
         padding: 1rem 1.2rem;
+    }
+
+    .mat-header-panel h1 {
+        font-size: 1.25rem;
+    }
+
+    .mat-header-actions {
+        width: 100%;
+    }
+
+    .mat-header-actions .btns {
+        width: 100%;
+    }
+
+    .mat-filters-bar {
+        padding: 0.9rem 1rem;
+    }
+
+    .mat-filters-bar .filter-group {
+        flex: 1 1 100%;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0.3rem;
+    }
+
+    .mat-filters-bar .mat-btn-compact {
+        width: 100%;
+    }
+
+    .mat-form-row {
+        grid-template-columns: 1fr;
     }
 }

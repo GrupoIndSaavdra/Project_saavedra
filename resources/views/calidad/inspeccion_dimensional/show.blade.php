@@ -2,7 +2,7 @@
 
 @section('head')
     <title>Reporte Dimensional OT #{{ $otData->id }} — {{ $clase }} | GIS</title>
-    <meta name="description" content="Reporte de inspección dimensional de piezas. Formato oficial 4CAL-02. Grupo Industrial Saavedra.">
+    <meta name="description" content="Reporte de inspección dimensional de piezas. Formato oficial {{ $diagramaInfo['codigo_formato'] ?? \App\Models\RDimensional::resolverCodigoFormato($clase) }}. Grupo Industrial Saavedra.">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @vite([
         'resources/css/calidad_views/inspeccion_dimensional.css',
@@ -38,7 +38,7 @@
         </div>
     </div>
 
-    {{-- ═══ FORMATO INSTITUCIONAL DE CONTROL DIMENSIONAL (4CAL-02) ═══ --}}
+    {{-- ═══ FORMATO INSTITUCIONAL DE CONTROL DIMENSIONAL ═══ --}}
     <div class="rd-sheet-container">
 
         {{-- ── Encabezado Oficial (No editable - Control de Calidad SGC) ── --}}
@@ -71,7 +71,7 @@
                 </div>
                 <div class="rd-meta-col rd-meta-col-code">
                     <span class="rd-meta-label">Código</span>
-                    <span class="rd-meta-code-val">{{ $diagramaInfo['codigo_formato'] ?? '4CAL-02' }}</span>
+                    <span class="rd-meta-code-val">{{ $diagramaInfo['codigo_formato'] ?? \App\Models\RDimensional::resolverCodigoFormato($clase) }}</span>
                 </div>
             </div>
         </div>

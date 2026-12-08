@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 
 /**
  * Controlador para la vista "Inspección Visual — Desplazamiento de Molduras" (Calidad).
- * Formato Oficial: 4CAL-01
+ * Formato Oficial: F-CAL-RVM
  *
  * Perfiles con acceso:
  *   1 = Administrador (lectura + escritura)
@@ -87,7 +87,7 @@ class InspeccionVisualController extends Controller
     }
 
     /**
-     * Vista de detalle / formulario de inspección visual para una OT y Clase específicas (4CAL-01)
+     * Vista de detalle / formulario de inspección visual para una OT y Clase específicas (F-CAL-RVM)
      */
     public function show(Request $request, string $ot, string $clase)
     {
@@ -129,7 +129,7 @@ class InspeccionVisualController extends Controller
             $cliente = $clienteFallback ?: '—';
         }
 
-        // Cargar o crear el reporte visual (4CAL-01)
+        // Cargar o crear el reporte visual (F-CAL-RVM)
         $reporte = RVisual::firstOrCreate(
             [
                 'ot_id' => $ot,
@@ -140,7 +140,7 @@ class InspeccionVisualController extends Controller
                 'cliente' => $cliente,
                 'codigo' => null,
                 'sistema' => 'P.S.B.A.',
-                'codigo_formato' => '4CAL-01',
+                'codigo_formato' => RVisual::CODIGO_FORMATO,
                 'nivel_revision' => 0,
                 'fecha_elaboracion' => now()->toDateString(),
                 'fecha_revision' => '2025-11-10',
@@ -157,6 +157,11 @@ class InspeccionVisualController extends Controller
                 'estado' => 'en_proceso',
             ]
         );
+
+        if ($reporte->codigo_formato !== RVisual::CODIGO_FORMATO) {
+            $reporte->codigo_formato = RVisual::CODIGO_FORMATO;
+            $reporte->save();
+        }
 
         // Si el reporte no tiene medidas registradas, crear 1 fila inicial por defecto
         if ($reporte->medidas()->count() === 0) {
@@ -695,6 +700,7 @@ class InspeccionVisualController extends Controller
         $esCalidad = RVisual::esPerfilCalidad($usuarioActual);
         $inspectorNombrePdf = RVisual::resolverNombreInspectorParaUsuario($usuarioActual);
         $reporte->inspector_id = $esCalidad ? $usuarioActual->id : null;
+        $reporte->codigo_formato = RVisual::CODIGO_FORMATO;
         $reporte->save();
 
         // Calcular versión incremental
