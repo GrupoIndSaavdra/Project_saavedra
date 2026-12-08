@@ -645,7 +645,7 @@ function getRoutes(profile) {
             break;
 
         case "2":
-            // ── 2: ADMINISTRADOR (Prioridades, Molduras, OT, Reportes, Usuarios, Catálogo, Auditoría, Herramientas) ──
+            // ── 2: ADMINISTRADOR (Prioridades, Molduras, OT, Reportes, Usuarios, Catálogo, Auditoría, Herramientas + Almacén temporal) ──
             sections = [
                 {
                     title: null,
@@ -695,6 +695,24 @@ function getRoutes(profile) {
                         ["materiales.index", "Catálogo de Materiales"],
                         ["systemLogsReport", "Auditoría de Producción"],
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
+                    ],
+                },
+                {
+                    title: "Almacén",
+                    routes: [
+                        {
+                            title: "Orden de Trabajo",
+                            routes: [
+                                ["manageWO", "Modificar O.T", "almacen_only=1"],
+                            ],
+                        },
+                        {
+                            title: "Documentación Técnica",
+                            routes: [
+                                ["almacen.fundicion.index", "Dibujos y Ayudas de Fundición"],
+                                ["calidad.maquinados.index", "Dibujos y Ayudas de Maquinados", "sec=almacen"],
+                            ],
+                        },
                     ],
                 },
             ];
