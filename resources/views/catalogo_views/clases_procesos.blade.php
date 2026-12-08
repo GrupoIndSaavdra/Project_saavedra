@@ -179,108 +179,118 @@
 </div>
 
 <!-- MODAL: CREAR / EDITAR CLASE -->
-<div class="overlay-bg cat-modal-overlay" id="modal-clase" style="display: none;">
-    <div class="glass-panel cat-modal-box">
+<div class="modal-overlay cat-modal-overlay" id="modal-clase" style="display: none;" aria-hidden="true">
+    <div class="cat-modal-box" role="dialog" aria-modal="true" aria-labelledby="modal-clase-title">
         <div class="cat-modal-header">
-            <h3 id="modal-clase-title">Nueva Clase</h3>
-            <button type="button" class="cat-modal-close" data-close="modal-clase">&times;</button>
+            <h2 id="modal-clase-title">Nueva Clase</h2>
+            <button type="button" class="cat-modal-close" data-close="modal-clase" aria-label="Cerrar ventana">
+                <img src="{{ icon('cerrar') }}" alt="Cerrar">
+            </button>
         </div>
-        <form id="form-clase">
+        <form id="form-clase" class="cat-modal-form">
             @csrf
             <input type="hidden" id="clase-id" value="">
 
-            <div class="cat-form-grid">
-                <div class="cat-field">
-                    <label for="clase-orden">Número / Código *</label>
-                    <input type="number" id="clase-orden" name="orden" required min="1" max="999" placeholder="Ej. 19">
-                    <small class="cat-help-text">Puedes usar un código reservado libre (19–29, 39, 45–49 o 57+).</small>
+            <div class="cat-modal-body">
+                <div class="cat-usage-warning" id="clase-nombre-lock-note" style="display: none;">
+                    <strong>Trazabilidad histórica:</strong> Esta clase está referenciada en <span id="clase-usage-count">0</span> registro(s) de O.T. Su número y nombre están bloqueados para preservar la auditoría; los cambios de prefijo o plantilla aplicarán a nuevas Órdenes de Trabajo.
                 </div>
 
-                <div class="cat-field">
-                    <label for="clase-prefijo">Prefijo de Código</label>
-                    <input type="text" id="clase-prefijo" name="prefijo" maxlength="20" placeholder="Ej. MP">
-                </div>
+                <div class="cat-form-grid">
+                    <div class="cat-field">
+                        <label for="clase-orden">Número / Código <span class="cat-required">*</span></label>
+                        <input type="number" id="clase-orden" name="orden" required min="1" max="999" placeholder="Ej. 19">
+                        <small class="cat-help-text">Puedes usar un código reservado libre (19–29, 39, 45–49 o 57+).</small>
+                    </div>
 
-                <div class="cat-field cat-field-wide">
-                    <label for="clase-nombre">Nombre de la Clase *</label>
-                    <input type="text" id="clase-nombre" name="nombre" required maxlength="120" placeholder="Ej. MOLDE DE PRENSA">
-                    <small class="cat-help-text" id="clase-nombre-lock-note" style="display: none;">
-                        Esta clase ya tiene OTs vinculadas; su número y nombre están bloqueados para preservar la auditoría.
-                    </small>
-                </div>
+                    <div class="cat-field">
+                        <label for="clase-prefijo">Prefijo de Código</label>
+                        <input type="text" id="clase-prefijo" name="prefijo" maxlength="20" placeholder="Ej. MP">
+                    </div>
 
-                <div class="cat-field cat-field-wide">
-                    <label for="clase-tipo-base">Perfil Técnico Especial</label>
-                    <select id="clase-tipo-base" name="tipo_base">
-                        @foreach($baseTypeOptions as $val => $label)
-                            <option value="{{ $val }}">{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </div>
+                    <div class="cat-field cat-field-wide">
+                        <label for="clase-nombre">Nombre de la Clase <span class="cat-required">*</span></label>
+                        <input type="text" id="clase-nombre" name="nombre" required maxlength="120" placeholder="Ej. MOLDE DE PRENSA">
+                    </div>
 
-                <div class="cat-field cat-field-checkbox">
-                    <label class="cat-inline-check">
-                        <input type="checkbox" id="clase-soldadura" name="requiere_soldadura" value="1">
-                        <span>Requiere captura de tipo de soldadura en O.T.</span>
-                    </label>
-                </div>
-            </div>
+                    <div class="cat-field cat-field-wide">
+                        <label for="clase-tipo-base">Perfil Técnico Especial</label>
+                        <select id="clase-tipo-base" name="tipo_base">
+                            @foreach($baseTypeOptions as $val => $label)
+                                <option value="{{ $val }}">{{ $label }}</option>
+                            @endforeach
+                        </select>
+                    </div>
 
-            <div class="cat-template-section">
-                <div class="cat-template-header">
-                    <label>Plantilla de Procesos de Maquinado</label>
-                    <div class="cat-template-actions">
-                        <button type="button" class="cat-link-btn" id="btn-tpl-select-all">Marcar todos</button>
-                        <button type="button" class="cat-link-btn" id="btn-tpl-clear">Limpiar</button>
+                    <div class="cat-field cat-field-checkbox">
+                        <label class="cat-inline-check">
+                            <input type="checkbox" id="clase-soldadura" name="requiere_soldadura" value="1">
+                            <span>Requiere captura de tipo de soldadura en O.T.</span>
+                        </label>
                     </div>
                 </div>
-                <p class="cat-help-text">
-                    Los procesos marcados aquí se asignarán automáticamente en Programación y aparecerán al Operador cuando esta clase se agregue a una O.T.
-                </p>
-                <div class="cat-procesos-checklist" id="clase-procesos-checklist"></div>
+
+                <div class="cat-template-section">
+                    <div class="cat-template-header">
+                        <label>Plantilla de Procesos de Maquinado</label>
+                        <div class="cat-template-actions">
+                            <button type="button" class="cat-link-btn" id="btn-tpl-select-all">Marcar todos</button>
+                            <button type="button" class="cat-link-btn" id="btn-tpl-clear">Limpiar</button>
+                        </div>
+                    </div>
+                    <p class="cat-help-text">
+                        Los procesos marcados aquí se asignarán automáticamente en Programación y aparecerán al Operador cuando esta clase se agregue a una O.T.
+                    </p>
+                    <div class="cat-procesos-checklist" id="clase-procesos-checklist"></div>
+                </div>
             </div>
 
             <div class="cat-modal-footer">
-                <button type="button" class="btns danger" data-close="modal-clase">Cancelar</button>
-                <button type="submit" class="btns" id="btn-save-clase">Guardar Clase</button>
+                <button type="button" class="btns blue cat-btn-compact" data-close="modal-clase">Cancelar</button>
+                <button type="submit" class="btns cat-btn-compact" id="btn-save-clase">Guardar Clase</button>
             </div>
         </form>
     </div>
 </div>
 
 <!-- MODAL: CREAR / EDITAR PROCESO -->
-<div class="overlay-bg cat-modal-overlay" id="modal-proceso" style="display: none;">
-    <div class="glass-panel cat-modal-box cat-modal-sm">
+<div class="modal-overlay cat-modal-overlay" id="modal-proceso" style="display: none;" aria-hidden="true">
+    <div class="cat-modal-box cat-modal-sm" role="dialog" aria-modal="true" aria-labelledby="modal-proceso-title">
         <div class="cat-modal-header">
-            <h3 id="modal-proceso-title">Nuevo Proceso</h3>
-            <button type="button" class="cat-modal-close" data-close="modal-proceso">&times;</button>
+            <h2 id="modal-proceso-title">Nuevo Proceso</h2>
+            <button type="button" class="cat-modal-close" data-close="modal-proceso" aria-label="Cerrar ventana">
+                <img src="{{ icon('cerrar') }}" alt="Cerrar">
+            </button>
         </div>
-        <form id="form-proceso">
+        <form id="form-proceso" class="cat-modal-form">
             @csrf
             <input type="hidden" id="proceso-id" value="">
 
-            <div class="cat-form-grid">
-                <div class="cat-field cat-field-wide">
-                    <label for="proceso-nombre">Nombre del Proceso *</label>
-                    <input type="text" id="proceso-nombre" name="nombre_display" required maxlength="120" placeholder="Ej. Pulido Final">
-                    <small class="cat-help-text" id="proceso-nombre-lock-note" style="display: none;">
-                        Proceso nativo o con historial: el nombre está bloqueado por trazabilidad. Puedes ajustar su orden de secuencia.
-                    </small>
+            <div class="cat-modal-body">
+                <div class="cat-usage-warning" id="proceso-nombre-lock-note" style="display: none;">
+                    <strong>Trazabilidad histórica:</strong> Este proceso es nativo del sistema o cuenta con historial en producción. Su nombre está bloqueado por auditoría; puedes ajustar su orden de secuencia.
                 </div>
 
-                <div class="cat-field">
-                    <label for="proceso-orden">Orden de Secuencia *</label>
-                    <input type="number" id="proceso-orden" name="orden_secuencia" required min="1" max="999" value="25">
-                </div>
-            </div>
+                <div class="cat-form-grid">
+                    <div class="cat-field cat-field-wide">
+                        <label for="proceso-nombre">Nombre del Proceso <span class="cat-required">*</span></label>
+                        <input type="text" id="proceso-nombre" name="nombre_display" required maxlength="120" placeholder="Ej. Pulido Final">
+                    </div>
 
-            <div class="cat-info-banner" id="proceso-custom-info">
-                Los procesos creados desde aquí operan con <strong>captura simple (Cumple Sí/No y observaciones)</strong> en la vista del operador, sin afectar la estructura de las tablas nativas.
+                    <div class="cat-field cat-field-wide">
+                        <label for="proceso-orden">Orden de Secuencia <span class="cat-required">*</span></label>
+                        <input type="number" id="proceso-orden" name="orden_secuencia" required min="1" max="999" value="25">
+                    </div>
+                </div>
+
+                <div class="cat-info-banner" id="proceso-custom-info">
+                    Los procesos creados desde aquí operan con <strong>captura simple (Cumple Sí/No y observaciones)</strong> en la vista del operador, sin afectar la estructura de las tablas nativas.
+                </div>
             </div>
 
             <div class="cat-modal-footer">
-                <button type="button" class="btns danger" data-close="modal-proceso">Cancelar</button>
-                <button type="submit" class="btns" id="btn-save-proceso">Guardar Proceso</button>
+                <button type="button" class="btns blue cat-btn-compact" data-close="modal-proceso">Cancelar</button>
+                <button type="submit" class="btns cat-btn-compact" id="btn-save-proceso">Guardar Proceso</button>
             </div>
         </form>
     </div>
