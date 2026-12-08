@@ -13,6 +13,14 @@
     @vite(['resources/css/viewUsers.css', 'resources/js/viewUsers.js'])
 </head>
 
+@php
+    $isInactivosView = ($vistaMode ?? 'activos') === 'inactivos';
+    $activeTotal = (int) ($activeCount ?? ($isInactivosView ? 0 : $users->count()));
+    $inactiveTotal = (int) ($inactiveCount ?? ($isInactivosView ? $users->count() : 0));
+    $canAssignMaster = (bool) ($isAuthMaster ?? false);
+    $directivosIds = $puestosDirectivosIds ?? [1, 41, 42, 43];
+@endphp
+
 <div class="container1">
 
     {{-- ── Encabezado ─────────────────────────────────────────── --}}
@@ -21,22 +29,46 @@
             <img src="{{ asset('images/Color_Icons/Usuarios/usuario.png') }}" alt="Gestión de Usuarios" class="header-module-icon">
             <div class="header-title-content">
                 <div class="header-title-row">
-                    <h1>Gestión de Usuarios</h1>
-                    <span class="record-count" id="record-count">{{ $totalUsers ?? $users->count() }} usuarios</span>
+                    <h1>{{ $isInactivosView ? 'Personal Inactivo' : 'Gestión de Usuarios' }}</h1>
+                    <span class="record-count" id="record-count">{{ $users->count() }} {{ $isInactivosView ? 'inactivos' : 'activos' }}</span>
                 </div>
-                <span class="header-subtitle">Control de personal, asignación operativa y permisos de acceso</span>
+                <span class="header-subtitle">
+                    {{ $isInactivosView
+                        ? 'Historial de bajas y personal actualmente inactivo en planta'
+                        : 'Control de personal activo, asignación operativa y permisos de acceso' }}
+                </span>
             </div>
         </div>
         <div class="header-actions">
-            <a href="{{ route('users.organigrama') }}" class="btn-header-nav btn-nav-organigrama" title="Ver organigrama jerárquico">
+            <a href="{{ route($isInactivosView ? 'users.organigrama.inactivos' : 'users.organigrama') }}" class="btn-header-nav btn-nav-organigrama" title="{{ $isInactivosView ? 'Ver directorio visual de inactivos' : 'Ver organigrama jerárquico' }}">
                 <img src="{{ asset('images/Color_Icons/Generales/organigrama.png') }}" alt="Organigrama" class="btn-nav-icon">
-                <span>Organigrama</span>
+                <span>{{ $isInactivosView ? 'Vista Inactivos' : 'Organigrama' }}</span>
             </a>
             <a href="{{ route('createUser') }}" class="btn-header-nav btn-nav-registrar" title="Registrar nuevo usuario">
                 <img src="{{ asset('images/Color_Icons/Generales/anadir.png') }}" alt="Registrar" class="btn-nav-icon">
                 <span>Registrar Usuario</span>
             </a>
         </div>
+    </div>
+
+    {{-- ── Pestañas de Separación: Activos vs Inactivos ────────── --}}
+    <div class="users-status-tabs" role="tablist" aria-label="Separación de personal activo e inactivo">
+        <a href="{{ route('users') }}"
+           class="users-status-tab {{ !$isInactivosView ? 'active tab-activos' : '' }}"
+           role="tab"
+           aria-selected="{{ !$isInactivosView ? 'true' : 'false' }}">
+            <img src="{{ asset('images/Color_Icons/Generales/activar.png') }}" alt="Activos" class="tab-status-icon">
+            <span>Personal Activo</span>
+            <span class="tab-count-badge tab-count-active" id="tab-active-count">{{ $activeTotal }}</span>
+        </a>
+        <a href="{{ route('users.inactivos') }}"
+           class="users-status-tab {{ $isInactivosView ? 'active tab-inactivos' : '' }}"
+           role="tab"
+           aria-selected="{{ $isInactivosView ? 'true' : 'false' }}">
+            <img src="{{ asset('images/Color_Icons/Generales/inactivar.png') }}" alt="Inactivos" class="tab-status-icon">
+            <span>Personal Inactivo</span>
+            <span class="tab-count-badge tab-count-inactive" id="tab-inactive-count">{{ $inactiveTotal }}</span>
+        </a>
     </div>
 
     {{-- ── Alertas ─────────────────────────────────────────────── --}}
@@ -78,12 +110,6 @@
             <option value="Calidad">Calidad</option>
             <option value="Operador">Operador</option>
             <option value="Sistemas">Sistemas</option>
-        </select>
-
-        <select id="status-filter" class="role-select-toolbar">
-            <option value="todos">Todos los estatus</option>
-            <option value="Activo">Activo</option>
-            <option value="Inactivo">Inactivo</option>
         </select>
 
         <button id="btn-clear-filters" class="btn-clear-filters" title="Limpiar filtros">
@@ -260,7 +286,7 @@
                 </tr>
                 @empty
                 <tr class="empty-row">
-                    <td colspan="9">No hay usuarios registrados.</td>
+                    <td colspan="9">{{ $isInactivosView ? 'No hay personal inactivo registrado.' : 'No hay usuarios activos registrados.' }}</td>
                 </tr>
                 @endforelse
             </tbody>
@@ -388,6 +414,10 @@
                         </select>
                     </div>
                 </div>
+                <div id="edit_role_helper" class="modal-role-helper"></div>
+                <div id="edit_master_lock_notice" class="modal-lock-notice" style="display: none;">
+                    Este colaborador tiene puesto de Dirección / Master. Solo un usuario con perfil Master puede modificar su perfil o puesto.
+                </div>
             </div>
 
             <div class="modal-actions">
@@ -398,6 +428,7 @@
     </div>
 </div>
 
+@include('users_views.partials.puesto_picker_script')
 <script>
     // ── Catálogos Oficiales de Puestos y Perfiles ──────────────────
     const defaultPerfilesFallback = [
@@ -415,6 +446,10 @@
 
     const rawPerfiles = @json($perfiles ?? []);
     const rawPuestos = @json($puestos ?? []);
+    const puestosPorPerfilModal = @json($puestosPorPerfil ?? []);
+    const isAuthMasterModal = @json((bool) ($isAuthMaster ?? false));
+    const puestosDirectivosIdsModal = @json($directivosIds);
+    const isInactivosViewMode = @json($isInactivosView);
 
     const perfilesOficiales = (Array.isArray(rawPerfiles) && rawPerfiles.length > 0) ? rawPerfiles : defaultPerfilesFallback;
     const puestosOficiales = (Array.isArray(rawPuestos) && rawPuestos.length > 0) ? rawPuestos : [];
@@ -427,6 +462,11 @@
     const editPlanta   = document.getElementById('edit_planta');
     const editPuesto   = document.getElementById('edit_puesto');
     const editPuestoId = document.getElementById('edit_puesto_id');
+    const editRoleHelper = document.getElementById('edit_role_helper');
+    const editMasterLockNotice = document.getElementById('edit_master_lock_notice');
+    const editPuestoPicker = window.createGisPuestoPicker
+        ? window.createGisPuestoPicker(editPuesto, { triggerClass: 'modal-select' })
+        : null;
 
     function populatePerfilesModal(preservePerfilId = null) {
         editPerfil.innerHTML = '';
@@ -450,99 +490,129 @@
         editPerfilId.value = editPerfil.value || '';
     }
 
-    const puestosMapModal = {
-        1: [1], // Master: Director / Master
-        2: [35, 36, 37], // Administrador: Jefe de Departamento, Auxiliar, Becario
-        3: { // Supervisor
-            TECAMAC: [28, 29, 30], // Jefe de Turno, Auxiliar de Supervisión, Becario
-            CDMX: [14, 15, 16, 20, 21, 22] // Jefe de Taller, Jefe de Acabados, Auxiliares, Becarios
-        },
-        4: [8, 9, 10], // Ingeniería: Jefe de Departamento, Auxiliar, Becario
-        5: [5, 6, 7], // Diseño y programación: Jefe de Departamento, Auxiliar, Becario
-        6: [2, 3, 4], // Ventas: Jefe de Departamento, Auxiliar, Becario
-        7: [25, 26, 27], // Almacén: Jefe de Departamento, Auxiliar, Becario
-        8: [11, 12, 13], // Calidad: Jefe de Departamento, Auxiliar, Becario
-        9: { // Operador
-            TECAMAC: [31, 32, 33, 34], // Operador Torno CNC, Soldador PTA, Centro de Maquinados, Ayudante General
-            CDMX: [17, 18, 19, 23, 24] // Operador Torno CNC, Centro de Maquinados, Ayudante, Acabados
-        },
-        10: [38, 39, 40] // Sistemas: Jefe de Sistemas, Auxiliar, Becario
-    };
-
     /**
-     * Retorna los puestos disponibles según el perfil y la planta seleccionada (sin áreas).
+     * Retorna los grupos de puestos disponibles según perfil, planta y si el usuario actual es Master.
      */
-    function getPuestosPorPerfilModal(perfilId, planta) {
+    function getGruposPuestosModal(perfilId, planta, allowCurrentDirectivo = false) {
         perfilId = parseInt(perfilId, 10);
         const rawPlanta = (planta || editPlanta.value || 'TECAMAC').toUpperCase();
         const currentPlanta = rawPlanta.startsWith('TEC') ? 'TECAMAC' : (rawPlanta === 'CDMX' ? 'CDMX' : 'TECAMAC');
 
-        const entry = puestosMapModal[perfilId];
-        let allowedIds = [];
-        if (entry) {
-            if (Array.isArray(entry)) {
-                allowedIds = entry;
-            } else if (typeof entry === 'object') {
-                allowedIds = entry[currentPlanta] || entry['TECAMAC'] || [];
+        const config = puestosPorPerfilModal[perfilId] || puestosPorPerfilModal[String(perfilId)] || null;
+        let rawGroups = [];
+        if (config) {
+            if (Array.isArray(config.groups)) {
+                rawGroups = config.groups;
+            } else if (config.groups_by_planta) {
+                rawGroups = config.groups_by_planta[currentPlanta] || config.groups_by_planta['TECAMAC'] || [];
             }
         }
 
-        let filtered = (puestosOficiales || []).filter(p => allowedIds.includes(parseInt(p.id, 10)));
-        if (filtered.length === 0 && puestosOficiales.length > 0) {
-            filtered = puestosOficiales.slice(0, 3);
+        const puestosById = new Map((puestosOficiales || []).map(p => [parseInt(p.id, 10), p]));
+        const resultGroups = [];
+
+        rawGroups.forEach(group => {
+            if (group.requires_master && !isAuthMasterModal && !allowCurrentDirectivo) {
+                return;
+            }
+            const items = (group.ids || [])
+                .filter(id => isAuthMasterModal || allowCurrentDirectivo || !puestosDirectivosIdsModal.includes(parseInt(id, 10)))
+                .map(id => puestosById.get(parseInt(id, 10)))
+                .filter(Boolean);
+
+            if (items.length > 0) {
+                resultGroups.push({
+                    label: group.label,
+                    items
+                });
+            }
+        });
+
+        return resultGroups;
+    }
+
+    function updateModalRoleHelper(perfilId) {
+        if (!editRoleHelper) return;
+        const pid = parseInt(perfilId, 10);
+        if (pid === 1) {
+            editRoleHelper.innerHTML = isAuthMasterModal
+                ? '<strong>Perfil Master (Multi-vista):</strong> Puedes asignar puestos de Dirección, Gerencia de Planta o Encargados/Especialistas según su nivel real en el organigrama.'
+                : '<strong>Perfil Master (Multi-vista):</strong> Puedes asignar Gerencia de Planta o Encargados/Especialistas. Solo un Master puede asignar puestos de Dirección.';
+        } else {
+            editRoleHelper.textContent = 'Los puestos de Dirección y Gerencia de Planta solo están disponibles bajo el perfil 1 - Master.';
         }
-        return filtered;
     }
 
     /**
-     * Llena el selector de puestos filtrado por perfil y planta.
+     * Llena el selector de puestos agrupado por nivel jerárquico.
      */
-    function actualizarPuestosModal(perfilId, planta, preservePuestoId = null) {
+    function actualizarPuestosModal(perfilId, planta, preservePuestoId = null, allowCurrentDirectivo = false) {
         editPuesto.innerHTML = '';
         perfilId = parseInt(perfilId, 10);
-        let lista = getPuestosPorPerfilModal(perfilId, planta);
+        updateModalRoleHelper(perfilId);
 
-        if (preservePuestoId) {
-            const yaEsta = lista.some(p => parseInt(p.id, 10) === parseInt(preservePuestoId, 10) || p.nombre === preservePuestoId);
-            if (!yaEsta) {
-                const puestoExtra = (puestosOficiales || []).find(p => parseInt(p.id, 10) === parseInt(preservePuestoId, 10) || p.nombre === preservePuestoId);
-                if (puestoExtra) {
-                    lista = [puestoExtra, ...lista];
-                }
+        const grupos = getGruposPuestosModal(perfilId, planta, allowCurrentDirectivo);
+        const yaExisteEnGrupos = preservePuestoId && grupos.some(g =>
+            g.items.some(p => parseInt(p.id, 10) === parseInt(preservePuestoId, 10) || p.nombre === preservePuestoId)
+        );
+
+        if (preservePuestoId && !yaExisteEnGrupos) {
+            const puestoExtra = (puestosOficiales || []).find(p => parseInt(p.id, 10) === parseInt(preservePuestoId, 10) || p.nombre === preservePuestoId);
+            if (puestoExtra) {
+                grupos.unshift({
+                    label: 'Puesto actual',
+                    items: [puestoExtra]
+                });
             }
         }
 
-        if (lista.length === 0) {
+        if (grupos.length === 0) {
             const opt = document.createElement('option');
             opt.value = '';
             opt.textContent = 'Sin puestos disponibles';
             editPuesto.appendChild(opt);
             editPuestoId.value = '';
+            if (editPuestoPicker) editPuestoPicker.sync('');
             return;
         }
 
         let matched = false;
-        lista.forEach(p => {
-            const opt = document.createElement('option');
-            opt.value = p.id;
-            opt.dataset.nivel = p.codigo_nivel || p.codigo_puesto || '1';
-            opt.textContent = p.nombre || p.puesto;
-            if (preservePuestoId && (parseInt(preservePuestoId, 10) === parseInt(p.id, 10) || preservePuestoId === (p.nombre || p.puesto))) {
-                opt.selected = true;
-                matched = true;
-            }
-            editPuesto.appendChild(opt);
+        let firstOpt = null;
+        grupos.forEach(group => {
+            const optgroup = document.createElement('optgroup');
+            optgroup.label = group.label;
+            group.items.forEach(p => {
+                const opt = document.createElement('option');
+                opt.value = p.id;
+                opt.dataset.nivel = p.codigo_nivel || p.codigo_puesto || '1';
+                opt.textContent = p.nombre || p.puesto;
+                if (!firstOpt) firstOpt = opt;
+                if (preservePuestoId && (parseInt(preservePuestoId, 10) === parseInt(p.id, 10) || preservePuestoId === (p.nombre || p.puesto))) {
+                    opt.selected = true;
+                    matched = true;
+                }
+                optgroup.appendChild(opt);
+            });
+            editPuesto.appendChild(optgroup);
         });
 
-        if (!matched && lista.length > 0) {
-            editPuesto.selectedIndex = 0;
+        if (!matched && firstOpt) {
+            firstOpt.selected = true;
         }
 
         editPuestoId.value = editPuesto.value || '';
+        if (editPuestoPicker) {
+            const footerNote = perfilId === 1
+                ? (isAuthMasterModal
+                    ? 'Perfil Master multi-vista: elige el nivel real en el organigrama.'
+                    : 'Perfil Master multi-vista. <strong>Los puestos de Dirección solo los asigna un Master.</strong>')
+                : 'Dirección y Gerencia son exclusivos del perfil 1 - Master.';
+            editPuestoPicker.sync(footerNote);
+        }
     }
 
     editPlanta.addEventListener('change', function () {
-        actualizarPuestosModal(editPerfil.value, this.value);
+        actualizarPuestosModal(editPerfil.value, this.value, editPuesto.value);
     });
 
     editPerfil.addEventListener('change', function () {
@@ -564,10 +634,16 @@
         document.getElementById('edit_a_materno').value = userData.a_materno || '';
         document.getElementById('edit_contrasena').value = '';
 
-        // Asegurar que los campos editables estén disponibles
-        editPuesto.disabled = false;
-        editPerfil.disabled = false;
+        const targetPuestoId = parseInt(userData.puesto_id || 0, 10);
+        const isTargetDirectivo = puestosDirectivosIdsModal.includes(targetPuestoId);
+        const lockDirectivoFields = isTargetDirectivo && !isAuthMasterModal;
+
         editPlanta.disabled = false;
+        editPerfil.disabled = lockDirectivoFields;
+        editPuesto.disabled = lockDirectivoFields;
+        if (editMasterLockNotice) {
+            editMasterLockNotice.style.display = lockDirectivoFields ? 'block' : 'none';
+        }
 
         const rawPlanta = (userData.planta || 'TECAMAC').toUpperCase();
         const plantaVal = rawPlanta.startsWith('TEC') ? 'TECAMAC' : (rawPlanta === 'CDMX' ? 'CDMX' : 'TECAMAC');
@@ -576,21 +652,18 @@
 
         const perfilId = parseInt(userData.perfil_id || userData.perfil, 10) || 9;
 
-        // 1. Poblar todos los 10 perfiles en el dropdown
         populatePerfilesModal(perfilId);
+        actualizarPuestosModal(perfilId, plantaVal, userData.puesto_id || userData.puesto, isTargetDirectivo);
 
-        // 2. Cargar puestos filtrados por perfil y planta, preservando el puesto actual del usuario
-        actualizarPuestosModal(perfilId, plantaVal, userData.puesto_id || userData.puesto);
-
-        // 3. Sincronizar hidden fields
         editPerfil.value   = perfilId;
         editPerfilId.value = perfilId;
-        editPuestoId.value = editPuesto.value || '';
+        editPuestoId.value = editPuesto.value || targetPuestoId || '';
 
         modalOverlay.classList.add('active');
     }
 
     function closeEditModal() {
+        if (editPuestoPicker) editPuestoPicker.close();
         modalOverlay.classList.remove('active');
     }
 
@@ -611,6 +684,33 @@
         return document.querySelector('meta[name="csrf-token"]')?.getAttribute('content')
             || document.querySelector('input[name="_token"]')?.value
             || '';
+    }
+
+    function updateTabCounters(activeDelta, inactiveDelta) {
+        const activeBadge = document.getElementById('tab-active-count');
+        const inactiveBadge = document.getElementById('tab-inactive-count');
+        if (activeBadge) {
+            const val = Math.max(0, (parseInt(activeBadge.textContent, 10) || 0) + activeDelta);
+            activeBadge.textContent = val;
+        }
+        if (inactiveBadge) {
+            const val = Math.max(0, (parseInt(inactiveBadge.textContent, 10) || 0) + inactiveDelta);
+            inactiveBadge.textContent = val;
+        }
+    }
+
+    function removeRowFromList(row) {
+        row.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
+        row.style.opacity = '0';
+        row.style.transform = 'scale(0.96)';
+        setTimeout(() => {
+            const idxAll = allUserRows.indexOf(row);
+            if (idxAll > -1) allUserRows.splice(idxAll, 1);
+            const idxMatch = matchingUserRows.indexOf(row);
+            if (idxMatch > -1) matchingUserRows.splice(idxMatch, 1);
+            row.remove();
+            renderUsersPage();
+        }, 260);
     }
 
     // ── Operación Asíncrona: Activar / Inactivar Usuario ───────────────────────
@@ -636,30 +736,17 @@
             if (data.success) {
                 if (window.gisToast) window.gisToast(data.message, 'success');
 
+                const isActivo = data.estatus === 1;
+                if (isActivo) {
+                    updateTabCounters(1, -1);
+                } else {
+                    updateTabCounters(-1, 1);
+                }
+
                 const row = document.getElementById(`user-row-${userId}`);
                 if (row) {
-                    const isActivo = data.estatus === 1;
-                    row.dataset.status = isActivo ? 'Activo' : 'Inactivo';
-
-                    // Actualizar celda de estatus
-                    const statusCell = row.querySelector('.status-cell-container');
-                    if (statusCell) {
-                        const iconSrc = isActivo ? '{{ asset("images/Color_Icons/Generales/activar.png") }}' : '{{ asset("images/Color_Icons/Generales/inactivar.png") }}';
-                        const badgeClass = isActivo ? 'badge-activo' : 'badge-inactivo';
-                        const text = isActivo ? 'Activo' : 'Inactivo';
-                        statusCell.innerHTML = `
-                            <img src="${iconSrc}" alt="${text}" class="status-img-icon">
-                            <span class="badge-status ${badgeClass}">${text}</span>
-                        `;
-                    }
-
-                    // Actualizar botón de acción (alternar ruta, título, icono)
-                    const newAction = isActivo ? '{{ url("/baja-usuario") }}/' + userId : '{{ url("/alta-usuario") }}/' + userId;
-                    formElement.action = newAction;
-                    const btnIcon = isActivo ? '{{ asset("images/Color_Icons/Generales/inactivar.png") }}' : '{{ asset("images/Color_Icons/Generales/activar.png") }}';
-                    btn.className = `btn-action-icon ${isActivo ? 'btn-action-inactivate' : 'btn-action-activate'}`;
-                    btn.title = isActivo ? 'Inactivar usuario' : 'Activar usuario';
-                    btn.innerHTML = `<img src="${btnIcon}" alt="${isActivo ? 'Inactivar' : 'Activar'}" class="action-img-icon">`;
+                    // Al estar separados Activos e Inactivos, el usuario cambia de vista al cambiar estatus
+                    removeRowFromList(row);
                 }
             } else {
                 if (window.gisToast) window.gisToast(data.message || 'Error al cambiar estatus', 'error');
@@ -701,19 +788,14 @@
 
             if (data.success) {
                 if (window.gisToast) window.gisToast(data.message, 'success');
+                if (isInactivosViewMode) {
+                    updateTabCounters(0, -1);
+                } else {
+                    updateTabCounters(-1, 0);
+                }
                 const row = document.getElementById(`user-row-${userId}`);
                 if (row) {
-                    row.style.transition = 'opacity 0.25s ease, transform 0.25s ease';
-                    row.style.opacity = '0';
-                    row.style.transform = 'scale(0.96)';
-                    setTimeout(() => {
-                        const idxAll = allUserRows.indexOf(row);
-                        if (idxAll > -1) allUserRows.splice(idxAll, 1);
-                        const idxMatch = matchingUserRows.indexOf(row);
-                        if (idxMatch > -1) matchingUserRows.splice(idxMatch, 1);
-                        row.remove();
-                        renderUsersPage();
-                    }, 260);
+                    removeRowFromList(row);
                 }
             } else {
                 if (window.gisToast) window.gisToast(data.message || 'No se pudo eliminar el usuario', 'error');
@@ -734,10 +816,11 @@
 
         try {
             const formData = new FormData(editForm);
-            const perfilVal = parseInt(editPerfil.value, 10);
+            const perfilVal = parseInt(editPerfil.value || editPerfilId.value, 10);
+            const puestoVal = editPuesto.value || editPuestoId.value || '';
             formData.set('perfil', perfilVal);
             formData.set('perfil_id', perfilVal);
-            formData.set('puesto_id', editPuesto.value || '');
+            formData.set('puesto_id', puestoVal);
 
             const response = await fetch(editForm.action, {
                 method: 'POST',
@@ -751,7 +834,7 @@
 
             const data = await response.json();
 
-            if (data.success && data.user) {
+            if (response.ok && data.success && data.user) {
                 if (window.gisToast) window.gisToast(data.message, 'success');
                 closeEditModal();
 
@@ -800,7 +883,14 @@
                     }
                 }
             } else {
-                if (window.gisToast) window.gisToast(data.message || 'Error al actualizar usuario', 'error');
+                let errMsg = data.message || 'Error al actualizar usuario';
+                if (data.errors && typeof data.errors === 'object') {
+                    const firstErrList = Object.values(data.errors)[0];
+                    if (Array.isArray(firstErrList) && firstErrList[0]) {
+                        errMsg = firstErrList[0];
+                    }
+                }
+                if (window.gisToast) window.gisToast(errMsg, 'error');
             }
         } catch (err) {
             console.error('Error editForm submit:', err);
@@ -813,7 +903,6 @@
     // ── Filtrado y Paginación en tiempo real (Optimizado O(1) sin Layout Reflow) ──
     const searchInput  = document.getElementById('search-input');
     const roleFilter   = document.getElementById('role-filter');
-    const statusFilter = document.getElementById('status-filter');
     const tbody        = document.getElementById('users-tbody');
     const countBadge   = document.getElementById('record-count');
     const prevBtn      = document.getElementById('users-prev-btn');
@@ -840,7 +929,10 @@
             matchingUserRows[i].style.display = '';
         }
 
-        countBadge.textContent = totalMatches + ' usuario' + (totalMatches !== 1 ? 's' : '');
+        const labelWord = isInactivosViewMode
+            ? ('inactivo' + (totalMatches !== 1 ? 's' : ''))
+            : ('activo' + (totalMatches !== 1 ? 's' : ''));
+        countBadge.textContent = `${totalMatches} ${labelWord}`;
 
         if (pageInfo) {
             pageInfo.textContent = totalMatches === 0
@@ -864,18 +956,15 @@
     function filterTable() {
         const query  = searchInput.value.toLowerCase().trim();
         const role   = roleFilter.value;
-        const status = statusFilter.value;
 
         matchingUserRows = allUserRows.filter(row => {
             const text = row.dataset.search || '';
             const rowRol = row.dataset.rol;
-            const rowSt  = row.dataset.status;
 
-            const matchText   = !query  || text.includes(query);
-            const matchRole   = role   === 'todos' || rowRol === role;
-            const matchStatus = status === 'todos' || rowSt  === status;
+            const matchText = !query || text.includes(query);
+            const matchRole = role === 'todos' || rowRol === role;
 
-            return matchText && matchRole && matchStatus;
+            return matchText && matchRole;
         });
 
         userCurrentPage = 1;
@@ -888,7 +977,6 @@
         filterDebounceTimer = setTimeout(filterTable, 120);
     });
     roleFilter.addEventListener('change',  filterTable);
-    statusFilter.addEventListener('change', filterTable);
 
     prevBtn?.addEventListener('click', () => {
         if (userCurrentPage > 1) {
@@ -909,7 +997,6 @@
     document.getElementById('btn-clear-filters').addEventListener('click', function () {
         searchInput.value   = '';
         roleFilter.value    = 'todos';
-        statusFilter.value  = 'todos';
         filterTable();
     });
 

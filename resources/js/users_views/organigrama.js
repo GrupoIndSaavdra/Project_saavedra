@@ -2,10 +2,10 @@ document.addEventListener("DOMContentLoaded", function () {
     const searchInput = document.getElementById("org-search-input");
     const plantaBtns = document.querySelectorAll(".planta-filter-btn");
     const turnoSelect = document.getElementById("org-turno-filter");
-    const statusSelect = document.getElementById("org-status-filter");
-    const userCards = document.querySelectorAll(".org-node");
+    const userCards = document.querySelectorAll(".org-node:not(.org-node-placeholder)");
 
     const canvas = document.getElementById("org-canvas");
+    const zoomStage = document.getElementById("org-zoom-stage");
     const treeRoot = document.getElementById("org-tree-root");
     const emptyFilterMsg = document.getElementById("org-empty-filter-msg");
     const emptyTitleEl = document.getElementById("empty-filter-title");
@@ -23,40 +23,38 @@ document.addEventListener("DOMContentLoaded", function () {
     const btnSummary = document.getElementById("btn-org-summary");
     const btnDensity = document.getElementById("btn-org-density");
 
-    // Referencias cacheadas del DOM (evitan querySelectorAll repetitivos)
-    const treeBranchEl = treeRoot ? treeRoot.querySelector(".tree-branch") : null;
-    const treeUlEl = treeBranchEl ? treeBranchEl.querySelector(":scope > ul") : null;
+    const tierDirectores = document.getElementById("org-tier-directores");
+    const tierGerentes = document.getElementById("org-tier-gerentes");
     const areaBranches = Array.from(document.querySelectorAll("li.org-area-branch.has-children"));
-    const roleGroups = Array.from(document.querySelectorAll("li.org-role-group"));
+    const roleGroups = Array.from(document.querySelectorAll(".org-role-group"));
     const branchTitles = Array.from(document.querySelectorAll(".area-branch-title, .sub-role-branch-title"));
     const areaTitleEls = Array.from(document.querySelectorAll(".area-branch-title"));
     const subRoleCols = Array.from(document.querySelectorAll(".puesto-nodes-column"));
-    const kpiTotalEl = document.getElementById("kpi-total-val");
     const kpiActiveEl = document.getElementById("kpi-active-val");
-    const kpiInactiveEl = document.getElementById("kpi-inactive-val");
+    const kpiAreasEl = document.getElementById("kpi-areas-val");
 
     let currentPlanta = "todas";
     let currentTurno = "todos";
-    let currentStatus = "todos";
     let searchQuery = "";
     let currentZoom = 1;
+    let isAutoFit = true;
     let hadActiveFilter = false;
     let searchDebounceTimer = null;
     let fitRafId = null;
-    let resizeDebounceTimer = null;
+    let autoFitDebounceTimer = null;
 
     // ── Despliegue / Contracción de Áreas y Puestos ──────────
     function syncAriaStates() {
         areaBranches.forEach((li) => {
-            const trigger = li.querySelector(":scope > .area-branch-title");
+            const trigger = li.querySelector(".area-branch-title");
             if (trigger) {
                 trigger.setAttribute("aria-expanded", li.classList.contains("is-area-collapsed") ? "false" : "true");
             }
         });
-        roleGroups.forEach((li) => {
-            const trigger = li.querySelector(":scope > .sub-role-branch-title");
+        roleGroups.forEach((group) => {
+            const trigger = group.querySelector(":scope > .sub-role-branch-title");
             if (trigger) {
-                trigger.setAttribute("aria-expanded", li.classList.contains("is-group-collapsed") ? "false" : "true");
+                trigger.setAttribute("aria-expanded", group.classList.contains("is-group-collapsed") ? "false" : "true");
             }
         });
 
@@ -71,8 +69,8 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function setCollapsed(collapseGroups, collapseAreas) {
-        roleGroups.forEach((li) => {
-            li.classList.toggle("is-group-collapsed", collapseGroups);
+        roleGroups.forEach((group) => {
+            group.classList.toggle("is-group-collapsed", collapseGroups);
         });
         areaBranches.forEach((li) => {
             li.classList.toggle("is-area-collapsed", collapseAreas);
@@ -82,22 +80,16 @@ document.addEventListener("DOMContentLoaded", function () {
 
     function updateBranchCounts() {
         branchTitles.forEach((titleEl) => {
-            const li = titleEl.closest("li");
-            if (!li) return;
-            const scope = li.classList.contains("org-role-group")
-                ? (li.querySelector(":scope > .puesto-nodes-column") || li)
-                : li;
-            const visibleNodes = scope.querySelectorAll(".org-node:not(.node-filtered-out)");
-            const inactiveNodes = scope.querySelectorAll(".org-node.node-inactivo:not(.node-filtered-out)");
+            const container = titleEl.closest(".org-role-group, li.org-area-branch");
+            if (!container) return;
+            const scope = container.classList.contains("org-role-group")
+                ? (container.querySelector(":scope > .puesto-nodes-column") || container)
+                : container;
+            const visibleNodes = scope.querySelectorAll(".org-node:not(.org-node-placeholder):not(.node-filtered-out)");
 
             const totalBadge = titleEl.querySelector(".org-count-total");
-            const warnBadge = titleEl.querySelector(".org-count-warn");
             if (totalBadge) {
                 totalBadge.textContent = visibleNodes.length;
-            }
-            if (warnBadge) {
-                warnBadge.hidden = inactiveNodes.length === 0;
-                warnBadge.textContent = inactiveNodes.length > 0 ? `⚠ ${inactiveNodes.length}` : "";
             }
         });
     }
@@ -107,17 +99,18 @@ document.addEventListener("DOMContentLoaded", function () {
         treeRoot.addEventListener("click", (e) => {
             const trigger = e.target.closest(".org-collapsible-trigger");
             if (!trigger) return;
-            const li = trigger.closest("li");
-            if (!li) return;
 
             if (trigger.classList.contains("sub-role-branch-title")) {
-                li.classList.toggle("is-group-collapsed");
+                const group = trigger.closest(".org-role-group");
+                if (group) group.classList.toggle("is-group-collapsed");
             } else if (trigger.classList.contains("area-branch-title")) {
-                li.classList.toggle("is-area-collapsed");
+                const li = trigger.closest("li.org-area-branch");
+                if (li) li.classList.toggle("is-area-collapsed");
             }
 
             syncAriaStates();
-            fitToScreen();
+            if (isAutoFit) fitToScreen();
+            else updateStageSize();
         });
 
         treeRoot.addEventListener("keydown", (e) => {
@@ -131,14 +124,16 @@ document.addEventListener("DOMContentLoaded", function () {
     if (btnExpandAll) {
         btnExpandAll.addEventListener("click", () => {
             setCollapsed(false, false);
-            fitToScreen();
+            if (isAutoFit) fitToScreen();
+            else updateStageSize();
         });
     }
 
     if (btnSummary) {
         btnSummary.addEventListener("click", () => {
             setCollapsed(true, false);
-            fitToScreen();
+            if (isAutoFit) fitToScreen();
+            else updateStageSize();
         });
     }
 
@@ -147,56 +142,42 @@ document.addEventListener("DOMContentLoaded", function () {
             const isCompact = masterWrapper.classList.toggle("org-compact-mode");
             btnDensity.classList.toggle("active", isCompact);
             btnDensity.textContent = isCompact ? "Vista detallada" : "Vista compacta";
-            fitToScreen();
+            if (isAutoFit) fitToScreen();
+            else updateStageSize();
         });
     }
 
-    // ── Filtros ──────────────────────────────────────────────
+    // ── Filtros (Solo personal activo) ───────────────────────
     function filterUsers() {
         let visibleCount = 0;
-        let activeVisible = 0;
-        let inactiveVisible = 0;
 
         const trimmedQuery = searchQuery.trim().toLowerCase();
         const hasFilter = currentPlanta !== "todas"
             || currentTurno !== "todos"
-            || currentStatus !== "todos"
             || trimmedQuery !== "";
 
         userCards.forEach((card) => {
             const cardPlanta = (card.dataset.planta || "").trim().toUpperCase();
             const cardTurno = (card.dataset.turno || "").trim().toUpperCase();
-            const cardStatus = (card.dataset.status || "").trim().toLowerCase();
             const cardText = (card.dataset.search || "").toLowerCase();
 
-            // Planta Filter
             let matchPlanta = true;
             if (currentPlanta !== "todas") {
                 const targetPlanta = currentPlanta.trim().toUpperCase();
                 matchPlanta = cardPlanta === targetPlanta;
             }
 
-            // Turno Filter
             let matchTurno = true;
             if (currentTurno !== "todos") {
                 matchTurno = cardTurno === currentTurno.trim().toUpperCase();
             }
 
-            // Status Filter
-            let matchStatus = true;
-            if (currentStatus === "activo") {
-                matchStatus = cardStatus === "activo";
-            } else if (currentStatus === "inactivo") {
-                matchStatus = cardStatus === "inactivo";
-            }
-
-            // Search Query
             let matchSearch = true;
             if (trimmedQuery !== "") {
                 matchSearch = cardText.includes(trimmedQuery);
             }
 
-            const isMatch = matchPlanta && matchTurno && matchStatus && matchSearch;
+            const isMatch = matchPlanta && matchTurno && matchSearch;
 
             if (isMatch) {
                 card.style.display = "flex";
@@ -205,8 +186,6 @@ document.addEventListener("DOMContentLoaded", function () {
                 card.classList.remove("node-filtered-out");
                 card.classList.toggle("node-found", trimmedQuery !== "");
                 visibleCount++;
-                if (cardStatus === "activo") activeVisible++;
-                else inactiveVisible++;
             } else {
                 card.style.display = "none";
                 card.classList.add("node-filtered-out");
@@ -214,20 +193,47 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
-        // Ocultar sub-ramas de puestos si no tienen miembros visibles
+        // Visibilidad de bloques superiores (Nivel 1 y Nivel 2) cuando hay filtro
+        if (tierDirectores) {
+            const visDir = tierDirectores.querySelectorAll(".org-node:not(.org-node-placeholder):not(.node-filtered-out)").length;
+            const hasPlaceholder = tierDirectores.querySelector(".org-node-placeholder") !== null;
+            tierDirectores.style.display = (visDir > 0 || (!hasFilter && hasPlaceholder)) ? "" : "none";
+        }
+        if (tierGerentes) {
+            const visGer = tierGerentes.querySelectorAll(".org-node:not(.org-node-placeholder):not(.node-filtered-out)").length;
+            const hasGerPlaceholder = tierGerentes.querySelector(".org-gerente-placeholder") !== null;
+            tierGerentes.style.display = (visGer > 0 || (!hasFilter && hasGerPlaceholder)) ? "" : "none";
+        }
+
+        // Ocultar sub-ramas de puestos y becarios si no tienen miembros visibles
         subRoleCols.forEach((col) => {
-            const parentLi = col.closest("li");
-            if (!parentLi) return;
+            const parentGroup = col.closest(".org-role-group");
+            if (!parentGroup) return;
             const visibleChildren = col.querySelectorAll(".org-node:not(.node-filtered-out)");
-            parentLi.style.display = visibleChildren.length > 0 ? "" : "none";
+            const isVisible = visibleChildren.length > 0;
+            const wrapper = parentGroup.closest("li.org-role-li, .org-becarios-tier") || parentGroup;
+            wrapper.style.display = isVisible ? "" : "none";
         });
 
-        // Ocultar ramas de área completas si ni supervisor ni equipo están visibles
+        // Ocultar bloques Nivel 4 vacíos y su conector superior
+        document.querySelectorAll(".org-nivel4-block").forEach((block) => {
+            const hasVisible = block.querySelectorAll(".org-node:not(.node-filtered-out)").length > 0;
+            block.style.display = hasVisible ? "" : "none";
+            const conn = block.previousElementSibling;
+            if (conn && conn.classList.contains("org-nivel4-connector")) {
+                conn.style.display = hasVisible ? "" : "none";
+            }
+        });
+
+        // Ocultar ramas de departamento si no tienen colaboradores visibles
+        let visibleAreasCount = 0;
         areaTitleEls.forEach((titleEl) => {
-            const areaLi = titleEl.closest("li");
+            const areaLi = titleEl.closest("li.org-area-branch");
             if (!areaLi) return;
-            const visibleNodesInArea = areaLi.querySelectorAll(".org-node:not(.node-filtered-out)");
-            areaLi.style.display = visibleNodesInArea.length > 0 ? "" : "none";
+            const visibleNodesInArea = areaLi.querySelectorAll(".org-node:not(.org-node-placeholder):not(.node-filtered-out)");
+            const showArea = visibleNodesInArea.length > 0;
+            areaLi.style.display = showArea ? "" : "none";
+            if (showArea) visibleAreasCount++;
         });
 
         // Auto-expandir cuando hay búsqueda/filtros activos y restaurar resumen al limpiar
@@ -238,38 +244,38 @@ document.addEventListener("DOMContentLoaded", function () {
         }
         hadActiveFilter = hasFilter;
 
-        // Mostrar u ocultar mensaje de estado vacío (ej: CDMX sin gente)
+        // Estado vacío cuando ningún colaborador activo coincide
         if (visibleCount === 0) {
-            if (treeRoot) treeRoot.style.display = "none";
+            if (zoomStage) zoomStage.style.display = "none";
             if (emptyFilterMsg) {
                 emptyFilterMsg.style.display = "block";
-                
                 if (currentPlanta !== "todas") {
-                    if (emptyTitleEl) emptyTitleEl.textContent = `No hay personal registrado en Planta ${currentPlanta}`;
-                    if (emptyDetailsEl) emptyDetailsEl.textContent = `Actualmente no se encuentran colaboradores asignados a la ubicación "${currentPlanta}".`;
+                    if (emptyTitleEl) emptyTitleEl.textContent = `No hay personal activo en Planta ${currentPlanta}`;
+                    if (emptyDetailsEl) emptyDetailsEl.textContent = `Actualmente no se encuentran colaboradores activos asignados a "${currentPlanta}".`;
                 } else if (trimmedQuery !== "") {
                     if (emptyTitleEl) emptyTitleEl.textContent = `Sin resultados para "${searchQuery}"`;
                     if (emptyDetailsEl) emptyDetailsEl.textContent = "Intenta con otro término de búsqueda o limpia los filtros.";
                 } else {
-                    if (emptyTitleEl) emptyTitleEl.textContent = "No hay personal que coincida con los filtros";
-                    if (emptyDetailsEl) emptyDetailsEl.textContent = "No se encontraron colaboradores para la combinación de filtros aplicada.";
+                    if (emptyTitleEl) emptyTitleEl.textContent = "No hay personal activo que coincida con los filtros";
+                    if (emptyDetailsEl) emptyDetailsEl.textContent = "No se encontraron colaboradores activos para la combinación de filtros aplicada.";
                 }
             }
         } else {
-            if (treeRoot) treeRoot.style.display = "";
+            if (zoomStage) zoomStage.style.display = "block";
+            if (treeRoot) treeRoot.style.display = "inline-block";
             if (emptyFilterMsg) emptyFilterMsg.style.display = "none";
         }
 
-        // Actualizar contadores KPI y contadores en píldoras de área/puesto
-        if (kpiTotalEl) kpiTotalEl.textContent = visibleCount;
-        if (kpiActiveEl) kpiActiveEl.textContent = activeVisible;
-        if (kpiInactiveEl) kpiInactiveEl.textContent = inactiveVisible;
+        if (kpiActiveEl) kpiActiveEl.textContent = visibleCount;
+        if (kpiAreasEl) kpiAreasEl.textContent = visibleAreasCount;
 
         updateBranchCounts();
         if (visibleCount > 0) {
-            fitToScreen();
+            if (isAutoFit) fitToScreen();
+            else updateStageSize();
+
             if (trimmedQuery !== "") {
-                const firstFound = document.querySelector(".org-node.node-found");
+                const firstFound = document.querySelector(".org-node:not(.node-filtered-out).node-found");
                 if (firstFound) {
                     setTimeout(() => {
                         firstFound.scrollIntoView({ behavior: "smooth", block: "center", inline: "center" });
@@ -279,7 +285,6 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
-    // Planta Buttons
     plantaBtns.forEach((btn) => {
         btn.addEventListener("click", function () {
             plantaBtns.forEach((b) => b.classList.remove("active"));
@@ -289,7 +294,6 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     });
 
-    // Turno Select
     if (turnoSelect) {
         turnoSelect.addEventListener("change", function () {
             currentTurno = this.value;
@@ -297,15 +301,6 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // Status Select
-    if (statusSelect) {
-        statusSelect.addEventListener("change", function () {
-            currentStatus = this.value;
-            filterUsers();
-        });
-    }
-
-    // Search Input (con debounce suave para evitar recálculos excesivos)
     if (searchInput) {
         searchInput.addEventListener("input", function () {
             searchQuery = this.value;
@@ -314,41 +309,48 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    // Botón para restablecer filtros desde el mensaje vacío
     if (btnResetEmpty) {
         btnResetEmpty.addEventListener("click", function () {
-            // Restablecer planta a 'todas'
             plantaBtns.forEach((b) => {
                 if (b.dataset.planta === "todas") b.classList.add("active");
                 else b.classList.remove("active");
             });
             currentPlanta = "todas";
 
-            // Restablecer turno y estatus
             if (turnoSelect) {
                 turnoSelect.value = "todos";
                 currentTurno = "todos";
             }
-            if (statusSelect) {
-                statusSelect.value = "todos";
-                currentStatus = "todos";
-            }
-
-            // Restablecer búsqueda
             if (searchInput) {
                 searchInput.value = "";
                 searchQuery = "";
             }
-
             filterUsers();
         });
     }
 
-    // ── Zoom, Pan y Ajuste Inteligente en Canvas ──────────────
-    function setZoom(scale, keepCenter = true) {
-        currentZoom = Math.min(Math.max(0.35, scale), 2.0);
+    // ── Zoom, Pan y Ajuste Automático al Tamaño/Zoom de Ventana ──
+    function syncAutoFitButtonState() {
+        if (btnZoomFit) {
+            btnZoomFit.classList.toggle("active", isAutoFit);
+        }
+    }
 
-        // Guardar centro relativo actual si keepCenter es true
+    function updateStageSize() {
+        if (!treeRoot || !zoomStage) return;
+        const naturalWidth = Math.max(treeRoot.scrollWidth, treeRoot.offsetWidth, 1);
+        const naturalHeight = Math.max(treeRoot.scrollHeight, treeRoot.offsetHeight, 1);
+        zoomStage.style.width = `${Math.ceil(naturalWidth * currentZoom)}px`;
+        zoomStage.style.height = `${Math.ceil(naturalHeight * currentZoom)}px`;
+    }
+
+    function setZoom(scale, keepCenter = true, manual = false) {
+        if (manual) {
+            isAutoFit = false;
+            syncAutoFitButtonState();
+        }
+        currentZoom = Math.min(Math.max(0.20, scale), 2.0);
+
         let relativeCenterX = 0.5;
         let relativeCenterY = 0.5;
         if (canvas && keepCenter) {
@@ -357,20 +359,16 @@ document.addEventListener("DOMContentLoaded", function () {
         }
 
         if (treeRoot) {
-            // CSS zoom reflows scrollbars naturally without negative-space clipping
-            treeRoot.style.zoom = currentZoom;
-            // Fallback para navegadores que requieran transform
-            if (treeRoot.style.zoom === undefined || treeRoot.style.zoom === "") {
-                treeRoot.style.transform = `scale(${currentZoom})`;
-                treeRoot.style.transformOrigin = "top center";
-            }
+            treeRoot.style.zoom = "";
+            treeRoot.style.transform = `scale(${currentZoom})`;
+            treeRoot.style.transformOrigin = "top left";
         }
+        updateStageSize();
 
         if (btnZoomReset) {
             btnZoomReset.textContent = `${Math.round(currentZoom * 100)}%`;
         }
 
-        // Mantener posición visual centrada tras el cambio de zoom
         if (canvas && keepCenter) {
             requestAnimationFrame(() => {
                 canvas.scrollLeft = (relativeCenterX * canvas.scrollWidth) - (canvas.clientWidth / 2);
@@ -379,44 +377,97 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
-    function fitToScreen() {
+    function fitToScreen(allowRefit = true) {
         if (!canvas || !treeRoot) return;
         if (fitRafId) cancelAnimationFrame(fitRafId);
 
         fitRafId = requestAnimationFrame(() => {
             fitRafId = null;
-            const availableWidth = canvas.clientWidth - 80;
-            const measuredEl = treeUlEl || treeBranchEl || treeRoot;
-            // offsetWidth sobre el <ul> raíz devuelve el ancho natural sin escalar y sin inflarse por min-width:100%
-            const naturalWidth = measuredEl.offsetWidth || measuredEl.scrollWidth || 1400;
-            const optimalZoom = Math.min(Math.max(0.45, availableWidth / naturalWidth), 1.0);
+            const availableWidth = Math.max(canvas.clientWidth - 32, 240);
 
-            setZoom(optimalZoom, false);
+            // scrollWidth/offsetWidth miden el tamaño natural sin escalar por transform
+            const naturalWidth = Math.max(treeRoot.scrollWidth, treeRoot.offsetWidth, 1);
+
+            // Priorizar 100% ajuste al ancho disponible, permitiendo crecimiento vertical libre
+            const scaleW = availableWidth / naturalWidth;
+            const optimalZoom = Math.min(Math.max(0.28, scaleW), 1.35);
+
+            setZoom(optimalZoom, false, false);
 
             requestAnimationFrame(() => {
+                // Si apareció barra de scroll vertical, clientWidth se redujo ~12px; reajustar una vez
+                if (allowRefit && zoomStage && zoomStage.offsetWidth > canvas.clientWidth - 24) {
+                    fitToScreen(false);
+                    return;
+                }
                 canvas.scrollLeft = Math.max(0, (canvas.scrollWidth - canvas.clientWidth) / 2);
                 canvas.scrollTop = 0;
             });
         });
     }
 
+    function scheduleAutoFit() {
+        if (!isAutoFit) return;
+        if (autoFitDebounceTimer) clearTimeout(autoFitDebounceTimer);
+        autoFitDebounceTimer = setTimeout(fitToScreen, 80);
+    }
+
     if (btnZoomIn) {
-        btnZoomIn.addEventListener("click", () => setZoom(currentZoom + 0.1));
+        btnZoomIn.addEventListener("click", () => setZoom(currentZoom + 0.1, true, true));
     }
     if (btnZoomOut) {
-        btnZoomOut.addEventListener("click", () => setZoom(currentZoom - 0.1));
+        btnZoomOut.addEventListener("click", () => setZoom(currentZoom - 0.1, true, true));
     }
     if (btnZoomReset) {
         btnZoomReset.addEventListener("click", () => {
-            setZoom(1);
-            setTimeout(() => {
-                if (canvas) canvas.scrollLeft = (canvas.scrollWidth - canvas.clientWidth) / 2;
-            }, 50);
+            setZoom(1, false, true);
+            requestAnimationFrame(() => {
+                if (canvas) {
+                    canvas.scrollLeft = Math.max(0, (canvas.scrollWidth - canvas.clientWidth) / 2);
+                    canvas.scrollTop = 0;
+                }
+            });
         });
     }
     if (btnZoomFit) {
-        btnZoomFit.addEventListener("click", fitToScreen);
+        btnZoomFit.addEventListener("click", () => {
+            isAutoFit = true;
+            syncAutoFitButtonState();
+            fitToScreen();
+        });
     }
+
+    // Observadores de tamaño y zoom real del navegador (ResizeObserver + visualViewport + DPR)
+    if (canvas && typeof ResizeObserver !== "undefined") {
+        const ro = new ResizeObserver(() => {
+            scheduleAutoFit();
+        });
+        ro.observe(canvas);
+    }
+
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", scheduleAutoFit);
+    }
+
+    let dprMediaQuery = null;
+    function watchDevicePixelRatio() {
+        if (dprMediaQuery && dprMediaQuery.removeEventListener) {
+            dprMediaQuery.removeEventListener("change", onDprChange);
+        }
+        dprMediaQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+        if (dprMediaQuery.addEventListener) {
+            dprMediaQuery.addEventListener("change", onDprChange, { once: true });
+        }
+    }
+    function onDprChange() {
+        watchDevicePixelRatio();
+        scheduleAutoFit();
+    }
+    watchDevicePixelRatio();
+
+    window.addEventListener("resize", scheduleAutoFit);
+
+    // ── Exportar PDF en Alta Resolución ──────────────────────
     async function exportToPdf() {
         if (!treeRoot || !btnExportPdf) return;
 
@@ -424,13 +475,12 @@ document.addEventListener("DOMContentLoaded", function () {
         btnExportPdf.innerHTML = "⏳ Generando PDF...";
         btnExportPdf.disabled = true;
 
-        // Guardar estado actual de vista
         const previousZoom = currentZoom;
+        const previousAutoFit = isAutoFit;
         const previousScrollLeft = canvas ? canvas.scrollLeft : 0;
         const previousScrollTop = canvas ? canvas.scrollTop : 0;
 
         try {
-            // Contenedor temporal aislado para renderizado fiel en alta resolución
             const exportContainer = document.createElement("div");
             exportContainer.style.position = "absolute";
             exportContainer.style.left = "-99999px";
@@ -441,7 +491,6 @@ document.addEventListener("DOMContentLoaded", function () {
             exportContainer.style.boxSizing = "border-box";
             exportContainer.style.fontFamily = "'Poppins', Arial, sans-serif";
 
-            // Encabezado corporativo membretado
             const headerOriginal = document.querySelector(".org-top-header");
             if (headerOriginal) {
                 const headerClone = headerOriginal.cloneNode(true);
@@ -453,26 +502,25 @@ document.addEventListener("DOMContentLoaded", function () {
                 exportContainer.appendChild(headerClone);
             }
 
-            // Clon exacto del árbol del organigrama
             const treeClone = treeRoot.cloneNode(true);
+            treeClone.style.position = "static";
             treeClone.style.zoom = "1";
             treeClone.style.transform = "none";
+            treeClone.style.width = "max-content";
             treeClone.style.display = "block";
             exportContainer.appendChild(treeClone);
 
             document.body.appendChild(exportContainer);
 
-            // Carga dinámica de librerías PDF bajo demanda
             const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
                 import("html2canvas"),
                 import("jspdf"),
             ]);
 
-            // Esperar que el navegador renderice nodos e imágenes
             await new Promise((resolve) => setTimeout(resolve, 350));
 
             const renderedCanvas = await html2canvas(exportContainer, {
-                scale: 2, // Calidad HD 2x
+                scale: 2,
                 useCORS: true,
                 allowTaint: true,
                 backgroundColor: "#ffffff",
@@ -485,7 +533,6 @@ document.addEventListener("DOMContentLoaded", function () {
             const imgWidth = renderedCanvas.width;
             const imgHeight = renderedCanvas.height;
 
-            // Generar PDF a medida de una sola página en horizontal
             const pdf = new jsPDF({
                 orientation: imgWidth > imgHeight ? "landscape" : "portrait",
                 unit: "px",
@@ -496,13 +543,14 @@ document.addEventListener("DOMContentLoaded", function () {
             pdf.save("Organigrama_Grupo_Industrial_Saavedra.pdf");
         } catch (error) {
             console.error("Error al exportar PDF:", error);
-            if (window.toastpremium) {
-                window.toastpremium("No se pudo generar el archivo directo. Abriendo diálogo de impresión...", "warning");
+            if (window.gisToast) {
+                window.gisToast("No se pudo generar el PDF directo. Abriendo diálogo de impresión...", "warning");
             }
             window.print();
         } finally {
-            // Restaurar zoom y posición del usuario
-            setZoom(previousZoom, false);
+            isAutoFit = previousAutoFit;
+            syncAutoFitButtonState();
+            setZoom(previousZoom, false, false);
             if (canvas) {
                 canvas.scrollLeft = previousScrollLeft;
                 canvas.scrollTop = previousScrollTop;
@@ -516,7 +564,7 @@ document.addEventListener("DOMContentLoaded", function () {
         btnExportPdf.addEventListener("click", exportToPdf);
     }
 
-    // Drag to Pan Canvas optimizado con requestAnimationFrame (60 FPS)
+    // ── Drag to Pan Canvas optimizado (60 FPS) ───────────────
     if (canvas) {
         let isDown = false;
         let startX = 0;
@@ -551,7 +599,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 e.target.closest(".org-node") ||
                 e.target.closest(".org-collapsible-trigger") ||
                 e.target.closest(".org-empty-filter-box") ||
+                e.target.closest(".org-gerente-placeholder") ||
                 e.target.closest("button") ||
+                e.target.closest("a") ||
                 e.target.closest("input") ||
                 e.target.closest("select")
             ) return;
@@ -576,7 +626,6 @@ document.addEventListener("DOMContentLoaded", function () {
             }
         });
 
-        // Zoom con rueda del ratón (Ctrl + Scroll) agrupado por frame
         canvas.addEventListener("wheel", (e) => {
             if (!e.ctrlKey) return;
             e.preventDefault();
@@ -586,19 +635,15 @@ document.addEventListener("DOMContentLoaded", function () {
                     wheelRafId = null;
                     const delta = pendingZoomDelta;
                     pendingZoomDelta = 0;
-                    setZoom(currentZoom + delta);
+                    setZoom(currentZoom + delta, true, true);
                 });
             }
         }, { passive: false });
     }
 
-    // Estado inicial en Resumen (puestos contraídos, áreas visibles con contadores)
+    // Estado inicial en Resumen (puestos y becarios contraídos, áreas visibles con contadores)
     setCollapsed(true, false);
     updateBranchCounts();
+    syncAutoFitButtonState();
     setTimeout(fitToScreen, 100);
-    window.addEventListener("resize", () => {
-        if (resizeDebounceTimer) clearTimeout(resizeDebounceTimer);
-        resizeDebounceTimer = setTimeout(fitToScreen, 150);
-    });
 });
-

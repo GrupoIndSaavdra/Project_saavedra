@@ -14,7 +14,7 @@ use Illuminate\Validation\Validator;
 trait ValidatesUserAssignment
 {
     /**
-     * Normaliza planta y fuerza puesto en roles reservados (Master).
+     * Normaliza planta y perfil sin forzar puestos directivos por defecto.
      */
     protected function normalizarAsignacion(): void
     {
@@ -23,10 +23,6 @@ trait ValidatesUserAssignment
 
         $perfil = (int) $this->input('perfil');
         $data = ['planta' => $planta, 'perfil' => $perfil ?: null, 'perfil_id' => $perfil ?: null];
-
-        if ($perfil === Perfil::MASTER && empty($this->input('puesto_id'))) {
-            $data['puesto_id'] = Puesto::where('id', '=', 1, 'and')->value('id') ?? 1;
-        }
 
         $this->merge($data);
     }
@@ -42,8 +38,8 @@ trait ValidatesUserAssignment
     }
 
     /**
-     * Validación cruzada de coherencia. Si $validarPrefijo es true, exige que la matrícula
-     * empiece con el prefijo calculado a partir del perfil y puesto.
+     * Validación cruzada de coherencia y jerarquía de permisos.
+     * Si $validarPrefijo es true, exige que la matrícula empiece con el prefijo calculado.
      */
     protected function validarCoherenciaAsignacion(Validator $validator, bool $validarPrefijo): void
     {
@@ -57,6 +53,37 @@ trait ValidatesUserAssignment
 
             if (!$perfil || !$puesto) {
                 return;
+            }
+
+            $esDirectivo = Puesto::esPuestoDirectivo($puesto);
+            $esGerentePlanta = Puesto::esGerentePlanta($puesto);
+
+            // Solo perfiles Master (permisos globales) pueden tener puestos de Dirección o Gerencia de Planta
+            if (($esDirectivo || $esGerentePlanta) && (int) $perfil->id !== Perfil::MASTER) {
+                $v->errors()->add('puesto_id', 'Los puestos de Dirección y Gerencia de Planta solo pueden asignarse con el perfil Master.');
+                return;
+            }
+
+            $isAuthMaster = auth()->check() && auth()->user()->esMaster();
+
+            // Solo un usuario autenticado con perfil Master puede asignar un puesto de Director / Master
+            if ($esDirectivo && !$isAuthMaster) {
+                $v->errors()->add('puesto_id', 'Solo un usuario con perfil Master puede asignar el puesto de Director / Master.');
+                return;
+            }
+
+            // En edición, impedir que un no-Master degrade o modifique el perfil/puesto de un Director / Master
+            $targetId = $this->route('id');
+            if ($targetId && !$isAuthMaster) {
+                $targetUser = User::with('puestoInfo')->find($targetId);
+                if ($targetUser && Puesto::esPuestoDirectivo($targetUser->puestoInfo)) {
+                    $cambiaPuesto = (int) $targetUser->puesto_id !== (int) $puesto->id;
+                    $cambiaPerfil = (int) ($targetUser->perfil_id ?? $targetUser->perfil) !== (int) $perfil->id;
+                    if ($cambiaPuesto || $cambiaPerfil) {
+                        $v->errors()->add('puesto_id', 'Solo un usuario Master puede modificar el perfil o puesto de un Director / Master.');
+                        return;
+                    }
+                }
             }
 
             if ($validarPrefijo) {

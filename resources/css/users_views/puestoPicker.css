@@ -1,0 +1,286 @@
+/* =============================================================
+   GisPuestoPicker — Selector desplegable buscable y compacto GIS
+   Reemplaza el <select> nativo gigante por un popover acotado.
+   ============================================================= */
+
+.gis-picker-native-hidden {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+    pointer-events: none !important;
+    opacity: 0 !important;
+}
+
+.gis-picker-trigger {
+    width: 100%;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    font-family: inherit;
+    font-size: 0.92rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 2px solid rgba(3, 57, 102, 0.28);
+    background: #ffffff;
+    color: #1e293b;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    box-sizing: border-box;
+    outline: none;
+}
+
+.gis-picker-trigger.is-modal-trigger {
+    height: 42px;
+    padding: 7px 10px;
+}
+
+.gis-picker-trigger:hover:not(:disabled) {
+    border-color: var(--gis-blue, #033966);
+}
+
+.gis-picker-trigger:focus-visible:not(:disabled),
+.gis-picker-trigger.is-open {
+    border-color: var(--gis-blue, #033966);
+    box-shadow: 0 0 0 3px rgba(3, 57, 102, 0.18);
+}
+
+.gis-picker-trigger:disabled {
+    background: #edf2f7;
+    color: #64748b;
+    cursor: not-allowed;
+    border-color: #cbd5e1;
+    opacity: 0.85;
+}
+
+.gis-picker-trigger-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    flex: 1;
+}
+
+.gis-picker-level-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 900;
+    letter-spacing: 0.3px;
+    flex-shrink: 0;
+    text-transform: uppercase;
+}
+
+.gis-picker-level-pill.level-1 { background: #fef3c7; color: #92400e; border: 1px solid #f59e0b; }
+.gis-picker-level-pill.level-2 { background: #ede9fe; color: #5b21b6; border: 1px solid #8b5cf6; }
+.gis-picker-level-pill.level-3 { background: #e0f2fe; color: #0369a1; border: 1px solid #38bdf8; }
+.gis-picker-level-pill.level-4 { background: #e6f0fa; color: var(--gis-blue, #033966); border: 1px solid var(--gis-blue, #033966); }
+.gis-picker-level-pill.level-5 { background: #d1fae5; color: #065f46; border: 1px solid #10b981; }
+
+.gis-picker-trigger-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.gis-picker-trigger-text.is-placeholder {
+    color: #64748b;
+    font-weight: 500;
+}
+
+.gis-picker-chevron {
+    width: 14px;
+    height: 14px;
+    color: var(--gis-blue, #033966);
+    flex-shrink: 0;
+    transition: transform 0.2s ease;
+}
+
+.gis-picker-trigger.is-open .gis-picker-chevron {
+    transform: rotate(180deg);
+}
+
+/* ── Popover Portal (fixed sobre body) ─────────────────────── */
+.gis-picker-popover {
+    position: fixed;
+    z-index: 100050;
+    background: #ffffff;
+    border: 2px solid var(--gis-blue, #033966);
+    border-radius: 10px;
+    box-shadow: 0 14px 36px rgba(3, 57, 102, 0.24);
+    overflow: hidden;
+    display: none;
+    flex-direction: column;
+    max-height: 295px;
+    box-sizing: border-box;
+    font-family: 'Poppins', sans-serif;
+}
+
+.gis-picker-popover.is-open {
+    display: flex;
+}
+
+.gis-picker-search-wrap {
+    padding: 8px;
+    background: #f8fafc;
+    border-bottom: 1.5px solid rgba(3, 57, 102, 0.14);
+    position: relative;
+    flex-shrink: 0;
+}
+
+.gis-picker-search-icon {
+    position: absolute;
+    left: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 14px;
+    color: #64748b;
+    pointer-events: none;
+}
+
+.gis-picker-search {
+    width: 100%;
+    padding: 6px 10px 6px 30px;
+    border: 1.5px solid rgba(3, 57, 102, 0.24);
+    border-radius: 6px;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: #1e293b;
+    background: #ffffff;
+    outline: none;
+    box-sizing: border-box;
+}
+
+.gis-picker-search:focus {
+    border-color: var(--gis-blue, #033966);
+    box-shadow: 0 0 0 2px rgba(3, 57, 102, 0.12);
+}
+
+.gis-picker-list {
+    overflow-y: auto;
+    max-height: 215px;
+    padding: 6px;
+    flex: 1;
+}
+
+.gis-picker-list::-webkit-scrollbar {
+    width: 7px;
+}
+
+.gis-picker-list::-webkit-scrollbar-track {
+    background: #f1f5f9;
+    border-radius: 4px;
+}
+
+.gis-picker-list::-webkit-scrollbar-thumb {
+    background: #94a3b8;
+    border-radius: 4px;
+}
+
+.gis-picker-list::-webkit-scrollbar-thumb:hover {
+    background: var(--gis-blue, #033966);
+}
+
+.gis-picker-group-label {
+    font-size: 0.68rem;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 0.45px;
+    padding: 5px 8px;
+    margin: 4px 0 3px;
+    border-radius: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.gis-picker-group-label:first-child {
+    margin-top: 0;
+}
+
+.gis-picker-group-label.level-1 { background: #fef3c7; color: #92400e; }
+.gis-picker-group-label.level-2 { background: #ede9fe; color: #5b21b6; }
+.gis-picker-group-label.level-3 { background: #e0f2fe; color: #0369a1; }
+.gis-picker-group-label.level-4 { background: #e6f0fa; color: var(--gis-blue, #033966); }
+.gis-picker-group-label.level-5 { background: #d1fae5; color: #065f46; }
+
+.gis-picker-option {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    margin-bottom: 2px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: #1e293b;
+    font-family: inherit;
+    font-size: 0.84rem;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.gis-picker-option:hover {
+    background: #edf4fa;
+    color: var(--gis-blue, #033966);
+}
+
+.gis-picker-option.is-selected {
+    background: var(--gis-blue, #033966);
+    color: #ffffff;
+    font-weight: 700;
+}
+
+.gis-picker-check {
+    font-size: 0.82rem;
+    font-weight: 900;
+    flex-shrink: 0;
+    opacity: 0;
+}
+
+.gis-picker-option.is-selected .gis-picker-check {
+    opacity: 1;
+}
+
+.gis-picker-empty {
+    padding: 16px 10px;
+    text-align: center;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #64748b;
+}
+
+.gis-picker-footer {
+    padding: 6px 10px;
+    background: #f8fafc;
+    border-top: 1px solid rgba(3, 57, 102, 0.12);
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #475569;
+    line-height: 1.3;
+    flex-shrink: 0;
+}
+
+.gis-picker-footer strong {
+    color: #b45309;
+}
+

@@ -32,16 +32,17 @@ body {
 .org-master-wrapper {
     width: 98%;
     max-width: 98%;
-    margin: 70px auto 40px;
+    margin: 70px auto 32px;
     background: rgba(255, 255, 255, 0.94);
     border: 5px solid var(--glass-border-white);
     border-radius: 12px;
     box-shadow: var(--glass-shadow);
-    padding: 24px 28px 40px;
+    padding: clamp(14px, 2vw, 24px) clamp(14px, 2.2vw, 28px) clamp(18px, 2.5vw, 32px);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: clamp(10px, 1.4vw, 16px);
+    min-height: calc(100dvh - 88px);
 }
 
 /* ── Encabezado Principal ───────────────────────────────────── */
@@ -211,6 +212,20 @@ body {
     color: #ffffff;
     transform: translateY(-3px) scale(1.05);
     box-shadow: 0 8px 18px rgba(40, 167, 69, 0.38);
+}
+
+.btn-action-inactivos {
+    background: #b91c1c;
+    color: #ffffff;
+    border-color: #b91c1c;
+    box-shadow: 0 4px 12px rgba(185, 28, 28, 0.25);
+}
+.btn-action-inactivos:hover {
+    background: #991b1b;
+    border-color: #991b1b;
+    color: #ffffff;
+    transform: translateY(-3px) scale(1.05);
+    box-shadow: 0 8px 18px rgba(153, 27, 27, 0.38);
 }
 
 .btn-header-action:active {
@@ -478,11 +493,10 @@ body {
 /* ── Lienzo / Canvas del Árbol ──────────────────────────────── */
 .org-canvas-container {
     width: 100%;
-    overflow-x: auto;
-    overflow-y: auto;
-    min-height: 650px;
-    max-height: 82vh;
-    padding: 30px 40px 100px;
+    overflow: auto;
+    min-height: clamp(420px, 64dvh, 720px);
+    height: clamp(460px, calc(100dvh - 235px), 84dvh);
+    padding: 14px 14px 24px;
     background: radial-gradient(circle, #dbe3ec 1.15px, transparent 1.15px) 0 0 / 20px 20px, #ffffff;
     background-attachment: local;
     border: 3px solid #cbd5e1;
@@ -495,6 +509,16 @@ body {
     scroll-behavior: auto;
     contain: layout paint;
     will-change: scroll-position;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.org-zoom-stage {
+    position: relative;
+    margin: 0 auto;
+    flex-shrink: 0;
+    overflow: hidden;
 }
 
 /* Suspende hover de nodos mientras se arrastra el lienzo para mantener 60 FPS */
@@ -531,11 +555,15 @@ body {
 }
 
 .org-tree-root {
+    position: absolute;
+    top: 0;
+    left: 0;
     display: inline-block;
-    min-width: 100%;
+    width: max-content;
     text-align: center;
-    padding-bottom: 40px;
-    contain: layout style;
+    padding: 8px 8px 24px;
+    transform-origin: top left;
+    will-change: transform;
 }
 
 /* ── Estructura Jerárquica del Árbol (CSS Tree) ─────────────── */
@@ -556,7 +584,7 @@ body {
 .tree-branch ul {
     display: flex;
     justify-content: center;
-    padding-top: 36px;
+    padding-top: 30px;
     position: relative;
 }
 
@@ -564,7 +592,7 @@ body {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: 36px 20px 0;
+    padding: 30px 10px 0;
     position: relative;
 }
 
@@ -582,7 +610,7 @@ body {
     right: 50%;
     border-top: var(--org-line-width) solid var(--org-line-color);
     width: 50%;
-    height: 36px;
+    height: 30px;
 }
 
 .tree-branch li::after {
@@ -618,8 +646,12 @@ body {
     left: 50%;
     border-left: var(--org-line-width) solid var(--org-line-color);
     width: 0;
-    height: 36px;
+    height: 30px;
     transform: translateX(-50%);
+}
+
+.tree-branch ul ul > li:only-child {
+    padding-top: 0 !important;
 }
 
 /* ── Tarjeta de Persona (Organigram Card Node) ──────────────── */
@@ -630,9 +662,9 @@ body {
     background: #ffffff;
     border: 3px solid var(--gis-blue);
     border-radius: 14px;
-    padding: 12px 10px 10px;
-    min-width: 185px;
-    max-width: 220px;
+    padding: 10px 8px 9px;
+    min-width: 162px;
+    max-width: 192px;
     box-shadow: 0 6px 18px rgba(3, 57, 102, 0.12);
     transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.2s ease;
     position: relative;
@@ -651,8 +683,8 @@ body {
     border-width: 4px;
     border-color: #033966;
     background: linear-gradient(180deg, #ffffff 0%, #edf4fa 100%);
-    min-width: 230px;
-    max-width: 265px;
+    min-width: 190px;
+    max-width: 215px;
     box-shadow: 0 10px 28px rgba(3, 57, 102, 0.25);
 }
 
@@ -667,8 +699,8 @@ body {
 .org-node-supervisor {
     border-color: #0284c7;
     background: #ffffff;
-    min-width: 195px;
-    max-width: 235px;
+    min-width: 170px;
+    max-width: 198px;
     box-shadow: 0 6px 20px rgba(2, 132, 199, 0.15);
 }
 
@@ -737,6 +769,11 @@ body {
     position: relative;
 }
 
+.org-avatar-circle.is-light-avatar {
+    background: var(--gis-blue, #033966);
+    padding: 10px;
+}
+
 .node-inactivo .org-avatar-circle {
     border-color: #dc2626 !important;
     background: #fee2e2;
@@ -783,7 +820,7 @@ body {
 }
 
 .org-name {
-    font-size: 0.76rem;
+    font-size: 0.80rem;
     font-weight: 800;
     color: var(--gis-blue);
     text-align: center;
@@ -801,7 +838,7 @@ body {
 }
 
 .org-role {
-    font-size: 0.69rem;
+    font-size: 0.71rem;
     font-weight: 800;
     font-style: normal;
     color: #0369a1;
@@ -827,7 +864,7 @@ body {
 }
 
 .org-tag {
-    font-size: 0.65rem;
+    font-size: 0.66rem;
     font-weight: 800;
     padding: 2px 6px;
     border-radius: 4px;
@@ -858,19 +895,19 @@ body {
 
 /* Subárbol vertical u horizontal por área */
 .area-branch-title {
-    font-size: 0.82rem;
+    font-size: 0.98rem;
     font-weight: 900;
     color: #ffffff;
-    background: linear-gradient(135deg, var(--gis-blue) 0%, #034b85 100%);
-    padding: 6px 18px;
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    padding: 7px 18px;
     border-radius: 20px;
-    margin-bottom: 14px;
-    letter-spacing: 0.8px;
+    margin-bottom: 0;
+    letter-spacing: 0.6px;
     text-transform: uppercase;
     white-space: nowrap;
-    box-shadow: 0 4px 12px rgba(3, 57, 102, 0.28);
+    box-shadow: 0 4px 12px rgba(2, 132, 199, 0.28);
     border: 2px solid #ffffff;
-    outline: 2px solid var(--gis-blue);
+    outline: 2px solid #0284c7;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -879,31 +916,24 @@ body {
 }
 
 .area-branch-title::after {
-    content: '';
-    display: block;
-    width: var(--org-line-width);
-    height: 14px;
-    background: var(--org-line-color);
-    position: absolute;
-    bottom: -14px;
-    left: 50%;
-    transform: translateX(-50%);
+    display: none;
 }
 
 /* Sub-rama de Puestos (Torno CNC, Centro de Maquinados, Ayudante General, etc.) */
 .sub-role-branch-title {
-    font-size: 0.76rem;
+    font-size: 0.86rem;
     font-weight: 900;
-    color: #0284c7;
-    background: #e0f2fe;
-    border: 2px solid #38bdf8;
-    padding: 5px 14px;
-    border-radius: 8px;
-    margin-bottom: 14px;
+    color: #ffffff;
+    background: linear-gradient(135deg, var(--gis-blue, #033966) 0%, #022847 100%);
+    border: 2px solid #ffffff;
+    outline: 2px solid var(--gis-blue, #033966);
+    padding: 6px 15px;
+    border-radius: 999px;
+    margin-bottom: 0;
     letter-spacing: 0.5px;
     text-transform: uppercase;
     white-space: nowrap;
-    box-shadow: 0 3px 8px rgba(2, 132, 199, 0.18);
+    box-shadow: 0 3px 8px rgba(3, 57, 102, 0.22);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -912,15 +942,7 @@ body {
 }
 
 .sub-role-branch-title::after {
-    content: '';
-    display: block;
-    width: var(--org-line-width);
-    height: 14px;
-    background: var(--org-line-color);
-    position: absolute;
-    bottom: -14px;
-    left: 50%;
-    transform: translateX(-50%);
+    display: none;
 }
 
 .puesto-nodes-column {
@@ -933,11 +955,29 @@ body {
 
 .puesto-nodes-column.nodes-grid-2col {
     display: grid;
-    grid-template-columns: repeat(2, minmax(190px, 225px));
+    grid-template-columns: repeat(2, minmax(162px, 192px));
+    gap: 10px;
+    justify-content: center;
+    align-items: stretch;
+    max-width: 432px;
+}
+
+.puesto-nodes-column.nodes-grid-3col {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(185px, 215px));
     gap: 12px;
     justify-content: center;
     align-items: stretch;
-    max-width: 480px;
+    max-width: 690px;
+}
+
+.puesto-nodes-column.nodes-grid-4col {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(180px, 210px));
+    gap: 12px;
+    justify-content: center;
+    align-items: stretch;
+    max-width: 900px;
 }
 
 /* ── Mensaje de Filtro Vacío (ej. Planta CDMX) ───────────────── */
@@ -1072,11 +1112,22 @@ body {
     }
 
     .org-tree-root {
+        position: static !important;
         transform: none !important;
         zoom: 0.65 !important; /* Factor de escala ideal para hoja horizontal */
         display: block !important;
         min-width: 100% !important;
         padding-bottom: 0 !important;
+    }
+
+    .org-zoom-stage {
+        width: auto !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+
+    .org-level-legend {
+        display: none !important;
     }
 
     /* Tarjetas nítidas sin sombras pesadas */
@@ -1151,6 +1202,7 @@ body {
 .org-collapsible-trigger {
     gap: 8px;
     cursor: pointer;
+    -webkit-user-select: none;
     user-select: none;
     transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
 }
@@ -1180,7 +1232,10 @@ body {
 
 .area-branch-title .org-count-total {
     background: #ffffff;
-    color: var(--gis-blue);
+    color: #0369a1;
+    min-width: 24px;
+    height: 22px;
+    font-size: 0.78rem;
 }
 
 .sub-role-branch-title .org-count-total {
@@ -1205,25 +1260,28 @@ body {
     transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Estado contraído de Área y de Sub-grupo (Puesto) */
-li.org-area-branch.is-area-collapsed > .area-branch-title .org-chevron,
-li.org-role-group.is-group-collapsed > .sub-role-branch-title .org-chevron {
+/* Estado contraído de Área y de Sub-grupo (Puesto y Becarios) */
+li.org-area-branch.is-area-collapsed .area-branch-title .org-chevron,
+.org-role-group.is-group-collapsed > .sub-role-branch-title .org-chevron {
     transform: rotate(-90deg);
 }
 
-li.org-area-branch.is-area-collapsed > ul {
+li.org-area-branch.is-area-collapsed > ul,
+li.org-area-branch.is-area-collapsed > .org-nivel4-connector,
+li.org-area-branch.is-area-collapsed > .org-nivel4-block,
+li.org-area-branch.is-area-collapsed > .org-becarios-tier {
     display: none !important;
 }
 
-li.org-role-group.is-group-collapsed > .puesto-nodes-column {
+.org-role-group.is-group-collapsed > .puesto-nodes-column {
     display: none !important;
 }
 
-li.org-role-group.is-group-collapsed > .sub-role-branch-title::after {
+.org-role-group.is-group-collapsed > .sub-role-branch-title::after {
     display: none !important;
 }
 
-li.org-role-group:not(.is-group-collapsed) > .puesto-nodes-column {
+.org-role-group:not(.is-group-collapsed) > .puesto-nodes-column {
     animation: orgExpandReveal 0.28s ease-out backwards;
 }
 
@@ -1278,6 +1336,16 @@ li.org-role-group:not(.is-group-collapsed) > .puesto-nodes-column {
     grid-template-columns: repeat(2, minmax(150px, 174px));
 }
 
+.org-master-wrapper.org-compact-mode .puesto-nodes-column.nodes-grid-3col {
+    grid-template-columns: repeat(3, minmax(150px, 172px));
+    max-width: 560px;
+}
+
+.org-master-wrapper.org-compact-mode .puesto-nodes-column.nodes-grid-4col {
+    grid-template-columns: repeat(4, minmax(145px, 168px));
+    max-width: 730px;
+}
+
 @keyframes orgExpandReveal {
     from {
         opacity: 0;
@@ -1298,9 +1366,457 @@ li.org-role-group:not(.is-group-collapsed) > .puesto-nodes-column {
 @media (prefers-reduced-motion: reduce) {
     .org-collapsible-trigger,
     .org-chevron,
-    li.org-role-group:not(.is-group-collapsed) > .puesto-nodes-column,
+    .org-role-group:not(.is-group-collapsed) > .puesto-nodes-column,
     .org-node.node-found {
         animation: none !important;
         transition: none !important;
+    }
+}
+
+/* ── Botón Auto-Ajustar Activo y Enlaces KPI ──────────────────── */
+.btn-zoom.active {
+    background: var(--gis-blue);
+    color: #ffffff;
+}
+
+.org-kpi-link-inactive,
+.org-kpi-link-active {
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.kpi-sub-link {
+    font-size: 0.68rem;
+    font-weight: 800;
+    color: #b91c1c;
+    display: block;
+    margin-top: 2px;
+}
+
+/* ── Leyenda de 5 Niveles Jerárquicos ────────────────────────── */
+.org-level-legend {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.legend-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    border: 1.5px solid transparent;
+}
+
+.legend-n1 { background: #fef3c7; color: #92400e; border-color: #f59e0b; }
+.legend-n2 { background: #ede9fe; color: #5b21b6; border-color: #8b5cf6; }
+.legend-n3 { background: #e0f2fe; color: #0369a1; border-color: #38bdf8; }
+.legend-n4 { background: #e6f0fa; color: var(--gis-blue, #033966); border-color: var(--gis-blue, #033966); }
+.legend-n5 { background: #ecfdf5; color: #065f46; border-color: #34d399; }
+
+/* ── Bloques por Nivel Superior (N1 Directores / N2 Gerentes) ─ */
+.org-tier-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px 16px;
+    border-radius: 16px;
+    background: rgba(248, 250, 252, 0.92);
+    border: 2px solid rgba(3, 57, 102, 0.16);
+    box-shadow: 0 4px 16px rgba(3, 57, 102, 0.08);
+    position: relative;
+    z-index: 5;
+}
+
+.org-tier-directores {
+    background: linear-gradient(180deg, rgba(254, 249, 195, 0.45) 0%, rgba(255, 255, 255, 0.95) 100%);
+    border-color: rgba(217, 119, 6, 0.38);
+}
+
+.org-tier-gerentes {
+    background: linear-gradient(180deg, rgba(237, 233, 254, 0.55) 0%, rgba(255, 255, 255, 0.95) 100%);
+    border-color: rgba(109, 40, 217, 0.35);
+}
+
+.org-tier-badge {
+    font-size: 0.92rem;
+    font-weight: 900;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    padding: 6px 18px;
+    border-radius: 999px;
+    color: #ffffff;
+}
+
+.org-tier-badge.tier-1 { background: linear-gradient(135deg, #d97706 0%, #b45309 100%); }
+.org-tier-badge.tier-2 { background: linear-gradient(135deg, #5b21b6 0%, #4c1d95 100%); }
+
+.org-level-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    justify-content: center;
+    gap: 12px;
+}
+
+.org-tier-connector {
+    width: var(--org-line-width);
+    height: 28px;
+    background: var(--org-line-color);
+    margin: 0 auto;
+}
+
+/* Nivel 2: Gerente de Planta */
+.org-node-gerente {
+    border-color: #6d28d9;
+    background: linear-gradient(180deg, #ffffff 0%, #f5f3ff 100%);
+    min-width: 185px;
+    max-width: 215px;
+    box-shadow: 0 8px 22px rgba(109, 40, 217, 0.18);
+}
+
+.org-node-gerente .org-avatar-circle {
+    border-color: #6d28d9;
+}
+
+.org-node-gerente .org-role {
+    background: #ede9fe;
+    color: #5b21b6;
+    border-color: #c4b5fd;
+    font-weight: 900;
+}
+
+.org-gerente-placeholder {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 12px 22px;
+    border-radius: 12px;
+    border: 2px dashed #8b5cf6;
+    background: #f5f3ff;
+    text-decoration: none;
+    transition: all 0.2s ease;
+}
+
+.org-gerente-placeholder:hover {
+    background: #ede9fe;
+    transform: translateY(-2px);
+}
+
+.gerente-ph-title {
+    font-size: 0.78rem;
+    font-weight: 900;
+    color: #5b21b6;
+}
+
+.gerente-ph-sub {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #6d28d9;
+}
+
+/* Nivel 3: Contenedor azul cielo estilo Directores para Departamento + Encargados */
+.org-nivel3-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    background: linear-gradient(180deg, rgba(224, 242, 254, 0.82) 0%, #ffffff 100%);
+    border: 2px solid rgba(2, 132, 199, 0.45);
+    border-radius: 16px;
+    padding: 12px 14px 14px;
+    box-shadow: 0 6px 16px rgba(2, 132, 199, 0.12);
+    position: relative;
+    z-index: 5;
+}
+
+.org-encargados-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    position: relative;
+    z-index: 6;
+}
+
+.org-encargado-vacante {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 16px;
+    border-radius: 12px;
+    border: 2px dashed #94a3b8;
+    background: #f8fafc;
+    min-width: 185px;
+}
+
+.vacante-title {
+    font-size: 0.72rem;
+    font-weight: 900;
+    color: #475569;
+}
+
+.vacante-sub {
+    font-size: 0.65rem;
+    font-weight: 700;
+    color: #64748b;
+}
+
+/* Nivel 4: Contenedor discreto cuando hay Nivel 4 + Nivel 5 (Becarios) */
+.org-nivel4-connector {
+    width: var(--org-line-width);
+    height: 22px;
+    background: var(--org-line-color);
+    margin: 0 auto;
+}
+
+.org-nivel4-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: rgba(230, 240, 250, 0.36);
+    border: 1.5px solid rgba(3, 57, 102, 0.28);
+    border-radius: 14px;
+    padding: 0 8px 10px;
+    position: relative;
+    z-index: 4;
+}
+
+.org-nivel4-block > ul.org-empleados-ul {
+    padding-top: 20px;
+}
+
+.org-nivel4-block > ul.org-empleados-ul::before {
+    height: 20px;
+}
+
+.org-nivel4-block > ul.org-empleados-ul > li {
+    padding: 20px 8px 0;
+}
+
+.org-nivel4-block > ul.org-empleados-ul > li::before,
+.org-nivel4-block > ul.org-empleados-ul > li::after {
+    height: 20px;
+}
+
+.org-nivel4-block > ul.org-empleados-ul > li:only-child {
+    padding-top: 0 !important;
+}
+
+/* Contenedor azul GIS estilo Directores para Nivel 4 (Operadores / Empleados) */
+.org-nivel4-card-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px 12px;
+    border-radius: 16px;
+    border: 2px solid rgba(3, 57, 102, 0.36);
+    background: linear-gradient(180deg, rgba(230, 240, 250, 0.78) 0%, #ffffff 100%);
+    box-shadow: 0 6px 18px rgba(3, 57, 102, 0.11);
+    position: relative;
+    z-index: 4;
+}
+
+.org-nivel4-card-box.is-group-collapsed,
+.org-nivel5-box.is-group-collapsed {
+    padding: 6px 8px;
+    gap: 0;
+}
+
+.org-nivel4-card-box > .sub-role-branch-title {
+    color: #ffffff;
+    background: linear-gradient(135deg, var(--gis-blue, #033966) 0%, #022847 100%);
+    border: 2px solid #ffffff;
+    outline: 2px solid var(--gis-blue, #033966);
+}
+
+.org-nivel4-card-box > .sub-role-branch-title .org-count-total {
+    background: #ffffff;
+    color: var(--gis-blue, #033966);
+}
+
+/* Nivel 5: Becarios estilo Directores en verde esmeralda al fondo del departamento */
+.org-becarios-tier {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    margin-top: 0;
+}
+
+.org-becario-connector {
+    width: var(--org-line-width);
+    height: 22px;
+    background: #059669;
+}
+
+.org-nivel5-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px 12px;
+    border-radius: 16px;
+    border: 2px solid rgba(16, 185, 129, 0.45);
+    background: linear-gradient(180deg, rgba(209, 250, 229, 0.78) 0%, #ffffff 100%);
+    box-shadow: 0 6px 18px rgba(16, 185, 129, 0.12);
+    position: relative;
+    z-index: 4;
+}
+
+.org-nivel5-box > .sub-role-branch-title.is-becario-branch {
+    color: #ffffff;
+    background: linear-gradient(135deg, #059669 0%, #047857 100%);
+    border: 2px solid #ffffff;
+    outline: 2px solid #059669;
+}
+
+.org-nivel5-box > .sub-role-branch-title.is-becario-branch .org-count-total {
+    background: #ffffff;
+    color: #047857;
+}
+
+.org-node-becario {
+    border-color: #10b981;
+    background: linear-gradient(180deg, #ffffff 0%, #ecfdf5 100%);
+}
+
+.org-node-becario .org-avatar-circle {
+    border-color: #10b981;
+}
+
+.org-node-becario .org-role {
+    background: #d1fae5;
+    color: #065f46;
+    border-color: #6ee7b7;
+}
+
+.org-tag-multivista {
+    background: #fae8ff;
+    color: #701a75;
+    border: 1px solid #d946ef;
+}
+
+/* ── Vista Dedicada de Personal Inactivo ─────────────────────── */
+.org-inactivos-board {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.inact-dept-section {
+    background: #f8fafc;
+    border: 2px solid rgba(3, 57, 102, 0.16);
+    border-radius: 14px;
+    padding: 16px 20px;
+}
+
+.inact-dept-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+    border-bottom: 2px solid rgba(3, 57, 102, 0.14);
+}
+
+.inact-dept-header h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 900;
+    color: var(--gis-blue);
+    letter-spacing: 0.6px;
+}
+
+.inact-dept-count {
+    background: #b91c1c;
+    color: #ffffff;
+    font-size: 0.78rem;
+    font-weight: 800;
+    padding: 3px 11px;
+    border-radius: 999px;
+}
+
+.inact-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+
+.inact-cards-grid .org-node {
+    max-width: 100%;
+    cursor: default;
+}
+
+.btn-org-reactivate {
+    margin-top: 8px;
+    width: 100%;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: none;
+    background: linear-gradient(135deg, #16a34a 0%, #15803d 100%);
+    color: #ffffff;
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    cursor: pointer;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.btn-org-reactivate:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px rgba(22, 163, 74, 0.35);
+}
+
+.btn-org-reactivate:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* ── Ajustes Responsive por Tamaño y Zoom de Ventana ─────────── */
+@media (max-width: 1366px) {
+    .org-master-wrapper {
+        margin-top: 64px;
+    }
+    .org-brand-titles h1 {
+        font-size: 1.45rem;
+    }
+    .btn-header-action {
+        min-width: 96px;
+        padding: 6px 12px;
+        font-size: 0.72rem;
+    }
+    .org-btn-icon {
+        width: 22px;
+        height: 22px;
+        min-width: 22px;
+        min-height: 22px;
+        max-width: 22px;
+        max-height: 22px;
+    }
+}
+
+@media (max-width: 1024px) {
+    .org-toolbar-bar {
+        gap: 8px;
+        padding: 8px 12px;
+    }
+    .org-canvas-container {
+        height: clamp(320px, calc(100dvh - 340px), 72dvh);
+        padding: 16px;
+    }
+    .search-box-org {
+        min-width: 180px;
     }
 }
