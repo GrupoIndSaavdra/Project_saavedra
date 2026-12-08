@@ -469,6 +469,9 @@ class ProcessProductionController extends Controller
         $process = $modelProcess::query()->where('id_proceso', $id_process)->first();
         // Obtener el modelo de las piezas del proceso
         $modelPieces = $this->get_ModelProcessPieces($processString, $class);
+        if (! $modelProcess || ! $modelPieces) {
+            return 'NoPreviousPieces';
+        }
         if ($process) { // Si no existe el proceso, no se puede obtener una pieza
             //Verificar si hay piezas vacias asociadas a la meta del usuario
             $pieceMeta = $modelPieces::query()->where('id_meta', $meta->id)->whereNot('estado', 2)->get();
@@ -505,7 +508,7 @@ class ProcessProductionController extends Controller
             }
 
             //Si no hay piezas vacias asociadas a la meta, se crea una nueva pieza solamente si el proceso es "Cepillado"
-            $isCandadoOpeEquipo = $processString === 'Operacion Equipo' && $this->isCandadoClass($class);
+            $isCandadoOpeEquipo = $processName === 'Operacion Equipo_1 operacion' && $this->isCandadoClass($class);
             if ($processString == 'Cepillado' || $isCandadoOpeEquipo) {
                 if (count($availableAssemblies) > 0) {
                     $assembly = $availableAssemblies[0];
@@ -548,16 +551,19 @@ class ProcessProductionController extends Controller
                 }
             } else {
                 //Verificar que haya piezas registradas en el proceso anterior
-                $previousProcess = $this->convertProcessToString($this->get_previousProcess($class, $processName));
-                $previousProcess = $previousProcess == 'operacionEquipo' ? 'Operacion Equipo_2 operacion' : $previousProcess;
+                $previousProcess = $this->resolvePreviousProcessName($class, $processName);
 
-                // Modificación para el Gateway de Copiado (Requiere Barreno Profundidad y Cavidades)
-                if ($processString == 'Copiado') {
+                // Modificación para el Gateway de Copiado (Requiere Barreno Profundidad y Cavidades si ambos están activos)
+                if ($processString == 'Copiado' && $this->isCopiadoDualGatewayActive($class)) {
                     $requiredProcesses = ['Barreno Profundidad', 'Cavidades'];
                     foreach ($requiredProcesses as $reqProc) {
+                        $modelReqProcess = $this->get_ModelProcess($reqProc, $class);
                         $modelReqPieces = $this->get_ModelProcessPieces($reqProc, $class);
+                        if (! $modelReqProcess || ! $modelReqPieces) {
+                            return 'NoPreviousPieces';
+                        }
                         $reqProcessId = str_replace(' ', '_', $reqProc).'_'.$class->nombre.'_'.$class->id_ot;
-                        $reqProcessDB = $this->get_ModelProcess($reqProc, $class)::query()->where('id_proceso', $reqProcessId)->first();
+                        $reqProcessDB = $modelReqProcess::query()->where('id_proceso', $reqProcessId)->first();
 
                         if ($reqProcessDB) {
                             $finishedPieces = $modelReqPieces::query()->where('id_proceso', $reqProcessDB->id)->where('estado', 2)->exists();
@@ -578,9 +584,13 @@ class ProcessProductionController extends Controller
                         $specialProcesses = $previousProcess == 'Soldadura' || $previousProcess == 'Soldadura PTA' ? ['Soldadura', 'Soldadura PTA'] : ['Desbaste Exterior', 'Revision Laterales'];
                         $hasPieces = false;
                         foreach ($specialProcesses as $specProcess) {
+                            $modelPreviousProcess = $this->get_ModelProcess($specProcess, $class);
                             $modelPreviousProcessPieces = $this->get_ModelProcessPieces($specProcess, $class);
+                            if (! $modelPreviousProcess || ! $modelPreviousProcessPieces) {
+                                continue;
+                            }
                             $previousProcessId = str_replace(' ', '_', $specProcess).'_'.$class->nombre.'_'.$class->id_ot;
-                            $previousProcessDB = $this->get_ModelProcess($specProcess, $class)::query()->where('id_proceso', $previousProcessId)->first();
+                            $previousProcessDB = $modelPreviousProcess::query()->where('id_proceso', $previousProcessId)->first();
                             if ($previousProcessDB) {
                                 $previousPieces = $modelPreviousProcessPieces::query()->where('id_proceso', $previousProcessDB->id)->where('estado', 2)->get();
                                 if ($previousPieces->isNotEmpty()) {
@@ -594,9 +604,13 @@ class ProcessProductionController extends Controller
                         }
                     } else {
                         $preProcessString = str_contains($previousProcess, 'Operacion Equipo') ? $this->getSub_Process($previousProcess, 0) : $previousProcess;
+                        $modelPreviousProcess = $this->get_ModelProcess($preProcessString, $class);
                         $modelPreviousProcessPieces = $this->get_ModelProcessPieces($preProcessString, $class);
+                        if (! $modelPreviousProcess || ! $modelPreviousProcessPieces) {
+                            return 'NoPreviousPieces';
+                        }
                         $previousProcessId = str_replace(' ', '_', $previousProcess).'_'.$class->nombre.'_'.$class->id_ot;
-                        $previousProcessDB = $this->get_ModelProcess($preProcessString, $class)::query()->where('id_proceso', $previousProcessId)->first();
+                        $previousProcessDB = $modelPreviousProcess::query()->where('id_proceso', $previousProcessId)->first();
                         if ($previousProcessDB) {
                             $previousPieces = $modelPreviousProcessPieces::query()->where('id_proceso', $previousProcessDB->id)->where('estado', 2)->get();
                             if (! $previousPieces->isNotEmpty()) {
@@ -734,7 +748,8 @@ class ProcessProductionController extends Controller
 
         if ($processString === 'Soldadura PTA') {
             $class = Clase::query()->find($meta->id_clase);
-            $esJuegoCompleto = $class ? in_array(strtoupper($class->nombre), ['OBTURADOR', 'FONDO']) : false;
+            $displayClass = $class ? ($class->getBaseType() ?: $class->nombre) : '';
+            $esJuegoCompleto = in_array(strtoupper($displayClass), ['OBTURADOR', 'FONDO'], true);
             // Dividimos entre 2 porque las metas y procesos paralelos originales evalúan PTA por Juego, no por mitad.
             // 2 mitades (M y H) = 1 juego. Para Juego Completo el divisor es 1.
             $divisor = $esJuegoCompleto ? 1 : 2;
@@ -951,11 +966,18 @@ class ProcessProductionController extends Controller
         $class = Clase::query()->find($meta->id_clase);
 
         // Obtener los modelos de la tabla de las piezas del proceso
-        $processString = str_contains($request->input('process'), 'Operacion Equipo') ? $this->getSub_Process($request->input('process'), 0) : $request->input('process');
-        $processIdString = str_replace(' ', '_', $request->input('process')).'_'.$class->nombre.'_'.$class->id_ot;
+        $fullProcessName = (string) $request->input('process');
+        $processString = str_contains($fullProcessName, 'Operacion Equipo') ? $this->getSub_Process($fullProcessName, 0) : $fullProcessName;
+        $processIdString = str_replace(' ', '_', $fullProcessName).'_'.$class->nombre.'_'.$class->id_ot;
         $modelProcess = $this->get_ModelProcess($processString, $class);
-        $process = $modelProcess::query()->where('id_proceso', $processIdString)->first();
         $modelPieces = $this->get_ModelProcessPieces($processString, $class);
+        if (! $modelProcess || ! $modelPieces) {
+            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $fullProcessName, 'edit' => 0])->with('error', 'Este proceso aún no tiene soporte para captura de piezas.');
+        }
+        $process = $modelProcess::query()->where('id_proceso', $processIdString)->first();
+        if (! $process) {
+            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $fullProcessName, 'edit' => 0])->with('error', 'No se encontró el registro del proceso actual.');
+        }
 
         $param = null;
         $message = null;
@@ -986,14 +1008,15 @@ class ProcessProductionController extends Controller
 
                 if (! $existingPiece || ($existingPiece && ($existingPiece->id_meta == $meta->id || $existingPiece->estado == 0))) {
                     // Obtener el proceso anterior
-                    $previousProcess = $this->convertProcessToString($this->get_previousProcess($class, $request->input('process')));
+                    $previousProcess = $this->resolvePreviousProcessName($class, $fullProcessName);
                     if ($previousProcess == 'Desbaste Exterior' || $previousProcess == 'Revision Laterales') {
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_LateralesOrDesbaste($processString, $previousProcess, $class);
+                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_LateralesOrDesbaste($fullProcessName, $previousProcess, $class);
                     } elseif ($previousProcess == 'Soldadura PTA' || $previousProcess == 'Soldadura') {
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_Soldaduras($processString, $class);
+                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_Soldaduras($fullProcessName, $class);
+                    } elseif ($fullProcessName == 'Copiado' && $this->isCopiadoDualGatewayActive($class)) {
+                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_BarrenoCavidades($fullProcessName, $class);
                     } else {
-                        $previousProcess = $previousProcess == 'operacionEquipo' ? 'Operacion Equipo_2 operacion' : $previousProcess;
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->get_RemainingPieces($processString, $previousProcess, $class);
+                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->get_RemainingPieces($fullProcessName, $previousProcess, $class);
                     }
 
                     if (! in_array($request->input('selectedAssembly'), $availableAssemblies) && ! ($existingPiece && $existingPiece->id_meta == $meta->id)) {
@@ -1533,16 +1556,15 @@ class ProcessProductionController extends Controller
         $machinedPiecesInMeta = $this->get_machinedPiecesInMeta($meta);
 
         //Calcular piezas restantes por maquinar y devolver las que estan disponibles
-        $previousProcess = $this->convertProcessToString($this->get_previousProcess($class, $process));
+        $previousProcess = $this->resolvePreviousProcessName($class, (string) $process);
 
         if ($previousProcess == 'Desbaste Exterior' || $previousProcess == 'Revision Laterales') {
             [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_LateralesOrDesbaste($process, $previousProcess, $class);
         } elseif ($previousProcess == 'Soldadura PTA' || $previousProcess == 'Soldadura') {
             [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_Soldaduras($process, $class);
-        } elseif ($process == 'Copiado') {
+        } elseif ($process == 'Copiado' && $this->isCopiadoDualGatewayActive($class)) {
             [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_BarrenoCavidades($process, $class);
         } else {
-            $previousProcess = $previousProcess == 'operacionEquipo' ? 'Operacion Equipo_2 operacion' : $previousProcess;
             [$availableAssemblies, $remainingPieces, $totalGood] = $this->get_RemainingPieces($process, $previousProcess, $class);
         }
 
@@ -1632,11 +1654,21 @@ class ProcessProductionController extends Controller
         [$occupiedAssemblies, $machinedPieces] = $this->get_machinedPieces($process, $class); // Copiado
 
         foreach ($commonPieces as $pieceName) {
-            // Unicamente pasan las que no han sido maquinadas. Las ocupadas aún cuentan como restantes.
-            if (! in_array($pieceName, $machinedPieces)) {
+            if (! in_array($pieceName, $occupiedAssemblies)) {
                 $remainingPieces++;
-                if (! in_array($pieceName, $occupiedAssemblies)) {
-                    $availableAssemblies[] = $pieceName;
+                $availableAssemblies[] = $pieceName;
+            } else {
+                if ($this->isWholeGameProcess((string) $process, $class)) {
+                    if (! in_array($pieceName, $machinedPieces)) {
+                        $remainingPieces += 1;
+                    }
+                } else {
+                    for ($i = 1; $i <= 2; $i++) {
+                        $halfPiece = substr($pieceName, 0, -1).($i == 1 ? 'H' : 'M');
+                        if (! in_array($halfPiece, $machinedPieces)) {
+                            $remainingPieces += 0.5;
+                        }
+                    }
                 }
             }
         }
@@ -1701,8 +1733,7 @@ class ProcessProductionController extends Controller
                 $remainingPieces++;
                 $availableAssemblies[] = $assembly;
             } else { // Si el juego ya esta ocupado en el proceso actual pero no ha sido maquinado
-                $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Operacion Equipo', 'Embudo CM'];
-                if (in_array($process, $processAssembly)) {
+                if ($this->isWholeGameProcess((string) $process, $class)) {
                     if (! in_array($assembly, $machinedPieces)) {
                         $remainingPieces += 1;
                     }
@@ -1834,7 +1865,7 @@ class ProcessProductionController extends Controller
 
         //Calcular la meta
         $this->calculateMeta($meta, $meta->h_inicio, $meta->h_termino, $class, $meta->maquina);
-        $meta->resultado = $this->calculate_metaResult($machinedPiecesInMeta, $class, $process);
+        $meta->resultado = $this->calculate_metaResult($machinedPiecesInMeta, $class, $meta->proceso);
         $meta->save();
     }
 
@@ -1940,14 +1971,6 @@ class ProcessProductionController extends Controller
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
 
-        if ($class && ($class->getBaseType() === 'Cabeza de Soplo' || $class->nombre == 'Cabeza de Soplo')) {
-            return match ($normalizedProcess) {
-                'Primera Operacion Cabeza Soplo' => new PrimeraOperacionCabezaSoploController(),
-                'Segunda Operacion Cabeza Soplo' => new SegundaOperacionCabezaSoploController(),
-                default => CatalogoProceso::isCustomProcess($normalizedProcess) ? new ProcesoGenericoController() : null,
-            };
-        }
-
         if (CatalogoProceso::isCustomProcess($normalizedProcess)) {
             return new ProcesoGenericoController();
         }
@@ -2030,17 +2053,21 @@ class ProcessProductionController extends Controller
                                 $total += $correct < 1 ? 0 : 1;
 
                                 // Verificar si las mitades no pertenecen a la misma meta
+                                $processForQuery = str_contains((string) $process, 'Operacion Equipo') ? $this->getSub_Process($process, 0) : $process;
                                 $id_process = str_replace(' ', '_', $process).'_'.$class->nombre.'_'.$class->id_ot;
-                                $processDB = $this->get_ModelProcess($process, $class)::query()->where('id_proceso', $id_process)->first();
+                                $modelProcessForQuery = $this->get_ModelProcess($processForQuery, $class);
+                                $processDB = $modelProcessForQuery ? $modelProcessForQuery::query()->where('id_proceso', $id_process)->first() : null;
 
-                                $modelProcessPieces = $this->get_ModelProcessPieces($process, $class);
-                                $piece2 = $modelProcessPieces::query()->where('id_proceso', $processDB->id)
-                                    ->where(function ($query) use ($halfPiece2) {
-                                        $query->where('n_pieza', $halfPiece2->n_pieza)
-                                            ->orWhere('n_juego', substr($halfPiece2->n_pieza, 0, -1));
-                                    })
-                                    ->first();
-                                if ($piece2->id_meta != $piece['piece']->id_meta) {
+                                $modelProcessPieces = $this->get_ModelProcessPieces($processForQuery, $class);
+                                $piece2 = ($processDB && $modelProcessPieces)
+                                    ? $modelProcessPieces::query()->where('id_proceso', $processDB->id)
+                                        ->where(function ($query) use ($halfPiece2) {
+                                            $query->where('n_pieza', $halfPiece2->n_pieza)
+                                                ->orWhere('n_juego', substr($halfPiece2->n_pieza, 0, -1));
+                                        })
+                                        ->first()
+                                    : null;
+                                if ($piece2 && $piece2->id_meta != $piece['piece']->id_meta) {
                                     // Si las mitades pertenecen a diferentes metas, restar la mitad correspondiente
                                     $total -= 0.5;
                                 }
@@ -2144,6 +2171,68 @@ class ProcessProductionController extends Controller
     }
 
     /**
+     * Resuelve el nombre display exacto del proceso anterior (preservando subprocesos como Operacion Equipo_1/2 operacion).
+     */
+    public function resolvePreviousProcessName(Clase $class, string $processName): ?string
+    {
+        $rawPrevious = $this->get_previousProcess($class, $processName);
+        if ($rawPrevious === null || $rawPrevious === '') {
+            return null;
+        }
+
+        $previousProcess = $this->convertProcessToString($rawPrevious);
+        if ($previousProcess === 'operacionEquipo' || $previousProcess === 'Operacion Equipo') {
+            return 'Operacion Equipo_2 operacion';
+        }
+
+        return $previousProcess;
+    }
+
+    /**
+     * Determina si un proceso registra piezas por juego completo (J) o por mitades (M/H).
+     */
+    public function isWholeGameProcess(string $processName, ?Clase $class = null): bool
+    {
+        $processForCheck = str_contains($processName, 'Operacion Equipo') ? 'Operacion Equipo' : $processName;
+
+        if ($processForCheck === 'Operacion Equipo') {
+            return ! $this->isCandadoClass($class);
+        }
+
+        if ($processForCheck === 'Soldadura PTA') {
+            $displayClass = $class ? ($class->getBaseType() ?: $class->nombre) : '';
+
+            return $displayClass !== '' && in_array(strtoupper($displayClass), ['OBTURADOR', 'FONDO'], true);
+        }
+
+        if (CatalogoProceso::isCustomProcess($processForCheck)) {
+            return true;
+        }
+
+        return in_array($processForCheck, [
+            'Barreno Maniobra',
+            'Soldadura',
+            'Rectificado',
+            'Asentado',
+            'Barreno Profundidad',
+            'Palomas',
+            'Rebajes',
+            'Grabado',
+            'Embudo CM',
+        ], true);
+    }
+
+    /**
+     * Indica si Copiado debe usar la compuerta dual (Barreno Profundidad + Cavidades) según los procesos activos de la clase.
+     */
+    public function isCopiadoDualGatewayActive(Clase $class): bool
+    {
+        $orderedKeys = $this->resolveOrderedProcessKeys($class);
+
+        return in_array('barreno_profundidad', $orderedKeys, true) && in_array('cavidades', $orderedKeys, true);
+    }
+
+    /**
      * @param  mixed  $class
      * @param  mixed  $processName
      */
@@ -2164,35 +2253,24 @@ class ProcessProductionController extends Controller
 
         $previousProcess = $positionActualProcess !== 0 ? $processesInOrder[$positionActualProcess - 1] : null;
 
-        // Modificación para procesos paralelos (Barreno Profundidad y Cavidades)
-        if ($process == 'cavidades' && $previousProcess == 'barreno_profundidad') {
-            // Forzar a que Cavidades mire hacia atrás al mismo proceso que Barreno Profundidad
-            // En la lista: ... acabadoMolde, barreno_profundidad, cavidades ...
-            // barreno_profundidad es el índice X. cavidades es X+1.
-            // previous de cavidades por defecto es barreno. Queremos el anterior a ese.
-
-            $currentIndex = array_search($process, $processesInOrder);
-            if ($currentIndex >= 2) {
-                $previousProcess = $processesInOrder[$currentIndex - 2];
-            } else {
-                $previousProcess = null;
-            }
-        }
-
         if ($process == 'operacionEquipo') {
             $subOperation = $this->getSub_Process($processName, 1);
-            if ($subOperation[0] == '2') {
+            if ($subOperation !== null && str_starts_with((string) $subOperation, '2')) {
                 return 'Operacion Equipo_1 operacion';
             }
 
-            return null;
-        } else {
-            if ($process == 'soldaduraPTA' && $previousProcess == 'soldadura' || $process == 'revision_laterales' && $previousProcess == 'desbaste_exterior') {
-                if (array_search($previousProcess, $processesInOrder) != 0) {
-                    $previousProcess = $processesInOrder[array_search($process, $processesInOrder) - 2];
-                } else {
-                    return null;
-                }
+            return $previousProcess;
+        }
+
+        // Procesos paralelos (en cualquier orden de catálogo): ambos miran al proceso previo común
+        $parallelPairs = [
+            ['barreno_profundidad', 'cavidades'],
+            ['soldadura', 'soldaduraPTA'],
+            ['desbaste_exterior', 'revision_laterales'],
+        ];
+        foreach ($parallelPairs as [$procA, $procB]) {
+            if (($process === $procA && $previousProcess === $procB) || ($process === $procB && $previousProcess === $procA)) {
+                return $positionActualProcess >= 2 ? $processesInOrder[$positionActualProcess - 2] : null;
             }
         }
 
@@ -2337,15 +2415,7 @@ class ProcessProductionController extends Controller
                 $remainingPieces++;
                 array_push($availableAssemblies, $assembly);
             } else { // Si el juego ya esta ocupado en el proceso actual pero no ha sido maquinado
-                $processForAssembly = str_contains($process, 'Operacion Equipo') ? 'Operacion Equipo' : $process;
-                $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
-                if (! ($processForAssembly === 'Operacion Equipo' && $this->isCandadoClass($class))) {
-                    $processAssembly[] = 'Operacion Equipo';
-                }
-                if (CatalogoProceso::isCustomProcess($processForAssembly)) {
-                    $processAssembly[] = $processForAssembly;
-                }
-                if (in_array($processForAssembly, $processAssembly)) {
+                if ($this->isWholeGameProcess((string) $process, $class)) {
                     if (! in_array($assembly, $machinedPieces)) {
                         $remainingPieces += 1;
                     }
@@ -2372,7 +2442,6 @@ class ProcessProductionController extends Controller
     {
         // Normalize sub-process names for assembly-type checks
         // "Operacion Equipo_1 operacion" / "Operacion Equipo_2 operacion" → "Operacion Equipo"
-        $processForCheck = str_contains($process, 'Operacion Equipo') ? 'Operacion Equipo' : $process;
         $preProcessString = ($previousProcess !== null && str_contains($previousProcess, 'Operacion Equipo')) ? 'Operacion Equipo' : $previousProcess;
         $remainingPieces = 0;
         $totalGood = 0;
@@ -2382,12 +2451,15 @@ class ProcessProductionController extends Controller
             //Obtener el id del proceso anterior
 
             $modelPreProcess = $this->get_ModelProcess($preProcessString, $class);
+            $modelPiecesPreProcess = $this->get_ModelProcessPieces($preProcessString, $class);
+            if (! $modelPreProcess || ! $modelPiecesPreProcess) {
+                return [$availableAssemblies, $remainingPieces, $totalGood];
+            }
             $stringPreProcess = str_replace(' ', '_', $previousProcess);
             $stringPreProcess = $stringPreProcess.'_'.$class->nombre.'_'.$class->id_ot; // Obtener el registro de la tabla del proceso anterior
             $preProcessDB = $modelPreProcess::query()->where('id_proceso', '=', $stringPreProcess, 'and')->first();
             if ($preProcessDB) {
                 //Obtener las piezas maquinadas en el proceso anterior
-                $modelPiecesPreProcess = $this->get_ModelProcessPieces($preProcessString, $class);
                 $prePieces = $modelPiecesPreProcess::query()->where('id_proceso', '=', $preProcessDB->id, 'and')->where('estado', '=', 2, 'and')->get();
                 if ($prePieces->isNotEmpty()) {
                     [$occupiedAssemblies, $machinedPieces] = $this->get_machinedPieces($process, $class); //Obtener las piezas maquinadas en el proceso actual
@@ -2472,14 +2544,7 @@ class ProcessProductionController extends Controller
                                 $remainingPieces++;
                                 array_push($availableAssemblies, $prePiece->n_juego);
                             } else {
-                                $processAssembly = ['Barreno Maniobra', 'Soldadura', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
-                                if (! ($processForCheck === 'Operacion Equipo' && $class && $class->nombre === 'Candado Obturador')) {
-                                    $processAssembly[] = 'Operacion Equipo';
-                                }
-                                if ($processForCheck === 'Soldadura PTA' && $class && in_array(strtoupper($class->getBaseType() ?: $class->nombre), ['OBTURADOR', 'FONDO'], true)) {
-                                    $processAssembly[] = 'Soldadura PTA';
-                                }
-                                if (in_array($processForCheck, $processAssembly, true)) {
+                                if ($this->isWholeGameProcess((string) $process, $class)) {
                                     if (! in_array($prePiece->n_juego, $machinedPieces)) {
                                         $remainingPieces += 1;
                                     }
@@ -2504,15 +2569,17 @@ class ProcessProductionController extends Controller
             //Calcular las piezas restantes
             $remainingPieces = $consignamentPieces;
             $totalGood = $consignamentPieces;
-            if (count($machinedPieces) > 0) {
-                $letterPiece = substr($machinedPieces[0], -1);
-                foreach ($machinedPieces as $piece) {
+            $uniqueMachined = array_values(array_unique($machinedPieces));
+            if (count($uniqueMachined) > 0) {
+                $letterPiece = substr($uniqueMachined[0], -1);
+                foreach ($uniqueMachined as $piece) {
                     if ($letterPiece != 'J') {
                         $remainingPieces = $remainingPieces - 0.5; //Si las piezas se registran por mitad restar .5
                     } else {
                         $remainingPieces = $remainingPieces - 1; //Si las piezas se registran completas restar 1
                     }
                 }
+                $remainingPieces = max(0, $remainingPieces);
             }
 
             //Filtrar las piezas disponibles en los procesos quitando las piezas maquinadas
@@ -2536,6 +2603,10 @@ class ProcessProductionController extends Controller
         $processString = str_contains($processName, 'Operacion Equipo') ? $this->getSub_Process($processName, 0) : $processName;
         // Obtener el modelo del proceso
         $modelProcess = $this->get_ModelProcess($processString, $class);
+        $modelPiecesProcess = $this->get_ModelProcessPieces($processString, $class);
+        if (! $modelProcess || ! $modelPiecesProcess) {
+            return [[], []];
+        }
         $id_process_string = str_replace(' ', '_', $processName).'_'.$class->nombre.'_'.$class->id_ot;
         $processDB = $modelProcess::query()->where('id_proceso', '=', $id_process_string, 'and')->first();
 
@@ -2561,7 +2632,6 @@ class ProcessProductionController extends Controller
         }
 
         // Obtener las piezas maquinadas en el proceso correspondiente
-        $modelPiecesProcess = $this->get_ModelProcessPieces($processString, $class);
         $machinedPiecesInProcess = $modelPiecesProcess::query()->where('id_proceso', '=', $processDB->id, 'and')->where('estado', '=', 2, 'and')->get();
 
         //Insertar los juegos maquinados en un array
@@ -2860,7 +2930,17 @@ class ProcessProductionController extends Controller
      */
     public function convertProcessToString($process)
     {
+        if ($process === null || $process === '') {
+            return $process;
+        }
+
+        if (str_contains((string) $process, 'Operacion Equipo_')) {
+            return (string) $process;
+        }
+
         switch ($process) {
+            case 'operacionEquipo':
+                return 'Operacion Equipo';
             case 'cepillado':
                 return 'Cepillado';
             case 'desbaste_exterior':
