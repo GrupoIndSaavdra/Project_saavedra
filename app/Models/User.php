@@ -88,18 +88,19 @@ class User extends Authenticatable
 
     /**
      * Prefijo de matrícula de 2 dígitos + guion (Perfil + Nivel de Puesto).
-     * Master: 11- | Sistemas: 01- | Resto: {codigo_perfil}{codigo_nivel}-
+     * Ej.: Master Director 11- | Master Gerente 12- | Sistemas 01- | Resto: {codigo_perfil}{codigo_nivel}-
      */
     public static function prefijoMatricula(Perfil $perfil, mixed $area = null, ?Puesto $puesto = null): string
     {
-        if ((int) $perfil->id === Perfil::MASTER) {
-            return '11-';
-        }
-
         $cPerfil = (string) ($perfil->codigo_perfil ?? $perfil->id);
         $cNivel  = (string) ($puesto->codigo_nivel ?? '1');
 
         return $cPerfil . $cNivel . '-';
+    }
+
+    public function esMaster(): bool
+    {
+        return (int) ($this->perfil_id ?? $this->perfil ?? 0) === Perfil::MASTER;
     }
 
     public function perfilInfo()

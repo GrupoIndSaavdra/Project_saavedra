@@ -61,8 +61,10 @@ Route::controller(LoginController::class)->group(function () {
 
 //Grupo de rutas para el controlador de ver usuarios (Solo Master, Administrador y Sistemas)
 Route::middleware(['auth', 'perfil:1,2,10'])->controller(UserController::class)->group(function () {
-    Route::get('/users', 'show')->name('users'); //Vista de usuarios
-    Route::get('/users/organigrama', 'organigrama')->name('users.organigrama'); //Vista de organigrama
+    Route::get('/users', 'show')->name('users'); //Vista de usuarios activos
+    Route::get('/users/inactivos', 'inactivos')->name('users.inactivos'); //Vista de usuarios inactivos
+    Route::get('/users/organigrama', 'organigrama')->name('users.organigrama'); //Vista de organigrama (activos)
+    Route::get('/users/organigrama/inactivos', 'organigramaInactivos')->name('users.organigrama.inactivos'); //Vista de personal inactivo
     Route::get('/users/create', 'create')->name('createUser'); //Vista de crear usuario
     Route::post('/users/create/store', 'store')->name('storeUser');
     Route::get('/users/recoverPassword', 'showRecoverPassword')->name('recoverPassword'); //Vista recuperar contraseña

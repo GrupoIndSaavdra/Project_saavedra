@@ -1,5 +1,6 @@
 /* global.css: reset, Poppins, variables GIS */
 @import "global.css";
+@import "users_views/puestoPicker.css";
 
 /* =============================================================
    Gestión de Usuarios — Estilos
@@ -967,6 +968,116 @@ table tbody td:last-child {
 }
 
 /* ── Responsive ─────────────────────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+    .users-status-tab {
+        transition: none !important;
+    }
+}
+
+/* ── Pestañas de Separación Activos / Inactivos ─────────────── */
+.users-status-tabs {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 18px;
+    padding: 8px;
+    background: #f1f5f9;
+    border: 2px solid rgba(3, 57, 102, 0.16);
+    border-radius: 12px;
+}
+
+.users-status-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 18px;
+    border-radius: 9px;
+    text-decoration: none;
+    font-size: 0.85rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: var(--gis-blue);
+    background: #ffffff;
+    border: 2px solid transparent;
+    box-shadow: 0 2px 6px rgba(3, 57, 102, 0.08);
+    transition: all 0.2s ease;
+}
+
+.users-status-tab:hover {
+    transform: translateY(-1px);
+    border-color: rgba(3, 57, 102, 0.35);
+    color: var(--gis-blue);
+}
+
+.users-status-tab.active.tab-activos {
+    background: linear-gradient(135deg, #0a8504 0%, #066202 100%);
+    color: #ffffff;
+    border-color: #066202;
+    box-shadow: 0 4px 12px rgba(10, 133, 4, 0.28);
+}
+
+.users-status-tab.active.tab-inactivos {
+    background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%);
+    color: #ffffff;
+    border-color: #991b1b;
+    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
+}
+
+.tab-status-icon {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.tab-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 900;
+}
+
+.tab-count-active {
+    background: rgba(10, 133, 4, 0.14);
+    color: #0a8504;
+}
+
+.tab-count-inactive {
+    background: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
+}
+
+.users-status-tab.active .tab-count-badge {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+}
+
+.modal-role-helper {
+    margin-top: 10px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #475569;
+    line-height: 1.4;
+}
+
+.modal-lock-notice {
+    margin-top: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: #fef3c7;
+    border: 1.5px solid #f59e0b;
+    color: #92400e;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
 @media (max-width: 768px) {
     .container1 {
         padding: 18px 12px;

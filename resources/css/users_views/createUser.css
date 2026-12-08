@@ -1,6 +1,7 @@
 /* global.css: reset, Poppins, variables GIS */
 @import "../global.css";
 @import "../layouts/partials/messages.css";
+@import "./puestoPicker.css";
 
 * {
     margin: 0;

@@ -115,6 +115,7 @@
                         <option value="" disabled selected>Seleccione perfil primero</option>
                     </select>
                     <input type="hidden" id="hiddenPuestoId" value="{{ old('puesto_id', '') }}">
+                    <small class="input-helper-text" id="puestoHelper"></small>
                 </div>
 
             </div>
@@ -196,12 +197,16 @@
     </form>
 </div>
 
-{{-- ── LOGICA DINAMICA DE ASIGNACION Y MATRICULA (CASCADA: PLANTA → ÁREA → PUESTO → PERFIL) ── --}}
+{{-- ── LOGICA DINAMICA DE ASIGNACION Y MATRICULA (CASCADA: PLANTA → PERFIL → PUESTO) ── --}}
+@include('users_views.partials.puesto_picker_script')
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         // Catálogos cargados desde la base de datos con respaldo estático oficial
         const perfilesDb = @json($perfiles); // [{id, nombre, codigo_perfil}, ...]
         const puestosDb = @json($puestos);   // [{id, nombre, codigo_nivel}, ...]
+        const puestosPorPerfil = @json($puestosPorPerfil ?? []);
+        const isAuthMaster = @json((bool) ($isAuthMaster ?? false));
+        const puestosDirectivosIds = @json($puestosDirectivosIds ?? \App\Models\Puesto::DIRECTIVO_IDS);
 
         const defaultPerfiles = [
             { id: 1, nombre: 'Master', codigo_perfil: '1' },
@@ -216,57 +221,18 @@
             { id: 10, nombre: 'Sistemas', codigo_perfil: '0' }
         ];
 
-        const defaultPuestos = [
-            { id: 1, nombre: 'Director / Master', codigo_nivel: '1' },
-            { id: 2, nombre: 'Jefe de Departamento', codigo_nivel: '1' },
-            { id: 3, nombre: 'Auxiliar', codigo_nivel: '2' },
-            { id: 4, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 5, nombre: 'Jefe de Departamento', codigo_nivel: '1' },
-            { id: 6, nombre: 'Auxiliar', codigo_nivel: '2' },
-            { id: 7, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 8, nombre: 'Jefe de Departamento', codigo_nivel: '1' },
-            { id: 9, nombre: 'Auxiliar', codigo_nivel: '2' },
-            { id: 10, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 11, nombre: 'Jefe de Departamento', codigo_nivel: '1' },
-            { id: 12, nombre: 'Auxiliar', codigo_nivel: '2' },
-            { id: 13, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 14, nombre: 'Jefe de Taller', codigo_nivel: '1' },
-            { id: 15, nombre: 'Auxiliar de Supervisión', codigo_nivel: '2' },
-            { id: 16, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 17, nombre: 'Operador Torno CNC', codigo_nivel: '4' },
-            { id: 18, nombre: 'Operador Centro de Maquinados', codigo_nivel: '5' },
-            { id: 19, nombre: 'Ayudante General', codigo_nivel: '6' },
-            { id: 20, nombre: 'Jefe de Acabados', codigo_nivel: '1' },
-            { id: 21, nombre: 'Auxiliar de Supervisión', codigo_nivel: '2' },
-            { id: 22, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 23, nombre: 'Operador de Acabados', codigo_nivel: '4' },
-            { id: 24, nombre: 'Ayudante General', codigo_nivel: '5' },
-            { id: 25, nombre: 'Jefe de Departamento', codigo_nivel: '1' },
-            { id: 26, nombre: 'Auxiliar', codigo_nivel: '2' },
-            { id: 27, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 28, nombre: 'Jefe de Turno', codigo_nivel: '1' },
-            { id: 29, nombre: 'Auxiliar de Supervisión', codigo_nivel: '2' },
-            { id: 30, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 31, nombre: 'Operador Torno CNC', codigo_nivel: '4' },
-            { id: 32, nombre: 'Soldador PTA', codigo_nivel: '5' },
-            { id: 33, nombre: 'Operador Centro de Maquinados', codigo_nivel: '6' },
-            { id: 34, nombre: 'Ayudante General', codigo_nivel: '7' },
-            { id: 35, nombre: 'Jefe de Departamento', codigo_nivel: '1' },
-            { id: 36, nombre: 'Auxiliar', codigo_nivel: '2' },
-            { id: 37, nombre: 'Becario', codigo_nivel: '3' },
-            { id: 38, nombre: 'Jefe de Sistemas', codigo_nivel: '1' },
-            { id: 39, nombre: 'Auxiliar de Sistemas', codigo_nivel: '2' },
-            { id: 40, nombre: 'Becario', codigo_nivel: '3' }
-        ];
-
         const perfiles = (Array.isArray(perfilesDb) && perfilesDb.length > 0) ? perfilesDb : defaultPerfiles;
-        const puestos = (Array.isArray(puestosDb) && puestosDb.length > 0) ? puestosDb : defaultPuestos;
+        const puestos = Array.isArray(puestosDb) ? puestosDb : [];
 
         // Elementos DOM
         const form = document.getElementById('createUserForm');
         const selectPlanta = document.getElementById('selectPlanta');
         const selectPerfil = document.getElementById('selectPerfil');
         const selectPuesto = document.getElementById('selectPuesto');
+        const puestoHelper = document.getElementById('puestoHelper');
+        const puestoPicker = window.createGisPuestoPicker
+            ? window.createGisPuestoPicker(selectPuesto, { triggerClass: 'form-select' })
+            : null;
 
         const hiddenPerfilId = document.getElementById('hiddenPerfilId');
         const hiddenPuestoId = document.getElementById('hiddenPuestoId');
@@ -292,50 +258,44 @@
         }
 
         /**
-         * Mapa oficial de Puestos por Perfil y Planta (Cero dependencia de áreas)
+         * Retorna los grupos de puestos disponibles según el perfil, planta y permisos del usuario actual.
          */
-        const puestosMap = {
-            1: [1], // Master: Director / Master
-            2: [35, 36, 37], // Administrador: Jefe de Departamento, Auxiliar, Becario
-            3: { // Supervisor
-                TECAMAC: [28, 29, 30], // Jefe de Turno, Auxiliar de Supervisión, Becario
-                CDMX: [14, 15, 16, 20, 21, 22] // Jefe de Taller, Jefe de Acabados, Auxiliares, Becarios
-            },
-            4: [8, 9, 10], // Ingeniería: Jefe de Departamento, Auxiliar, Becario
-            5: [5, 6, 7], // Diseño y programación: Jefe de Departamento, Auxiliar, Becario
-            6: [2, 3, 4], // Ventas: Jefe de Departamento, Auxiliar, Becario
-            7: [25, 26, 27], // Almacén: Jefe de Departamento, Auxiliar, Becario
-            8: [11, 12, 13], // Calidad: Jefe de Departamento, Auxiliar, Becario
-            9: { // Operador
-                TECAMAC: [31, 32, 33, 34], // Operador Torno CNC, Soldador PTA, Centro de Maquinados, Ayudante General
-                CDMX: [17, 18, 19, 23, 24] // Operador Torno CNC, Centro de Maquinados, Ayudante, Acabados
-            },
-            10: [38, 39, 40] // Sistemas: Jefe de Sistemas, Auxiliar, Becario
-        };
-
-        /**
-         * Retorna los puestos disponibles según el perfil y la planta seleccionada.
-         */
-        function getPuestosPorPerfil(perfilId, planta) {
+        function getGruposPuestosPorPerfil(perfilId, planta) {
             perfilId = parseInt(perfilId, 10);
             const rawPlanta = (planta || selectPlanta.value || '').toUpperCase();
             const currentPlanta = rawPlanta.startsWith('TEC') ? 'TECAMAC' : (rawPlanta === 'CDMX' ? 'CDMX' : 'TECAMAC');
 
-            const entry = puestosMap[perfilId];
-            let allowedIds = [];
-            if (entry) {
-                if (Array.isArray(entry)) {
-                    allowedIds = entry;
-                } else if (typeof entry === 'object') {
-                    allowedIds = entry[currentPlanta] || entry['TECAMAC'] || [];
+            const config = puestosPorPerfil[perfilId] || puestosPorPerfil[String(perfilId)] || null;
+            let rawGroups = [];
+            if (config) {
+                if (Array.isArray(config.groups)) {
+                    rawGroups = config.groups;
+                } else if (config.groups_by_planta) {
+                    rawGroups = config.groups_by_planta[currentPlanta] || config.groups_by_planta['TECAMAC'] || [];
                 }
             }
 
-            let filtered = puestos.filter(p => allowedIds.includes(parseInt(p.id, 10)));
-            if (filtered.length === 0 && puestos.length > 0) {
-                filtered = puestos.slice(0, 3);
-            }
-            return filtered;
+            const puestosById = new Map(puestos.map(p => [parseInt(p.id, 10), p]));
+            const resultGroups = [];
+
+            rawGroups.forEach(group => {
+                if (group.requires_master && !isAuthMaster) {
+                    return;
+                }
+                const items = (group.ids || [])
+                    .filter(id => isAuthMaster || !puestosDirectivosIds.includes(parseInt(id, 10)))
+                    .map(id => puestosById.get(parseInt(id, 10)))
+                    .filter(Boolean);
+
+                if (items.length > 0) {
+                    resultGroups.push({
+                        label: group.label,
+                        items
+                    });
+                }
+            });
+
+            return resultGroups;
         }
 
         /**
@@ -370,7 +330,7 @@
         }
 
         /**
-         * 2. Despliega los puestos según el perfil seleccionado.
+         * 2. Despliega los puestos agrupados por nivel jerárquico según el perfil seleccionado.
          */
         function actualizarPuestos(preservePuestoId = null) {
             selectPuesto.innerHTML = '';
@@ -385,13 +345,15 @@
                 opt.textContent = 'Seleccione perfil primero';
                 selectPuesto.appendChild(opt);
                 hiddenPuestoId.value = '';
+                if (puestoHelper) puestoHelper.textContent = '';
+                if (puestoPicker) puestoPicker.sync('');
                 recalcularMatricula();
                 return;
             }
 
-            const puestosDisponibles = getPuestosPorPerfil(perfilId, selectPlanta.value);
+            const gruposDisponibles = getGruposPuestosPorPerfil(perfilId, selectPlanta.value);
 
-            if (puestosDisponibles.length === 0) {
+            if (gruposDisponibles.length === 0) {
                 selectPuesto.disabled = true;
                 const opt = document.createElement('option');
                 opt.value = '';
@@ -400,6 +362,8 @@
                 opt.textContent = 'No hay puestos disponibles para este perfil';
                 selectPuesto.appendChild(opt);
                 hiddenPuestoId.value = '';
+                if (puestoHelper) puestoHelper.textContent = '';
+                if (puestoPicker) puestoPicker.sync('');
                 recalcularMatricula();
                 return;
             }
@@ -407,25 +371,52 @@
             selectPuesto.disabled = false;
 
             let matched = false;
-            puestosDisponibles.forEach(p => {
-                const opt = document.createElement('option');
-                opt.value = p.id;
-                opt.dataset.nivel = p.codigo_nivel;
-                opt.textContent = p.nombre;
-                if (preservePuestoId && parseInt(preservePuestoId, 10) === parseInt(p.id, 10)) {
-                    opt.selected = true;
-                    matched = true;
-                }
-                selectPuesto.appendChild(opt);
+            let firstOption = null;
+
+            gruposDisponibles.forEach(group => {
+                const optgroup = document.createElement('optgroup');
+                optgroup.label = group.label;
+
+                group.items.forEach(p => {
+                    const opt = document.createElement('option');
+                    opt.value = p.id;
+                    opt.dataset.nivel = p.codigo_nivel;
+                    opt.textContent = p.nombre;
+                    if (!firstOption) firstOption = opt;
+                    if (preservePuestoId && parseInt(preservePuestoId, 10) === parseInt(p.id, 10)) {
+                        opt.selected = true;
+                        matched = true;
+                    }
+                    optgroup.appendChild(opt);
+                });
+
+                selectPuesto.appendChild(optgroup);
             });
 
-            if (!matched && puestosDisponibles.length > 0) {
-                selectPuesto.selectedIndex = 0;
+            if (!matched && firstOption) {
+                firstOption.selected = true;
             }
 
             const selectedOpt = selectPuesto.selectedOptions[0];
             if (selectedOpt) {
                 hiddenPuestoId.value = selectedOpt.value;
+            }
+
+            let footerMsg = 'Dirección y Gerencia son exclusivos del perfil 1 - Master.';
+            if (perfilId === 1) {
+                footerMsg = isAuthMaster
+                    ? 'Perfil Master multi-vista: elige el nivel real para el organigrama.'
+                    : 'Perfil Master multi-vista. <strong>Los puestos de Dirección solo los asigna un Master.</strong>';
+            }
+
+            if (puestoHelper) {
+                puestoHelper.textContent = perfilId === 1
+                    ? 'Permiso multi-vista: selecciona su nivel real.'
+                    : 'Agrupado por nivel jerárquico del organigrama.';
+            }
+
+            if (puestoPicker) {
+                puestoPicker.sync(footerMsg);
             }
 
             recalcularMatricula();
@@ -437,7 +428,7 @@
         function recalcularMatricula() {
             const perfilId = parseInt(selectPerfil.value, 10);
             const puestoId = parseInt(selectPuesto.value, 10);
-            const puestoObj = puestos.find(p => p.id === puestoId);
+            const puestoObj = puestos.find(p => parseInt(p.id, 10) === puestoId);
 
             hiddenPerfilId.value = perfilId || '';
             hiddenPuestoId.value = puestoId || '';
@@ -449,14 +440,14 @@
                 return;
             }
 
-            const perfObj = perfiles.find(p => p.id === perfilId);
+            const perfObj = perfiles.find(p => parseInt(p.id, 10) === perfilId);
             const cPerfil = perfObj ? (perfObj.codigo_perfil ?? String(perfObj.id)) : '9';
             const cPuesto = puestoObj ? (puestoObj.codigo_nivel ?? '1') : '1';
 
             // Fórmula: Perfil (1 dígito) + Nivel de Puesto (1 dígito) + '-'
             const prefix = `${cPerfil}${cPuesto}-`;
 
-            if (perfilId === 1) {
+            if (prefix === '11-') {
                 matriculaSufijo.maxLength = 4;
                 matriculaSufijo.minLength = 4;
                 matriculaSufijo.placeholder = '4 dígitos (ej. 1234)';
@@ -491,6 +482,7 @@
                 selectPuesto.innerHTML = '<option value="" disabled selected>Seleccione perfil primero</option>';
                 hiddenPerfilId.value = '';
                 hiddenPuestoId.value = '';
+                if (puestoPicker) puestoPicker.sync('');
                 recalcularMatricula();
                 return;
             }
