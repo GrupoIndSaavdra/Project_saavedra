@@ -542,7 +542,13 @@
     font-weight: 600;
 }
 
-/* Modales */
+/* ── Modales (Diseño oficial Catálogo de Materiales, sin blur para 60fps) ─── */
+body.cat-modal-open .cat-wrapper,
+body.cat-modal-open .cat-wrapper * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+}
+
 .cat-modal-overlay {
     position: fixed;
     inset: 0;
@@ -550,76 +556,162 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    padding: 18px;
+    padding: 1rem;
+    background: rgba(0, 10, 25, 0.85) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
 }
 
 .cat-modal-box {
-    width: min(740px, 100%);
+    width: 100%;
+    max-width: 680px;
     max-height: 90vh;
-    overflow-y: auto;
-    padding: 22px 24px;
-    background: rgba(255, 255, 255, 0.96);
+    padding: 0;
+    border-radius: 20px;
+    overflow: hidden;
+    background: var(--gis-white, #ffffff);
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    border: 2px solid var(--gis-blue, #033966);
+    box-shadow: 0 20px 50px rgba(0, 10, 25, 0.5);
+    display: flex;
+    flex-direction: column;
+    contain: layout paint;
+    animation: catModalIn 0.14s ease-out;
 }
 
 .cat-modal-box.cat-modal-sm {
-    width: min(520px, 100%);
+    max-width: 540px;
+}
+
+@keyframes catModalIn {
+    from {
+        opacity: 0;
+        transform: translate3d(0, 8px, 0);
+    }
+    to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0);
+    }
 }
 
 .cat-modal-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 16px;
-    border-bottom: 1px solid rgba(3, 57, 102, 0.12);
-    padding-bottom: 10px;
+    padding: 1.15rem 1.5rem;
+    background: linear-gradient(135deg, var(--gis-blue, #033966) 0%, #002244 100%);
+    color: #ffffff;
+    flex-shrink: 0;
 }
 
+.cat-modal-header h2,
 .cat-modal-header h3 {
     margin: 0;
-    font-size: 1.2rem;
-    color: var(--gis-blue, #033966);
+    font-size: 1.15rem;
     font-weight: 800;
+    color: #ffffff;
 }
 
 .cat-modal-close {
+    background: rgba(255, 255, 255, 0.14);
     border: none;
-    background: transparent;
-    font-size: 1.7rem;
-    line-height: 1;
+    border-radius: 8px;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     cursor: pointer;
-    color: #64748b;
+    transition: background-color var(--trans, 0.2s ease), transform var(--trans, 0.2s ease);
+}
+
+.cat-modal-close:hover {
+    background: rgba(255, 255, 255, 0.28);
+    transform: scale(1.06);
+}
+
+.cat-modal-close img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+    display: block;
+}
+
+.cat-modal-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+}
+
+.cat-modal-body {
+    padding: 1.4rem 1.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    overflow-y: auto;
+    min-height: 0;
+}
+
+.cat-usage-warning {
+    background: #fffbeb;
+    border: 1.5px solid #f59e0b;
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+    font-size: 0.82rem;
+    color: #92400e;
+    line-height: 1.45;
 }
 
 .cat-form-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14px;
+    gap: 1rem;
 }
 
 .cat-field {
     display: flex;
     flex-direction: column;
-    gap: 5px;
+    gap: 0.35rem;
 }
 
 .cat-field-wide {
     grid-column: 1 / -1;
 }
 
-.cat-field label {
-    font-size: 0.84rem;
+.cat-field > label {
+    font-size: 0.82rem;
     font-weight: 700;
     color: var(--gis-blue, #033966);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+}
+
+.cat-required {
+    color: var(--gis-red, #9c0303);
 }
 
 .cat-field input[type="text"],
 .cat-field input[type="number"],
 .cat-field select {
-    padding: 9px 12px;
-    border-radius: 10px;
+    width: 100%;
+    padding: 0.62rem 0.85rem;
+    border-radius: 8px;
     border: 1.5px solid #cbd5e1;
-    font-size: 0.92rem;
+    font-size: 0.9rem;
+    font-weight: 500;
+    color: var(--gis-gray, #404040);
     background: #ffffff;
+    outline: none;
+    transition: border-color var(--trans, 0.2s ease), box-shadow var(--trans, 0.2s ease);
+}
+
+.cat-field input[type="text"]:focus,
+.cat-field input[type="number"]:focus,
+.cat-field select:focus {
+    border-color: var(--gis-blue, #033966);
+    box-shadow: 0 0 0 3px rgba(3, 57, 102, 0.2);
 }
 
 .cat-field input:disabled {
@@ -637,20 +729,27 @@
     align-items: center;
     gap: 8px;
     cursor: pointer;
+    font-size: 0.86rem;
     font-weight: 600;
     color: #1e293b;
+    text-transform: none !important;
+    letter-spacing: 0 !important;
 }
 
 .cat-help-text {
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     color: #64748b;
-    margin: 2px 0 0;
+    line-height: 1.35;
+    margin: 0;
 }
 
 .cat-template-section {
-    margin-top: 16px;
-    padding-top: 14px;
-    border-top: 1px solid rgba(3, 57, 102, 0.12);
+    margin-top: 0.15rem;
+    padding-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
 }
 
 .cat-template-header {
@@ -661,9 +760,11 @@
 }
 
 .cat-template-header label {
-    font-size: 0.9rem;
-    font-weight: 800;
+    font-size: 0.82rem;
+    font-weight: 700;
     color: var(--gis-blue, #033966);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
 }
 
 .cat-template-actions {
@@ -675,23 +776,23 @@
     border: none;
     background: transparent;
     color: var(--gis-blue, #033966);
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 700;
     cursor: pointer;
     text-decoration: underline;
 }
 
 .cat-procesos-checklist {
-    margin-top: 10px;
+    margin-top: 4px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
     gap: 8px;
-    max-height: 260px;
+    max-height: 220px;
     overflow-y: auto;
     padding: 10px;
-    border-radius: 12px;
+    border-radius: 10px;
     background: #f8fafc;
-    border: 1px solid #e2e8f0;
+    border: 1.5px solid #e2e8f0;
 }
 
 .cat-check-item {
@@ -699,17 +800,19 @@
     align-items: center;
     gap: 8px;
     padding: 7px 10px;
-    border-radius: 9px;
+    border-radius: 8px;
     background: #ffffff;
     border: 1px solid #e2e8f0;
     font-size: 0.82rem;
     font-weight: 600;
     color: #1e293b;
     cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .cat-check-item:hover {
     border-color: var(--gis-blue, #033966);
+    background: #f8fbff;
 }
 
 .cat-check-item.is-custom {
@@ -717,20 +820,24 @@
 }
 
 .cat-info-banner {
-    margin-top: 14px;
-    padding: 10px 12px;
+    padding: 0.75rem 1rem;
     border-radius: 10px;
     background: #eff6ff;
-    border: 1px solid #bfdbfe;
+    border: 1.5px solid #bfdbfe;
     color: #1e3a8a;
     font-size: 0.82rem;
+    line-height: 1.45;
 }
 
 .cat-modal-footer {
-    margin-top: 18px;
     display: flex;
     justify-content: flex-end;
-    gap: 10px;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem 1.25rem;
+    border-top: 1px solid #e2e8f0;
+    background: #f8fafc;
+    flex-shrink: 0;
 }
 
 /* ============================================================================
@@ -1020,9 +1127,17 @@
     }
 
     .cat-modal-box {
-        padding: 16px;
+        padding: 0;
         max-height: 92vh;
         border-radius: 18px;
+    }
+
+    .cat-modal-header {
+        padding: 0.95rem 1.15rem;
+    }
+
+    .cat-modal-body {
+        padding: 1.1rem 1.15rem;
     }
 
     .cat-form-grid {
@@ -1031,10 +1146,11 @@
 
     .cat-procesos-checklist {
         grid-template-columns: 1fr;
-        max-height: 210px;
+        max-height: 200px;
     }
 
     .cat-modal-footer {
+        padding: 0.9rem 1.15rem 1.05rem;
         flex-direction: column-reverse;
         align-items: stretch;
     }
