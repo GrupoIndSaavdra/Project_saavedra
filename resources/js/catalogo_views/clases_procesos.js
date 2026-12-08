@@ -39,6 +39,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const claseOrdenInput = document.getElementById('clase-orden');
     const claseNombreInput = document.getElementById('clase-nombre');
     const claseNombreLockNote = document.getElementById('clase-nombre-lock-note');
+    const claseUsageCount = document.getElementById('clase-usage-count');
+    const btnSaveClase = document.getElementById('btn-save-clase');
     const clasePrefijoInput = document.getElementById('clase-prefijo');
     const claseTipoBaseSelect = document.getElementById('clase-tipo-base');
     const claseSoldaduraInput = document.getElementById('clase-soldadura');
@@ -50,6 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const procesoIdInput = document.getElementById('proceso-id');
     const procesoNombreInput = document.getElementById('proceso-nombre');
     const procesoNombreLockNote = document.getElementById('proceso-nombre-lock-note');
+    const btnSaveProceso = document.getElementById('btn-save-proceso');
     const procesoOrdenInput = document.getElementById('proceso-orden');
     const procesoCustomInfo = document.getElementById('proceso-custom-info');
 
@@ -380,13 +383,35 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     // --- Modal helpers ---
+    const syncBodyModalState = () => {
+        const anyOpen = [modalClase, modalProceso].some((m) => m && m.style.display === 'flex');
+        document.body.classList.toggle('cat-modal-open', anyOpen);
+    };
+
     const closeModal = (id) => {
         const el = document.getElementById(id);
-        if (el) el.style.display = 'none';
+        if (el) {
+            el.style.display = 'none';
+            el.setAttribute('aria-hidden', 'true');
+        }
+        syncBodyModalState();
     };
 
     document.querySelectorAll('[data-close]').forEach((btn) => {
         btn.addEventListener('click', () => closeModal(btn.dataset.close));
+    });
+
+    [modalClase, modalProceso].forEach((overlay) => {
+        overlay?.addEventListener('click', (e) => {
+            if (e.target === overlay) closeModal(overlay.id);
+        });
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+            if (modalClase?.style.display === 'flex') closeModal('modal-clase');
+            if (modalProceso?.style.display === 'flex') closeModal('modal-proceso');
+        }
     });
 
     const renderChecklistProcesos = (selectedIds = []) => {
@@ -410,7 +435,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const openClaseModal = (claseObj = null) => {
         if (!modalClase) return;
         if (claseObj) {
-            modalClaseTitle.textContent = `Editar Clase #${claseObj.orden}`;
+            modalClaseTitle.textContent = `Modificar Clase #${claseObj.orden}`;
+            if (btnSaveClase) btnSaveClase.textContent = 'Guardar Cambios';
             claseIdInput.value = String(claseObj.id);
             const lockedName = claseObj.links_count > 0;
             if (claseOrdenInput) {
@@ -419,6 +445,7 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             claseNombreInput.value = claseObj.nombre;
             claseNombreInput.disabled = lockedName;
+            if (claseUsageCount) claseUsageCount.textContent = String(claseObj.links_count || 0);
             if (claseNombreLockNote) claseNombreLockNote.style.display = lockedName ? 'block' : 'none';
             clasePrefijoInput.value = claseObj.prefijo || '';
             claseTipoBaseSelect.value = claseObj.tipo_base || '';
@@ -427,6 +454,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             const maxOrd = clases.reduce((m, c) => Math.max(m, Number(c.orden) || 0), 0);
             modalClaseTitle.textContent = 'Nueva Clase';
+            if (btnSaveClase) btnSaveClase.textContent = 'Guardar Clase';
             claseIdInput.value = '';
             if (claseOrdenInput) {
                 claseOrdenInput.value = String(maxOrd + 1);
@@ -441,12 +469,15 @@ document.addEventListener('DOMContentLoaded', () => {
             renderChecklistProcesos([]);
         }
         modalClase.style.display = 'flex';
+        modalClase.setAttribute('aria-hidden', 'false');
+        syncBodyModalState();
     };
 
     const openProcesoModal = (procObj = null) => {
         if (!modalProceso) return;
         if (procObj) {
-            modalProcesoTitle.textContent = `Editar Proceso`;
+            modalProcesoTitle.textContent = 'Modificar Proceso';
+            if (btnSaveProceso) btnSaveProceso.textContent = 'Guardar Cambios';
             procesoIdInput.value = String(procObj.id);
             procesoNombreInput.value = procObj.nombre_display;
             const lockedName = Boolean(procObj.es_nativo) || procObj.links_count > 0;
@@ -457,6 +488,7 @@ document.addEventListener('DOMContentLoaded', () => {
         } else {
             const maxOrd = procesos.reduce((m, p) => Math.max(m, Number(p.orden_secuencia) || 0), 0);
             modalProcesoTitle.textContent = 'Nuevo Proceso';
+            if (btnSaveProceso) btnSaveProceso.textContent = 'Guardar Proceso';
             procesoIdInput.value = '';
             procesoNombreInput.value = '';
             procesoNombreInput.disabled = false;
@@ -465,6 +497,8 @@ document.addEventListener('DOMContentLoaded', () => {
             if (procesoCustomInfo) procesoCustomInfo.style.display = 'block';
         }
         modalProceso.style.display = 'flex';
+        modalProceso.setAttribute('aria-hidden', 'false');
+        syncBodyModalState();
     };
 
     btnNuevaClase?.addEventListener('click', () => openClaseModal(null));
