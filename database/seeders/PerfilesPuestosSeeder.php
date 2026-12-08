@@ -100,6 +100,45 @@ class PerfilesPuestosSeeder extends Seeder
                     ]
                 );
             }
+
+            $puestosExtendidos = [
+                ['id' => 41, 'area_id' => 12, 'nombre' => 'Director General', 'codigo_nivel' => '1'],
+                ['id' => 42, 'area_id' => 13, 'nombre' => 'Director de Operaciones', 'codigo_nivel' => '1'],
+                ['id' => 43, 'area_id' => 14, 'nombre' => 'Director Administrativo', 'codigo_nivel' => '1'],
+                ['id' => 44, 'area_id' => 1,  'nombre' => 'Gerente de Planta', 'codigo_nivel' => '2'],
+                ['id' => 45, 'area_id' => 15, 'nombre' => 'Subgerente de Planta', 'codigo_nivel' => '2'],
+                ['id' => 46, 'area_id' => 16, 'nombre' => 'Coordinador General de Operaciones', 'codigo_nivel' => '3'],
+                ['id' => 47, 'area_id' => 17, 'nombre' => 'Encargado de Producción y Maquinados', 'codigo_nivel' => '3'],
+                ['id' => 48, 'area_id' => 18, 'nombre' => 'Encargado de Calidad', 'codigo_nivel' => '3'],
+                ['id' => 49, 'area_id' => 19, 'nombre' => 'Encargado de Almacén', 'codigo_nivel' => '3'],
+                ['id' => 50, 'area_id' => 20, 'nombre' => 'Encargado de Administración', 'codigo_nivel' => '3'],
+                ['id' => 51, 'area_id' => 21, 'nombre' => 'Encargado de Ingeniería', 'codigo_nivel' => '3'],
+                ['id' => 52, 'area_id' => 22, 'nombre' => 'Encargado de Diseño y Programación', 'codigo_nivel' => '3'],
+                ['id' => 53, 'area_id' => 23, 'nombre' => 'Encargado de Ventas', 'codigo_nivel' => '3'],
+                ['id' => 54, 'area_id' => 24, 'nombre' => 'Encargado de Soldadura y PTA', 'codigo_nivel' => '3'],
+                ['id' => 55, 'area_id' => 25, 'nombre' => 'Encargado de Sistemas / TI', 'codigo_nivel' => '3'],
+                ['id' => 56, 'area_id' => 26, 'nombre' => 'Supervisor General', 'codigo_nivel' => '3'],
+                ['id' => 57, 'area_id' => 27, 'nombre' => 'Asistente de Dirección', 'codigo_nivel' => '4'],
+                ['id' => 58, 'area_id' => 28, 'nombre' => 'Coordinador de Proyectos', 'codigo_nivel' => '4'],
+                ['id' => 59, 'area_id' => 29, 'nombre' => 'Analista de Operaciones', 'codigo_nivel' => '4'],
+                ['id' => 60, 'area_id' => 30, 'nombre' => 'Auditor de Calidad', 'codigo_nivel' => '4'],
+                ['id' => 61, 'area_id' => 31, 'nombre' => 'Especialista en Sistemas / TI', 'codigo_nivel' => '4'],
+                ['id' => 62, 'area_id' => 32, 'nombre' => 'Herramentista', 'codigo_nivel' => '4'],
+                ['id' => 63, 'area_id' => 33, 'nombre' => 'Becario Multi-Área', 'codigo_nivel' => '5'],
+            ];
+
+            foreach ($puestosExtendidos as $p) {
+                DB::table('puestos')->updateOrInsert(
+                    ['id' => $p['id']],
+                    [
+                        'area_id' => $p['area_id'],
+                        'nombre' => $p['nombre'],
+                        'codigo_nivel' => $p['codigo_nivel'],
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]
+                );
+            }
         }
     }
 }
