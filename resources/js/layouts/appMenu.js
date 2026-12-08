@@ -513,10 +513,10 @@ function getRoutes(profile) {
             ],
         },
         {
-            title: "Auditoría y Logs",
+            title: "Logs de la Planta",
             routes: [
-                ["systemLogsReport", "Auditoría de Producción"],
-                ["adminLogsReport", "Logs de Administradores"],
+                ["adminLogsReport", "Logs de Administración"],
+                ["systemLogsReport", "Logs de Producción"],
             ],
         },
     ];
@@ -693,7 +693,7 @@ function getRoutes(profile) {
                     title: null,
                     routes: [
                         ["materiales.index", "Catálogo de Materiales"],
-                        ["systemLogsReport", "Auditoría de Producción"],
+                        ["systemLogsReport", "Logs de Producción"],
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
                     ],
                 },
@@ -789,10 +789,10 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Auditoría y Logs",
+                    title: "Logs de la Planta",
                     routes: [
-                        ["systemLogsReport", "Auditoría de Producción"],
-                        ["adminLogsReport", "Logs de Administradores"],
+                        ["adminLogsReport", "Logs de Administración"],
+                        ["systemLogsReport", "Logs de Producción"],
                     ],
                 },
                 {
