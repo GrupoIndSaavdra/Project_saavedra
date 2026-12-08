@@ -14,7 +14,7 @@
     <div class="glass-panel cat-header-panel">
         <div class="cat-header-info">
             <div class="cat-title-row">
-                <img src="{{ icon('vista_crear_modificar_ot') }}" alt="Catálogo de Clases y Procesos" class="cat-header-icon">
+                <img id="cat-header-icon" src="{{ icon('vista_catalogo_clases') }}" alt="Catálogo de Clases" class="cat-header-icon">
                 <div>
                     <h1>Catálogo de Clases y Procesos</h1>
                     <p class="cat-subtitle">
@@ -27,7 +27,7 @@
             <button type="button" class="btns" id="btn-nueva-clase" {{ !$tablesReady ? 'disabled' : '' }}>
                 + Nueva Clase
             </button>
-            <button type="button" class="btns blue" id="btn-nuevo-proceso" {{ !$tablesReady ? 'disabled' : '' }} style="display: none;">
+            <button type="button" class="btns" id="btn-nuevo-proceso" {{ !$tablesReady ? 'disabled' : '' }} style="display: none;">
                 + Nuevo Proceso
             </button>
         </div>
@@ -42,13 +42,19 @@
     @endif
 
     <!-- Selector de Pestañas -->
-    <div class="cat-tabs-bar">
-        <button type="button" class="cat-tab-btn active" data-tab="clases">
-            <span>Catálogo de Clases</span>
+    <div class="cat-tabs-bar" role="tablist" aria-label="Apartados del catálogo">
+        <button type="button" class="cat-tab-btn active" data-tab="clases" role="tab" aria-selected="true">
+            <span class="cat-tab-icon-wrap">
+                <img src="{{ icon('vista_catalogo_clases') }}" alt="" class="cat-tab-icon" aria-hidden="true">
+            </span>
+            <span class="cat-tab-label">Catálogo de Clases</span>
             <span class="cat-tab-count" id="tab-count-clases">0</span>
         </button>
-        <button type="button" class="cat-tab-btn" data-tab="procesos">
-            <span>Catálogo de Procesos</span>
+        <button type="button" class="cat-tab-btn" data-tab="procesos" role="tab" aria-selected="false">
+            <span class="cat-tab-icon-wrap">
+                <img src="{{ icon('vista_catalogo_procesos') }}" alt="" class="cat-tab-icon" aria-hidden="true">
+            </span>
+            <span class="cat-tab-label">Catálogo de Procesos</span>
             <span class="cat-tab-count" id="tab-count-procesos">0</span>
         </button>
     </div>
@@ -97,13 +103,13 @@
                 <table class="gis-table" id="cl-table">
                     <thead>
                         <tr>
-                            <th style="width: 70px;">#</th>
-                            <th>Nombre de Clase</th>
-                            <th style="width: 90px;">Prefijo</th>
-                            <th>Procesos de Plantilla</th>
-                            <th style="width: 110px;">Vínculos OT</th>
-                            <th style="width: 105px;">Estado</th>
-                            <th style="width: 165px;">Acciones</th>
+                            <th class="cat-col-num">#</th>
+                            <th class="cat-col-name">Nombre de Clase</th>
+                            <th class="cat-col-prefix">Prefijo</th>
+                            <th class="cat-col-procs">Procesos de Plantilla</th>
+                            <th class="cat-col-links">Vínculos OT</th>
+                            <th class="cat-col-status">Estado</th>
+                            <th class="cat-col-actions">Acciones</th>
                         </tr>
                     </thead>
                     <tbody id="cl-tbody"></tbody>
@@ -156,13 +162,13 @@
                 <table class="gis-table" id="pr-table">
                     <thead>
                         <tr>
-                            <th style="width: 80px;">Orden</th>
-                            <th>Nombre del Proceso</th>
-                            <th>Clave Técnica</th>
-                            <th style="width: 150px;">Tipo</th>
-                            <th style="width: 110px;">Clases / Uso</th>
-                            <th style="width: 105px;">Estado</th>
-                            <th style="width: 165px;">Acciones</th>
+                            <th class="cat-col-num">Orden</th>
+                            <th class="cat-col-name">Nombre del Proceso</th>
+                            <th class="cat-col-key">Clave Técnica</th>
+                            <th class="cat-col-type">Tipo</th>
+                            <th class="cat-col-links">Clases / Uso</th>
+                            <th class="cat-col-status">Estado</th>
+                            <th class="cat-col-actions">Acciones</th>
                         </tr>
                     </thead>
                     <tbody id="pr-tbody"></tbody>
@@ -294,6 +300,9 @@
         activate: @json(icon('activar')),
         inactivate: @json(icon('inactivar')),
         delete: @json(icon('eliminar')),
+        deleteDisabled: @json(icon('eliminar_shadow')),
+        tabClases: @json(icon('vista_catalogo_clases')),
+        tabProcesos: @json(icon('vista_catalogo_procesos')),
     };
 </script>
 @endsection

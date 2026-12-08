@@ -86,6 +86,8 @@ class InspeccionDimensionalController extends Controller
         }
 
         // Cargar o crear el reporte dimensional
+        $codigoFormatoActual = RDimensional::resolverCodigoFormato($clase);
+
         $reporte = RDimensional::firstOrCreate(
             [
                 'ot_id' => $ot,
@@ -95,7 +97,7 @@ class InspeccionDimensionalController extends Controller
                 'nombre_moldura' => $otData->nombre_moldura ?? 'Sin moldura',
                 'cliente' => $cliente,
                 'moldura_numero' => null,
-                'codigo_formato' => '4CAL-02',
+                'codigo_formato' => $codigoFormatoActual,
                 'nivel_revision' => 0,
                 'fecha_elaboracion' => now()->toDateString(),
                 'fecha_revision' => now()->toDateString(),
@@ -110,10 +112,11 @@ class InspeccionDimensionalController extends Controller
             ]
         );
 
-        // Sincronizar cantidades si cambiaron en la OT / Clases
-        if ($reporte->cantidad_pedido !== $pedido || $reporte->cantidad_consignacion !== $consignacion) {
+        // Sincronizar cantidades y código de formato oficial si cambiaron
+        if ($reporte->cantidad_pedido !== $pedido || $reporte->cantidad_consignacion !== $consignacion || $reporte->codigo_formato !== $codigoFormatoActual) {
             $reporte->cantidad_pedido = $pedido;
             $reporte->cantidad_consignacion = $consignacion;
+            $reporte->codigo_formato = $codigoFormatoActual;
             $reporte->save();
         }
 
@@ -1033,6 +1036,7 @@ class InspeccionDimensionalController extends Controller
         $esCalidad = RDimensional::esPerfilCalidad($usuarioActual);
         $inspectorNombrePdf = RDimensional::resolverNombreInspectorParaUsuario($usuarioActual);
         $reporte->inspector_id = $esCalidad ? $usuarioActual->id : null;
+        $reporte->codigo_formato = $diagramaInfo['codigo_formato'] ?? RDimensional::resolverCodigoFormato($reporte->clase);
         $reporte->save();
 
         // Calcular versión incremental

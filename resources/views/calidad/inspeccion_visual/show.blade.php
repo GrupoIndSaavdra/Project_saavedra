@@ -2,7 +2,7 @@
 
 @section('head')
     <title>Desplazamiento de Molduras OT #{{ $otData->id }} — {{ $clase }} | GIS</title>
-    <meta name="description" content="Reporte de desplazamiento de molduras. Formato oficial 4CAL-01. Grupo Industrial Saavedra.">
+    <meta name="description" content="Reporte de desplazamiento de molduras. Formato oficial F-CAL-RVM. Grupo Industrial Saavedra.">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     @vite([
         'resources/css/calidad_views/inspeccion_visual.css',
@@ -38,7 +38,7 @@
         </div>
     </div>
 
-    {{-- ═══ FORMATO INSTITUCIONAL DE DESPLAZAMIENTO DE MOLDURAS (4CAL-01) ═══ --}}
+    {{-- ═══ FORMATO INSTITUCIONAL DE DESPLAZAMIENTO DE MOLDURAS (F-CAL-RVM) ═══ --}}
     <div class="rd-sheet-container">
 
         {{-- ── Encabezado Oficial (No editable - Control de Calidad SGC) ── --}}
@@ -71,7 +71,7 @@
                 </div>
                 <div class="rd-meta-col rd-meta-col-code">
                     <span class="rd-meta-label">Código</span>
-                    <span class="rd-meta-code-val">4CAL-01</span>
+                    <span class="rd-meta-code-val">{{ \App\Models\RVisual::CODIGO_FORMATO }}</span>
                 </div>
             </div>
         </div>

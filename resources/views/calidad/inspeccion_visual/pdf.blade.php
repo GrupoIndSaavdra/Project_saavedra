@@ -235,7 +235,7 @@
                 <td>19-nov-25</td>
                 <td>20-nov-25</td>
                 <td>0</td>
-                <td style="color: #033966; font-size: 9px;">4CAL-01</td>
+                <td style="color: #033966; font-size: 9px;">{{ \App\Models\RVisual::CODIGO_FORMATO }}</td>
             </tr>
         </tbody>
     </table>

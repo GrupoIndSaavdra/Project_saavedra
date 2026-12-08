@@ -939,6 +939,7 @@ Route::middleware(['auth', 'perfil:1,2,7,10'])
         Route::post('/', 'store')->name('store');
         Route::put('/{id}', 'update')->whereNumber('id')->name('update');
         Route::patch('/{id}/toggle', 'toggleStatus')->whereNumber('id')->name('toggle');
+        Route::get('/{id}/composicion', 'verComposicion')->whereNumber('id')->name('composicion');
     });
 
 /* ===========================

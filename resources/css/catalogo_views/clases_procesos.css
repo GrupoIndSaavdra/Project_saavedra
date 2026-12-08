@@ -1,50 +1,73 @@
 .cat-wrapper {
-    width: min(1360px, 95%);
+    width: 96%;
+    max-width: none;
     margin: 22px auto 40px;
     display: flex;
     flex-direction: column;
     gap: 16px;
 }
 
+/* ── Encabezado (Estilo azul degradado GIS igual que Catálogo de Materiales) ─ */
+.glass-panel.cat-header-panel,
 .cat-header-panel {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px;
-    padding: 20px 24px;
+    gap: 1.25rem;
+    padding: 1.35rem 1.8rem;
     flex-wrap: wrap;
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    contain: layout style;
+}
+
+.cat-header-info {
+    flex: 1 1 320px;
+    min-width: 0;
 }
 
 .cat-title-row {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 1rem;
 }
 
 .cat-header-icon {
-    width: 48px;
-    height: 48px;
+    width: 58px;
+    height: 58px;
+    padding: 6px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
     object-fit: contain;
     flex-shrink: 0;
+    transition: transform 0.2s ease, opacity 0.2s ease;
 }
 
 .cat-title-row h1 {
-    margin: 0;
-    font-size: 1.45rem;
-    color: var(--gis-blue, #033966);
+    margin: 0 0 0.2rem;
+    font-size: 1.55rem;
+    color: var(--gis-white);
     font-weight: 800;
+    line-height: 1.2;
 }
 
 .cat-subtitle {
-    margin: 4px 0 0;
-    color: var(--gis-gray, #404040);
+    margin: 0;
+    color: rgba(255, 255, 255, 0.86);
     font-size: 0.9rem;
+    line-height: 1.4;
 }
 
 .cat-header-actions {
     display: flex;
     align-items: center;
     gap: 10px;
+    flex-shrink: 0;
 }
 
 .cat-alert-missing {
@@ -62,11 +85,12 @@
 .cat-tab-btn {
     display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 10px;
-    padding: 11px 20px;
+    padding: 9px 18px;
     border-radius: 14px;
     border: 1.5px solid rgba(3, 57, 102, 0.18);
-    background: rgba(255, 255, 255, 0.78);
+    background: rgba(255, 255, 255, 0.82);
     backdrop-filter: blur(12px);
     color: var(--gis-blue, #033966);
     font-weight: 700;
@@ -75,8 +99,29 @@
     transition: all 0.2s ease;
 }
 
+.cat-tab-icon-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid rgba(3, 57, 102, 0.12);
+    padding: 4px;
+    flex-shrink: 0;
+    box-shadow: 0 1px 4px rgba(3, 57, 102, 0.12);
+}
+
+.cat-tab-icon {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
 .cat-tab-btn:hover {
-    background: rgba(255, 255, 255, 0.95);
+    background: rgba(255, 255, 255, 0.96);
     transform: translateY(-1px);
 }
 
@@ -85,6 +130,11 @@
     color: #ffffff;
     border-color: var(--gis-blue, #033966);
     box-shadow: var(--shadow-blue, 0 8px 20px rgba(3, 57, 102, 0.25));
+}
+
+.cat-tab-btn.active .cat-tab-icon-wrap {
+    background: #ffffff;
+    border-color: rgba(255, 255, 255, 0.75);
 }
 
 .cat-tab-count {
@@ -116,20 +166,70 @@
     display: flex;
 }
 
+/* ── Filtros (Estilo azul degradado GIS igual que Catálogo de Materiales) ──── */
+.filters-bar.cat-filters-bar,
 .cat-filters-bar {
-    display: flex;
-    align-items: flex-end;
-    gap: 14px;
-    flex-wrap: wrap;
+    margin-bottom: 0;
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    contain: layout style;
+}
+
+.filters-bar.cat-filters-bar .filter-group label,
+.cat-filters-bar .filter-group label {
+    color: var(--gis-white) !important;
+    white-space: nowrap;
 }
 
 .cat-search-group {
     flex: 1 1 260px;
 }
 
+.cat-search-group .filter-input {
+    width: 100%;
+    flex: 1 1 auto;
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    background: var(--gis-white);
+    color: var(--gis-gray);
+    transition: border-color var(--trans), box-shadow var(--trans);
+}
+
+.cat-filters-bar .filter-select {
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    background: var(--gis-white);
+    color: var(--gis-gray);
+    min-width: 150px;
+    transition: border-color var(--trans), box-shadow var(--trans);
+}
+
+.cat-filters-bar .filter-input:focus,
+.cat-filters-bar .filter-select:focus {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+}
+
+.cat-filters-bar #btn-cl-limpiar,
+.cat-filters-bar #btn-pr-limpiar {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    color: var(--gis-white);
+    box-shadow: 0 4px 10px rgba(0, 10, 25, 0.25);
+}
+
+.cat-filters-bar #btn-cl-limpiar:hover,
+.cat-filters-bar #btn-pr-limpiar:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: #93c5fd;
+    box-shadow: 0 6px 14px rgba(0, 10, 25, 0.35);
+}
+
 .cat-btn-compact {
-    padding: 9px 16px;
-    min-height: 40px;
+    padding: 8px 18px;
+    font-size: 0.85rem;
 }
 
 .cat-table-card {
@@ -143,8 +243,39 @@
 }
 
 .cat-table-scroll {
+    width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     margin-top: 10px;
+}
+
+#cl-table,
+#pr-table {
+    width: 100%;
+}
+
+.cat-col-num {
+    width: 72px;
+}
+
+.cat-col-prefix {
+    width: 92px;
+}
+
+.cat-col-type {
+    width: 145px;
+}
+
+.cat-col-links {
+    width: 112px;
+}
+
+.cat-col-status {
+    width: 104px;
+}
+
+.cat-col-actions {
+    width: 166px;
 }
 
 .cat-order-pill {
@@ -207,7 +338,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 5px;
-    max-width: 440px;
+    max-width: none;
 }
 
 .cat-proc-pill {
@@ -343,32 +474,65 @@
     box-shadow: 0 4px 12px rgba(220, 38, 38, 0.24);
 }
 
-.cat-action-icon-btn::after {
-    content: attr(data-tooltip);
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: 50%;
-    transform: translateX(-50%) translateY(4px);
-    background: #0f172a;
+.cat-action-delete-disabled {
+    background: rgba(241, 245, 249, 0.92);
+    border-color: rgba(3, 57, 102, 0.22);
+    cursor: not-allowed;
+    box-shadow: 0 1px 3px rgba(3, 57, 102, 0.08);
+}
+
+.cat-action-delete-disabled img {
+    opacity: 0.88;
+    filter: drop-shadow(0 1px 2px rgba(3, 57, 102, 0.16));
+}
+
+.cat-action-delete-disabled:hover,
+.cat-action-delete-disabled:focus-visible {
+    transform: none;
+    background: #eef4fa;
+    border-color: rgba(3, 57, 102, 0.42);
+    box-shadow: 0 2px 8px rgba(3, 57, 102, 0.16);
+    outline: none;
+}
+
+.cat-action-delete-disabled:hover img {
+    transform: none;
+    opacity: 1;
+}
+
+/* Tooltip flotante inteligente (renderizado en body, nunca recortado) */
+.cat-floating-tooltip {
+    position: fixed;
+    top: 0;
+    left: 0;
+    max-width: min(300px, calc(100vw - 20px));
+    background: #0b2440;
     color: #ffffff;
-    font-size: 0.72rem;
-    font-weight: 700;
-    padding: 5px 9px;
-    border-radius: 7px;
-    white-space: nowrap;
+    font-size: 0.76rem;
+    font-weight: 600;
+    line-height: 1.38;
+    padding: 7px 11px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 8px 22px rgba(3, 25, 50, 0.34);
     pointer-events: none;
     opacity: 0;
     visibility: hidden;
-    transition: opacity 0.15s ease, transform 0.15s ease;
-    z-index: 50;
-    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+    transform: translateY(4px);
+    transition: opacity 0.14s ease, transform 0.14s ease;
+    z-index: 12000;
+    text-align: left;
+    word-wrap: break-word;
 }
 
-.cat-action-icon-btn:hover::after,
-.cat-action-icon-btn:focus-visible::after {
+.cat-floating-tooltip[data-placement="bottom"] {
+    transform: translateY(-4px);
+}
+
+.cat-floating-tooltip.is-visible {
     opacity: 1;
     visibility: visible;
-    transform: translateX(-50%) translateY(0);
+    transform: translateY(0);
 }
 
 .cat-empty-row {
@@ -569,8 +733,329 @@
     gap: 10px;
 }
 
-@media (max-width: 720px) {
+/* ============================================================================
+   RESPONSIVE: Laptop compacta, Tablet y Móvil
+   ============================================================================ */
+@media (max-width: 1180px) {
+    .cat-wrapper {
+        width: 96%;
+    }
+
+    .cat-header-panel {
+        padding: 16px 20px;
+    }
+
+    .cat-table-card {
+        padding: 14px 16px;
+    }
+
+    .cat-proc-pills {
+        max-width: 320px;
+    }
+
+    .cat-action-icon-btn {
+        width: 38px;
+        height: 38px;
+        border-radius: 10px;
+    }
+
+    .cat-action-icon-btn img {
+        width: 26px;
+        height: 26px;
+    }
+}
+
+@media (max-width: 920px) {
+    .cat-wrapper {
+        width: 96%;
+        margin: 16px auto 32px;
+        gap: 12px;
+    }
+
+    .cat-header-panel {
+        align-items: flex-start;
+    }
+
+    .cat-header-actions {
+        width: 100%;
+        justify-content: flex-end;
+    }
+
+    .cat-tabs-bar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+    }
+
+    .cat-tab-btn {
+        width: 100%;
+        padding: 10px 14px;
+    }
+
+    .cat-filters-bar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: end;
+        gap: 12px;
+    }
+
+    .cat-filters-bar .cat-search-group {
+        grid-column: 1 / -1;
+    }
+
+    .cat-filters-bar .filter-group {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .cat-filters-bar .filter-input,
+    .cat-filters-bar .filter-select {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .cat-filters-bar .cat-btn-compact {
+        grid-column: 1 / -1;
+        width: 100%;
+    }
+
+    .cat-table-card .table-card-header {
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    #cl-table,
+    #pr-table {
+        min-width: 780px;
+    }
+}
+
+@media (max-width: 680px) {
+    .cat-wrapper {
+        width: 95%;
+        margin: 12px auto 28px;
+        gap: 12px;
+    }
+
+    .cat-header-panel {
+        padding: 14px 16px;
+        gap: 12px;
+    }
+
+    .cat-header-icon {
+        width: 44px;
+        height: 44px;
+    }
+
+    .cat-title-row {
+        gap: 11px;
+        align-items: flex-start;
+    }
+
+    .cat-title-row h1 {
+        font-size: 1.2rem;
+    }
+
+    .cat-subtitle {
+        font-size: 0.82rem;
+    }
+
+    .cat-header-actions .btns {
+        width: 100%;
+        justify-content: center;
+    }
+
+    .cat-tab-btn {
+        padding: 9px 10px;
+        gap: 7px;
+        font-size: 0.84rem;
+        border-radius: 12px;
+    }
+
+    .cat-tab-icon-wrap {
+        width: 26px;
+        height: 26px;
+        padding: 3px;
+    }
+
+    .cat-tab-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .cat-filters-bar {
+        grid-template-columns: 1fr;
+        padding: 12px 14px;
+        gap: 10px;
+    }
+
+    .cat-table-card {
+        padding: 12px;
+    }
+
+    .cat-table-card .table-card-header {
+        padding: 12px 14px;
+    }
+
+    .cat-table-card .table-card-header h2 {
+        font-size: 0.98rem;
+    }
+
+    .cat-table-scroll {
+        overflow-x: visible;
+    }
+
+    /* Transformar tablas en tarjetas móviles limpias sin scroll horizontal incómodo */
+    #cl-table,
+    #pr-table {
+        min-width: 0;
+        width: 100%;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+
+    #cl-table thead,
+    #pr-table thead {
+        display: none;
+    }
+
+    #cl-table tbody,
+    #pr-table tbody {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    #cl-table tbody tr,
+    #pr-table tbody tr {
+        display: block;
+        background: rgba(255, 255, 255, 0.96);
+        border: 1.5px solid rgba(3, 57, 102, 0.14);
+        border-radius: 14px;
+        padding: 10px 14px;
+        box-shadow: 0 3px 10px rgba(3, 57, 102, 0.08);
+    }
+
+    #cl-table tbody tr td,
+    #pr-table tbody tr td {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 0;
+        border: none;
+        border-bottom: 1px dashed rgba(3, 57, 102, 0.1);
+        text-align: right;
+        white-space: normal;
+        width: 100% !important;
+    }
+
+    #cl-table tbody tr td:last-child,
+    #pr-table tbody tr td:last-child {
+        border-bottom: none;
+        padding-top: 10px;
+        padding-bottom: 2px;
+    }
+
+    #cl-table tbody tr td::before,
+    #pr-table tbody tr td::before {
+        content: attr(data-label);
+        font-size: 0.72rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        color: var(--gis-blue, #033966);
+        text-align: left;
+        flex-shrink: 0;
+    }
+
+    #cl-table tbody tr td[data-label="Nombre de Clase"],
+    #cl-table tbody tr td[data-label="Procesos de Plantilla"] {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+        gap: 6px;
+    }
+
+    #cl-table tbody tr td[data-label="Nombre de Clase"] .cat-name-cell {
+        width: 100%;
+    }
+
+    .cat-proc-pills {
+        max-width: 100%;
+    }
+
+    #cl-table tbody tr td.cat-empty-row,
+    #pr-table tbody tr td.cat-empty-row {
+        display: block;
+        text-align: center;
+        border-bottom: none;
+        padding: 20px 10px;
+    }
+
+    #cl-table tbody tr td.cat-empty-row::before,
+    #pr-table tbody tr td.cat-empty-row::before {
+        display: none;
+    }
+
+    .cat-actions-cell {
+        justify-content: flex-end;
+        gap: 10px;
+    }
+
+    .cat-action-icon-btn {
+        width: 42px;
+        height: 42px;
+    }
+
+    .cat-action-icon-btn img {
+        width: 28px;
+        height: 28px;
+    }
+
+    /* Modales en móvil */
+    .cat-modal-overlay {
+        padding: 10px;
+    }
+
+    .cat-modal-box {
+        padding: 16px;
+        max-height: 92vh;
+        border-radius: 18px;
+    }
+
     .cat-form-grid {
         grid-template-columns: 1fr;
+    }
+
+    .cat-procesos-checklist {
+        grid-template-columns: 1fr;
+        max-height: 210px;
+    }
+
+    .cat-modal-footer {
+        flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    .cat-modal-footer .btns {
+        width: 100%;
+        justify-content: center;
+    }
+}
+
+@media (max-width: 420px) {
+    .cat-tabs-bar {
+        grid-template-columns: 1fr;
+    }
+
+    .cat-tab-btn {
+        justify-content: flex-start;
+        padding: 10px 14px;
+    }
+
+    .cat-tab-count {
+        margin-left: auto;
     }
 }

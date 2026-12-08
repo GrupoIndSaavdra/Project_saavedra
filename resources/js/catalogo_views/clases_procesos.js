@@ -7,6 +7,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Elementos de pestañas y botones de cabecera
     const tabBtns = document.querySelectorAll('.cat-tab-btn');
+    const headerIcon = document.getElementById('cat-header-icon');
     const btnNuevaClase = document.getElementById('btn-nueva-clase');
     const btnNuevoProceso = document.getElementById('btn-nuevo-proceso');
     const tabCountClases = document.getElementById('tab-count-clases');
@@ -94,14 +95,125 @@ document.addEventListener('DOMContentLoaded', () => {
         return data;
     };
 
+    // --- Tooltip flotante inteligente (sin recortes por scroll/borde) ---
+    const floatingTooltip = document.createElement('div');
+    floatingTooltip.className = 'cat-floating-tooltip';
+    floatingTooltip.setAttribute('role', 'tooltip');
+    floatingTooltip.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(floatingTooltip);
+
+    let tooltipHideTimer = null;
+    let activeTooltipTarget = null;
+
+    const positionTooltip = (target) => {
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        const tipRect = floatingTooltip.getBoundingClientRect();
+        const pad = 10;
+        let top = rect.top - tipRect.height - 9;
+        let placement = 'top';
+        if (top < pad) {
+            top = rect.bottom + 9;
+            placement = 'bottom';
+        }
+        let left = rect.left + (rect.width / 2) - (tipRect.width / 2);
+        left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+        floatingTooltip.dataset.placement = placement;
+        floatingTooltip.style.top = `${Math.round(top)}px`;
+        floatingTooltip.style.left = `${Math.round(left)}px`;
+    };
+
+    const showTooltip = (target, autoHideMs = 0) => {
+        const text = target?.getAttribute('data-tooltip');
+        if (!text) return;
+        if (tooltipHideTimer) {
+            clearTimeout(tooltipHideTimer);
+            tooltipHideTimer = null;
+        }
+        activeTooltipTarget = target;
+        floatingTooltip.textContent = text;
+        floatingTooltip.classList.add('is-visible');
+        floatingTooltip.setAttribute('aria-hidden', 'false');
+        positionTooltip(target);
+
+        if (autoHideMs > 0) {
+            tooltipHideTimer = setTimeout(() => hideTooltip(), autoHideMs);
+        }
+    };
+
+    const hideTooltip = () => {
+        if (tooltipHideTimer) {
+            clearTimeout(tooltipHideTimer);
+            tooltipHideTimer = null;
+        }
+        activeTooltipTarget = null;
+        floatingTooltip.classList.remove('is-visible');
+        floatingTooltip.setAttribute('aria-hidden', 'true');
+    };
+
+    document.addEventListener('mouseover', (e) => {
+        const el = e.target.closest('.cat-action-icon-btn[data-tooltip]');
+        if (el) {
+            showTooltip(el);
+        }
+    });
+
+    document.addEventListener('mouseout', (e) => {
+        const el = e.target.closest('.cat-action-icon-btn[data-tooltip]');
+        if (el && (!e.relatedTarget || !el.contains(e.relatedTarget))) {
+            hideTooltip();
+        }
+    });
+
+    document.addEventListener('focusin', (e) => {
+        const el = e.target.closest('.cat-action-icon-btn[data-tooltip]');
+        if (el) showTooltip(el);
+    });
+
+    document.addEventListener('focusout', (e) => {
+        if (e.target.closest('.cat-action-icon-btn[data-tooltip]')) {
+            hideTooltip();
+        }
+    });
+
+    document.addEventListener('click', (e) => {
+        const disabledEl = e.target.closest('.cat-action-delete-disabled[data-tooltip]');
+        if (disabledEl) {
+            e.preventDefault();
+            showTooltip(disabledEl, 3200);
+            return;
+        }
+        if (activeTooltipTarget && !e.target.closest('.cat-action-icon-btn[data-tooltip]')) {
+            hideTooltip();
+        }
+    });
+
+    window.addEventListener('scroll', hideTooltip, true);
+    window.addEventListener('resize', hideTooltip);
+
     // --- Navegación de pestañas ---
     tabBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
             const target = btn.dataset.tab;
-            tabBtns.forEach((b) => b.classList.toggle('active', b.dataset.tab === target));
+            hideTooltip();
+            tabBtns.forEach((b) => {
+                const isActive = b.dataset.tab === target;
+                b.classList.toggle('active', isActive);
+                b.setAttribute('aria-selected', isActive ? 'true' : 'false');
+            });
             document.querySelectorAll('.cat-tab-panel').forEach((p) => {
                 p.classList.toggle('active', p.id === `panel-tab-${target}`);
             });
+            if (headerIcon) {
+                if (target === 'procesos' && icons.tabProcesos) {
+                    headerIcon.src = icons.tabProcesos;
+                    headerIcon.alt = 'Catálogo de Procesos';
+                } else if (icons.tabClases) {
+                    headerIcon.src = icons.tabClases;
+                    headerIcon.alt = 'Catálogo de Clases';
+                }
+            }
             if (btnNuevaClase) btnNuevaClase.style.display = target === 'clases' ? '' : 'none';
             if (btnNuevoProceso) btnNuevoProceso.style.display = target === 'procesos' ? '' : 'none';
         });
@@ -154,27 +266,31 @@ document.addEventListener('DOMContentLoaded', () => {
             const toggleTitle = c.activo ? 'Desactivar clase' : 'Reactivar clase';
             const toggleClass = c.activo ? 'cat-action-inactivate' : 'cat-action-activate';
             const toggleIcon = c.activo ? icons.inactivate : icons.activate;
+            const linksLabel = c.links_count === 1
+                ? '1 registro en O.T.'
+                : `${c.links_count} registros en O.T.`;
+            const deleteDisabledTip = `La clase no se puede eliminar ya que está asociada a ${linksLabel}.`;
             const deleteBtnHtml = c.can_delete
-                ? `<button type="button" class="cat-action-icon-btn cat-action-delete" data-action="delete-clase" data-id="${c.id}" title="Eliminar clase" data-tooltip="Eliminar clase" aria-label="Eliminar clase"><img src="${icons.delete}" alt="Eliminar"></button>`
-                : '';
+                ? `<button type="button" class="cat-action-icon-btn cat-action-delete" data-action="delete-clase" data-id="${c.id}" data-tooltip="Eliminar clase" aria-label="Eliminar clase"><img src="${icons.delete}" alt="Eliminar"></button>`
+                : `<span class="cat-action-icon-btn cat-action-delete-disabled" role="button" tabindex="0" aria-disabled="true" data-tooltip="${escapeHtml(deleteDisabledTip)}" aria-label="${escapeHtml(deleteDisabledTip)}"><img src="${icons.deleteDisabled || icons.delete}" alt="Eliminación bloqueada"></span>`;
 
             return `
                 <tr>
-                    <td><span class="cat-order-pill">${c.orden}</span></td>
-                    <td>
+                    <td data-label="#"><span class="cat-order-pill">${c.orden}</span></td>
+                    <td data-label="Nombre de Clase">
                         <div class="cat-name-cell">
                             <span class="cat-name-main">${escapeHtml(c.nombre)}</span>
                             ${metaTags.length ? `<div class="cat-name-meta">${metaTags.join('')}</div>` : ''}
                         </div>
                     </td>
-                    <td><strong>${escapeHtml(c.prefijo || '—')}</strong></td>
-                    <td>${procsHtml}</td>
-                    <td><span class="cat-links-pill ${c.links_count > 0 ? 'has-links' : ''}">${c.links_count}</span></td>
-                    <td><span class="cat-status-badge ${c.activo ? 'active' : 'inactive'}">${c.activo ? 'Activa' : 'Inactiva'}</span></td>
-                    <td>
+                    <td data-label="Prefijo"><strong>${escapeHtml(c.prefijo || '—')}</strong></td>
+                    <td data-label="Procesos de Plantilla">${procsHtml}</td>
+                    <td data-label="Vínculos OT"><span class="cat-links-pill ${c.links_count > 0 ? 'has-links' : ''}">${c.links_count}</span></td>
+                    <td data-label="Estado"><span class="cat-status-badge ${c.activo ? 'active' : 'inactive'}">${c.activo ? 'Activa' : 'Inactiva'}</span></td>
+                    <td data-label="Acciones">
                         <div class="cat-actions-cell">
-                            <button type="button" class="cat-action-icon-btn cat-action-edit" data-action="edit-clase" data-id="${c.id}" title="Editar clase" data-tooltip="Editar clase" aria-label="Editar clase"><img src="${icons.edit}" alt="Editar"></button>
-                            <button type="button" class="cat-action-icon-btn ${toggleClass}" data-action="toggle-clase" data-id="${c.id}" title="${toggleTitle}" data-tooltip="${toggleTitle}" aria-label="${toggleTitle}"><img src="${toggleIcon}" alt="${toggleTitle}"></button>
+                            <button type="button" class="cat-action-icon-btn cat-action-edit" data-action="edit-clase" data-id="${c.id}" data-tooltip="Editar clase" aria-label="Editar clase"><img src="${icons.edit}" alt="Editar"></button>
+                            <button type="button" class="cat-action-icon-btn ${toggleClass}" data-action="toggle-clase" data-id="${c.id}" data-tooltip="${toggleTitle}" aria-label="${toggleTitle}"><img src="${toggleIcon}" alt="${toggleTitle}"></button>
                             ${deleteBtnHtml}
                         </div>
                     </td>
@@ -222,22 +338,39 @@ document.addEventListener('DOMContentLoaded', () => {
             const toggleTitle = p.activo ? 'Desactivar proceso' : 'Reactivar proceso';
             const toggleClass = p.activo ? 'cat-action-inactivate' : 'cat-action-activate';
             const toggleIcon = p.activo ? icons.inactivate : icons.activate;
+            const buildProcesoDisabledTip = () => {
+                const otUses = Math.max(0, (Number(p.links_count) || 0) - (Number(p.clases_count) || 0));
+                const assocs = [];
+                if (p.clases_count > 0) {
+                    assocs.push(p.clases_count === 1 ? '1 clase de plantilla' : `${p.clases_count} clases de plantilla`);
+                }
+                if (otUses > 0) {
+                    assocs.push(otUses === 1 ? '1 registro en O.T.' : `${otUses} registros en O.T.`);
+                }
+                if (p.es_nativo) {
+                    return assocs.length > 0
+                        ? `El proceso no se puede eliminar ya que es nativo del sistema y está asociado a ${assocs.join(' y ')}.`
+                        : 'El proceso no se puede eliminar ya que es un proceso nativo del sistema.';
+                }
+                return `El proceso no se puede eliminar ya que está asociado a ${assocs.join(' y ') || 'registros activos'}.`;
+            };
+            const procDeleteDisabledTip = p.can_delete ? '' : buildProcesoDisabledTip();
             const deleteBtnHtml = p.can_delete
-                ? `<button type="button" class="cat-action-icon-btn cat-action-delete" data-action="delete-proceso" data-id="${p.id}" title="Eliminar proceso" data-tooltip="Eliminar proceso" aria-label="Eliminar proceso"><img src="${icons.delete}" alt="Eliminar"></button>`
-                : '';
+                ? `<button type="button" class="cat-action-icon-btn cat-action-delete" data-action="delete-proceso" data-id="${p.id}" data-tooltip="Eliminar proceso" aria-label="Eliminar proceso"><img src="${icons.delete}" alt="Eliminar"></button>`
+                : `<span class="cat-action-icon-btn cat-action-delete-disabled" role="button" tabindex="0" aria-disabled="true" data-tooltip="${escapeHtml(procDeleteDisabledTip)}" aria-label="${escapeHtml(procDeleteDisabledTip)}"><img src="${icons.deleteDisabled || icons.delete}" alt="Eliminación bloqueada"></span>`;
 
             return `
                 <tr>
-                    <td><span class="cat-order-pill">${p.orden_secuencia}</span></td>
-                    <td><strong>${escapeHtml(p.nombre_display)}</strong></td>
-                    <td><code>${escapeHtml(p.clave_columna)}</code></td>
-                    <td>${tipoTag}</td>
-                    <td><span class="cat-links-pill ${p.links_count > 0 ? 'has-links' : ''}">${p.clases_count} / ${p.links_count}</span></td>
-                    <td><span class="cat-status-badge ${p.activo ? 'active' : 'inactive'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
-                    <td>
+                    <td data-label="Orden"><span class="cat-order-pill">${p.orden_secuencia}</span></td>
+                    <td data-label="Nombre del Proceso"><strong>${escapeHtml(p.nombre_display)}</strong></td>
+                    <td data-label="Clave Técnica"><code>${escapeHtml(p.clave_columna)}</code></td>
+                    <td data-label="Tipo">${tipoTag}</td>
+                    <td data-label="Clases / Uso"><span class="cat-links-pill ${p.links_count > 0 ? 'has-links' : ''}">${p.clases_count} / ${p.links_count}</span></td>
+                    <td data-label="Estado"><span class="cat-status-badge ${p.activo ? 'active' : 'inactive'}">${p.activo ? 'Activo' : 'Inactivo'}</span></td>
+                    <td data-label="Acciones">
                         <div class="cat-actions-cell">
-                            <button type="button" class="cat-action-icon-btn cat-action-edit" data-action="edit-proceso" data-id="${p.id}" title="Editar proceso" data-tooltip="Editar proceso" aria-label="Editar proceso"><img src="${icons.edit}" alt="Editar"></button>
-                            <button type="button" class="cat-action-icon-btn ${toggleClass}" data-action="toggle-proceso" data-id="${p.id}" title="${toggleTitle}" data-tooltip="${toggleTitle}" aria-label="${toggleTitle}"><img src="${toggleIcon}" alt="${toggleTitle}"></button>
+                            <button type="button" class="cat-action-icon-btn cat-action-edit" data-action="edit-proceso" data-id="${p.id}" data-tooltip="Editar proceso" aria-label="Editar proceso"><img src="${icons.edit}" alt="Editar"></button>
+                            <button type="button" class="cat-action-icon-btn ${toggleClass}" data-action="toggle-proceso" data-id="${p.id}" data-tooltip="${toggleTitle}" aria-label="${toggleTitle}"><img src="${toggleIcon}" alt="${toggleTitle}"></button>
                             ${deleteBtnHtml}
                         </div>
                     </td>

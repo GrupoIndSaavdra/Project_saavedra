@@ -1,6 +1,7 @@
 document.addEventListener("DOMContentLoaded", () => {
     const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
     const routes = window.materialesRoutes || {};
+    const icons = window.materialesIcons || {};
     let materiales = Array.isArray(window.materialesData) ? [...window.materialesData] : [];
 
     // Elementos de filtros y tabla
@@ -13,7 +14,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const activeBadge = document.getElementById("mat-active-badge");
     const resultsBadge = document.getElementById("mat-results-badge");
 
-    // Elementos del modal
+    // Elementos del modal Alta / Edición
     const btnNuevo = document.getElementById("btn-nuevo-material");
     const modalOverlay = document.getElementById("mat-modal-overlay");
     const modalTitle = document.getElementById("mat-modal-title");
@@ -32,6 +33,31 @@ document.addEventListener("DOMContentLoaded", () => {
     const usageWarningCount = document.getElementById("mat-usage-warning-count");
     const loadingOverlay = document.getElementById("mat-loading-overlay");
 
+    // Elementos de archivo de composición química en modal
+    const inputComposicion = document.getElementById("mat-composicion");
+    const inputEliminarComposicion = document.getElementById("mat-eliminar-composicion");
+    const currentFileBox = document.getElementById("mat-current-file-box");
+    const currentFileIcon = document.getElementById("mat-current-file-icon");
+    const currentFileName = document.getElementById("mat-current-file-name");
+    const btnPreviewCurrentFile = document.getElementById("btn-preview-current-file");
+    const btnRemoveCurrentFile = document.getElementById("btn-remove-current-file");
+
+    // Elementos del modal Visor
+    const viewerOverlay = document.getElementById("mat-viewer-overlay");
+    const viewerTitle = document.getElementById("mat-viewer-title");
+    const viewerSubtitle = document.getElementById("mat-viewer-subtitle");
+    const btnViewerDownload = document.getElementById("btn-viewer-download");
+    const btnCloseViewer = document.getElementById("btn-close-viewer");
+    const viewerLoading = document.getElementById("mat-viewer-loading");
+    const viewerPdf = document.getElementById("mat-viewer-pdf");
+    const viewerImgWrap = document.getElementById("mat-viewer-img-wrap");
+    const viewerImg = document.getElementById("mat-viewer-img");
+
+    let currentEditingMaterial = null;
+
+    const MAX_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
+    const ALLOWED_EXTENSIONS = ["pdf", "jpg", "jpeg", "png", "webp"];
+
     const escapeHtml = (value) => {
         return String(value ?? "")
             .replace(/&/g, "&amp;")
@@ -45,6 +71,77 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!loadingOverlay) return;
         loadingOverlay.hidden = !visible;
     };
+
+    const syncBodyModalState = () => {
+        const anyOpen = (modalOverlay && !modalOverlay.hidden) || (viewerOverlay && !viewerOverlay.hidden);
+        document.body.classList.toggle("mat-modal-open", Boolean(anyOpen));
+    };
+
+    // ── Tooltip flotante inteligente (mismo patrón que Catálogo de Clases) ───
+    const floatingTooltip = document.createElement("div");
+    floatingTooltip.className = "mat-floating-tooltip";
+    floatingTooltip.setAttribute("role", "tooltip");
+    floatingTooltip.setAttribute("aria-hidden", "true");
+    document.body.appendChild(floatingTooltip);
+
+    const positionTooltip = (target) => {
+        if (!target) return;
+        const rect = target.getBoundingClientRect();
+        const tipRect = floatingTooltip.getBoundingClientRect();
+        const pad = 10;
+        let top = rect.top - tipRect.height - 9;
+        let placement = "top";
+        if (top < pad) {
+            top = rect.bottom + 9;
+            placement = "bottom";
+        }
+        let left = rect.left + (rect.width / 2) - (tipRect.width / 2);
+        left = Math.max(pad, Math.min(window.innerWidth - tipRect.width - pad, left));
+
+        floatingTooltip.dataset.placement = placement;
+        floatingTooltip.style.top = `${Math.round(top)}px`;
+        floatingTooltip.style.left = `${Math.round(left)}px`;
+    };
+
+    const showTooltip = (target) => {
+        const text = target?.getAttribute("data-tooltip");
+        if (!text) return;
+        floatingTooltip.textContent = text;
+        floatingTooltip.classList.add("is-visible");
+        floatingTooltip.setAttribute("aria-hidden", "false");
+        positionTooltip(target);
+    };
+
+    const hideTooltip = () => {
+        floatingTooltip.classList.remove("is-visible");
+        floatingTooltip.setAttribute("aria-hidden", "true");
+    };
+
+    document.addEventListener("mouseover", (e) => {
+        const el = e.target.closest(".mat-action-icon-btn[data-tooltip]");
+        if (el) showTooltip(el);
+    });
+
+    document.addEventListener("mouseout", (e) => {
+        const el = e.target.closest(".mat-action-icon-btn[data-tooltip]");
+        if (el && (!e.relatedTarget || !el.contains(e.relatedTarget))) {
+            hideTooltip();
+        }
+    });
+
+    document.addEventListener("focusin", (e) => {
+        const el = e.target.closest(".mat-action-icon-btn[data-tooltip]");
+        if (el) showTooltip(el);
+    });
+
+    document.addEventListener("focusout", (e) => {
+        if (e.target.closest(".mat-action-icon-btn[data-tooltip]")) {
+            hideTooltip();
+        }
+    });
+
+    window.addEventListener("scroll", hideTooltip, true);
+    window.addEventListener("resize", hideTooltip);
 
     const syncGlobalCatalog = () => {
         window.materialesData = materiales;
@@ -112,7 +209,7 @@ document.addEventListener("DOMContentLoaded", () => {
             if (compraVal && (item.compra || "") !== compraVal) return false;
 
             if (query) {
-                const haystack = `${item.nombre || ""} ${item.descripcion || ""} ${item.uso || ""} ${item.compra || ""}`.toLowerCase();
+                const haystack = `${item.nombre || ""} ${item.descripcion || ""} ${item.uso || ""} ${item.compra || ""} ${item.composicion_nombre || ""}`.toLowerCase();
                 if (!haystack.includes(query)) return false;
             }
             return true;
@@ -135,7 +232,7 @@ document.addEventListener("DOMContentLoaded", () => {
         if (filtered.length === 0) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="7" class="mat-empty-cell">
+                    <td colspan="8" class="mat-empty-cell">
                         No se encontraron materiales con los filtros seleccionados.
                     </td>
                 </tr>
@@ -154,8 +251,27 @@ document.addEventListener("DOMContentLoaded", () => {
                     ? `<span class="mat-badge ${getCompraBadgeClass(mat.compra)}">${compraText}</span>`
                     : `<span class="mat-badge mat-badge-neutral">-</span>`;
 
-                const toggleBtnClass = mat.activo ? "btns danger mat-row-btn" : "btns mat-row-btn";
-                const toggleLabel = mat.activo ? "Desactivar" : "Reactivar";
+                let composicionCell = `<span class="mat-badge mat-badge-neutral">Sin archivo</span>`;
+                if (mat.has_composicion) {
+                    const isPdf = mat.composicion_tipo === "pdf";
+                    const iconSrc = isPdf ? (icons.pdf || "") : (icons.image || "");
+                    const btnLabel = isPdf ? "Ver PDF" : "Ver Imagen";
+                    const tooltip = escapeHtml(mat.composicion_nombre || btnLabel);
+                    const iconHtml = iconSrc
+                        ? `<img src="${escapeHtml(iconSrc)}" alt="" class="mat-file-mini-icon">`
+                        : "";
+                    composicionCell = `
+                        <button type="button" class="btns blue mat-row-btn mat-file-btn btn-mat-view" data-id="${mat.id}" title="${tooltip}">
+                            ${iconHtml}
+                            <span>${btnLabel}</span>
+                        </button>
+                    `;
+                }
+
+                const toggleClass = mat.activo ? "mat-action-inactivate" : "mat-action-activate";
+                const toggleTooltip = mat.activo ? "Desactivar material" : "Reactivar material";
+                const toggleIcon = mat.activo ? (icons.inactivate || "") : (icons.activate || "");
+                const editIcon = icons.edit || "";
                 const usageCount = Number(mat.usage_count || 0);
 
                 return `
@@ -164,17 +280,18 @@ document.addEventListener("DOMContentLoaded", () => {
                         <td class="mat-desc-cell">${escapeHtml(mat.descripcion || "-")}</td>
                         <td>${escapeHtml(mat.uso || "-")}</td>
                         <td>${compraBadge}</td>
+                        <td class="mat-text-center">${composicionCell}</td>
                         <td class="mat-text-center">${statusBadge}</td>
                         <td class="mat-text-center">
                             <span class="mat-usage-pill" title="Clases de O.T. registradas con este material">${usageCount}</span>
                         </td>
                         <td class="mat-text-center">
                             <div class="mat-actions-group">
-                                <button type="button" class="btns blue mat-row-btn btn-mat-edit" data-id="${mat.id}">
-                                    Editar
+                                <button type="button" class="mat-action-icon-btn mat-action-edit btn-mat-edit" data-id="${mat.id}" data-tooltip="Editar material" aria-label="Editar material">
+                                    <img src="${escapeHtml(editIcon)}" alt="Editar">
                                 </button>
-                                <button type="button" class="${toggleBtnClass} btn-mat-toggle" data-id="${mat.id}">
-                                    ${toggleLabel}
+                                <button type="button" class="mat-action-icon-btn ${toggleClass} btn-mat-toggle" data-id="${mat.id}" data-tooltip="${toggleTooltip}" aria-label="${toggleTooltip}">
+                                    <img src="${escapeHtml(toggleIcon)}" alt="${toggleTooltip}">
                                 </button>
                             </div>
                         </td>
@@ -184,9 +301,21 @@ document.addEventListener("DOMContentLoaded", () => {
             .join("");
     };
 
+    const setRemoveFileState = (marked) => {
+        if (!inputEliminarComposicion || !currentFileBox || !btnRemoveCurrentFile) return;
+        inputEliminarComposicion.value = marked ? "1" : "0";
+        currentFileBox.classList.toggle("is-marked-delete", marked);
+        btnRemoveCurrentFile.textContent = marked ? "Conservar" : "Quitar";
+        btnRemoveCurrentFile.classList.toggle("danger", !marked);
+        btnRemoveCurrentFile.classList.toggle("blue", marked);
+    };
+
     const openModal = (material = null) => {
         if (!modalOverlay || !form) return;
+        hideTooltip();
         form.reset();
+        currentEditingMaterial = material;
+        setRemoveFileState(false);
 
         if (material) {
             modalTitle.textContent = "Modificar Material";
@@ -203,16 +332,32 @@ document.addEventListener("DOMContentLoaded", () => {
                 usageWarning.hidden = usage <= 0;
                 usageWarningCount.textContent = String(usage);
             }
+
+            if (currentFileBox && material.has_composicion) {
+                currentFileBox.hidden = false;
+                if (currentFileName) {
+                    currentFileName.textContent = material.composicion_nombre || "Archivo adjunto";
+                    currentFileName.title = material.composicion_nombre || "";
+                }
+                if (currentFileIcon) {
+                    currentFileIcon.src = material.composicion_tipo === "pdf"
+                        ? (icons.pdf || currentFileIcon.src)
+                        : (icons.image || currentFileIcon.src);
+                }
+            } else if (currentFileBox) {
+                currentFileBox.hidden = true;
+            }
         } else {
             modalTitle.textContent = "Nuevo Material";
             btnSubmitModal.textContent = "Guardar Material";
             inputId.value = "";
             if (usageWarning) usageWarning.hidden = true;
+            if (currentFileBox) currentFileBox.hidden = true;
         }
 
         modalOverlay.hidden = false;
         modalOverlay.setAttribute("aria-hidden", "false");
-        document.body.classList.add("mat-modal-open");
+        syncBodyModalState();
         requestAnimationFrame(() => {
             inputNombre?.focus({ preventScroll: true });
         });
@@ -222,7 +367,77 @@ document.addEventListener("DOMContentLoaded", () => {
         if (!modalOverlay) return;
         modalOverlay.hidden = true;
         modalOverlay.setAttribute("aria-hidden", "true");
-        document.body.classList.remove("mat-modal-open");
+        currentEditingMaterial = null;
+        syncBodyModalState();
+    };
+
+    // ── Modal Visor de Composición Química (PDF / Imagen) ─────────────────────
+    const openViewer = (material) => {
+        if (!viewerOverlay || !material || !material.has_composicion) return;
+
+        const baseUrl = material.composicion_url || buildRouteWithId(routes.composicionTemplate, material.id);
+        const cacheBustedUrl = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}t=${Date.now()}`;
+        const downloadUrl = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}download=1`;
+
+        if (viewerTitle) viewerTitle.textContent = `Composición Química — ${material.nombre}`;
+        if (viewerSubtitle) viewerSubtitle.textContent = material.composicion_nombre || "";
+        if (btnViewerDownload) {
+            btnViewerDownload.href = downloadUrl;
+            btnViewerDownload.setAttribute("download", material.composicion_nombre || "composicion");
+        }
+
+        if (viewerPdf) {
+            viewerPdf.hidden = true;
+            viewerPdf.src = "about:blank";
+        }
+        if (viewerImgWrap) viewerImgWrap.hidden = true;
+        if (viewerImg) viewerImg.src = "";
+        if (viewerLoading) viewerLoading.hidden = false;
+
+        viewerOverlay.hidden = false;
+        viewerOverlay.setAttribute("aria-hidden", "false");
+        syncBodyModalState();
+
+        if (material.composicion_tipo === "pdf") {
+            if (viewerPdf) {
+                viewerPdf.onload = () => {
+                    if (viewerLoading) viewerLoading.hidden = true;
+                };
+                viewerPdf.src = cacheBustedUrl;
+                viewerPdf.hidden = false;
+            }
+        } else {
+            if (viewerImg && viewerImgWrap) {
+                viewerImg.onload = () => {
+                    if (viewerLoading) viewerLoading.hidden = true;
+                };
+                viewerImg.onerror = () => {
+                    if (viewerLoading) viewerLoading.hidden = true;
+                    window.gisToast?.("No se pudo cargar la imagen de composición química.", "error");
+                };
+                viewerImg.src = cacheBustedUrl;
+                viewerImgWrap.hidden = false;
+            }
+        }
+    };
+
+    const closeViewer = () => {
+        if (!viewerOverlay) return;
+        viewerOverlay.hidden = true;
+        viewerOverlay.setAttribute("aria-hidden", "true");
+        if (viewerPdf) {
+            viewerPdf.onload = null;
+            viewerPdf.src = "about:blank";
+            viewerPdf.hidden = true;
+        }
+        if (viewerImg) {
+            viewerImg.onload = null;
+            viewerImg.onerror = null;
+            viewerImg.src = "";
+        }
+        if (viewerImgWrap) viewerImgWrap.hidden = true;
+        if (viewerLoading) viewerLoading.hidden = true;
+        syncBodyModalState();
     };
 
     // Eventos de filtros (con debounce en búsqueda para fluidez)
@@ -243,22 +458,66 @@ document.addEventListener("DOMContentLoaded", () => {
         renderTable();
     });
 
-    // Eventos de modal
+    // Eventos de archivo en modal Alta / Edición
+    btnPreviewCurrentFile?.addEventListener("click", () => {
+        if (currentEditingMaterial && currentEditingMaterial.has_composicion) {
+            openViewer(currentEditingMaterial);
+        }
+    });
+
+    btnRemoveCurrentFile?.addEventListener("click", () => {
+        const currentlyMarked = inputEliminarComposicion?.value === "1";
+        setRemoveFileState(!currentlyMarked);
+        if (!currentlyMarked && inputComposicion) {
+            inputComposicion.value = "";
+        }
+    });
+
+    inputComposicion?.addEventListener("change", () => {
+        const file = inputComposicion.files?.[0];
+        if (!file) return;
+
+        const ext = (file.name.split(".").pop() || "").toLowerCase();
+        if (!ALLOWED_EXTENSIONS.includes(ext)) {
+            window.gisToast?.("Solo se permiten archivos PDF, JPG, JPEG, PNG o WEBP.", "warning");
+            inputComposicion.value = "";
+            return;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+            window.gisToast?.("El archivo supera el límite máximo permitido de 10 MB.", "warning");
+            inputComposicion.value = "";
+            return;
+        }
+        // Si seleccionó archivo nuevo, cancelar marca de eliminación
+        setRemoveFileState(false);
+    });
+
+    // Eventos de modales
     btnNuevo?.addEventListener("click", () => openModal(null));
     btnCloseModal?.addEventListener("click", closeModal);
     btnCancelModal?.addEventListener("click", closeModal);
+    btnCloseViewer?.addEventListener("click", closeViewer);
 
     modalOverlay?.addEventListener("click", (e) => {
         if (e.target === modalOverlay) closeModal();
     });
 
+    viewerOverlay?.addEventListener("click", (e) => {
+        if (e.target === viewerOverlay) closeViewer();
+    });
+
     document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && modalOverlay && !modalOverlay.hidden) {
+        if (e.key !== "Escape") return;
+        if (viewerOverlay && !viewerOverlay.hidden) {
+            closeViewer();
+            return;
+        }
+        if (modalOverlay && !modalOverlay.hidden) {
             closeModal();
         }
     });
 
-    // Envío de Alta / Modificación
+    // Envío de Alta / Modificación con FormData (soporta archivo opcional PDF/Imagen)
     form?.addEventListener("submit", async (e) => {
         e.preventDefault();
 
@@ -267,6 +526,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const uso = (inputUso?.value || "").trim();
         const compra = (selectCompra?.value || "").trim();
         const editId = (inputId?.value || "").trim();
+        const selectedFile = inputComposicion?.files?.[0] || null;
+        const eliminarComposicion = inputEliminarComposicion?.value === "1";
 
         if (!nombre) {
             window.gisToast?.("El nombre o grado del material es obligatorio.", "warning");
@@ -274,9 +535,20 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
         }
 
+        if (selectedFile) {
+            const ext = (selectedFile.name.split(".").pop() || "").toLowerCase();
+            if (!ALLOWED_EXTENSIONS.includes(ext)) {
+                window.gisToast?.("Solo se permiten archivos PDF, JPG, JPEG, PNG o WEBP.", "warning");
+                return;
+            }
+            if (selectedFile.size > MAX_FILE_BYTES) {
+                window.gisToast?.("El archivo supera el límite máximo permitido de 10 MB.", "warning");
+                return;
+            }
+        }
+
         const isEdit = editId !== "";
         const url = isEdit ? buildRouteWithId(routes.updateTemplate, editId) : routes.store;
-        const method = isEdit ? "PUT" : "POST";
 
         // Confirmación de fricción positiva si se renombra un material ya usado en O.T.s
         if (isEdit) {
@@ -293,18 +565,32 @@ document.addEventListener("DOMContentLoaded", () => {
             }
         }
 
+        const formData = new FormData();
+        formData.append("nombre", nombre);
+        formData.append("descripcion", descripcion);
+        formData.append("uso", uso);
+        formData.append("compra", compra);
+        if (isEdit) {
+            formData.append("_method", "PUT");
+            if (eliminarComposicion && !selectedFile) {
+                formData.append("eliminar_composicion", "1");
+            }
+        }
+        if (selectedFile) {
+            formData.append("composicion_archivo", selectedFile);
+        }
+
         setLoading(true);
         btnSubmitModal.disabled = true;
 
         try {
             const response = await fetch(url, {
-                method,
+                method: "POST",
                 headers: {
-                    "Content-Type": "application/json",
                     "Accept": "application/json",
                     "X-CSRF-TOKEN": csrfToken,
                 },
-                body: JSON.stringify({ nombre, descripcion, uso, compra }),
+                body: formData,
             });
 
             const data = await response.json().catch(() => ({}));
@@ -337,8 +623,16 @@ document.addEventListener("DOMContentLoaded", () => {
         }
     });
 
-    // Delegación de eventos en la tabla (Editar / Desactivar / Reactivar)
+    // Delegación de eventos en la tabla (Ver Composición / Editar / Desactivar / Reactivar)
     tbody?.addEventListener("click", async (e) => {
+        const viewBtn = e.target.closest(".btn-mat-view");
+        if (viewBtn) {
+            const id = viewBtn.dataset.id;
+            const mat = materiales.find((m) => String(m.id) === String(id));
+            if (mat) openViewer(mat);
+            return;
+        }
+
         const editBtn = e.target.closest(".btn-mat-edit");
         if (editBtn) {
             const id = editBtn.dataset.id;
@@ -349,6 +643,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const toggleBtn = e.target.closest(".btn-mat-toggle");
         if (toggleBtn) {
+            hideTooltip();
             const id = toggleBtn.dataset.id;
             const mat = materiales.find((m) => String(m.id) === String(id));
             if (!mat) return;

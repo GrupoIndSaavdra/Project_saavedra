@@ -96,14 +96,14 @@ class RDimensional extends Model
             }
         }
 
+        if (str_contains($norm, 'FONDO')) {
+            return 'fondo';
+        }
         if (str_contains($norm, 'BOMBILLO')) {
             return 'bombillo';
         }
         if (str_contains($norm, 'MOLDE')) {
             return 'molde';
-        }
-        if (str_contains($norm, 'FONDO')) {
-            return 'fondo';
         }
         if (str_contains($norm, 'EMBUDO')) {
             return 'embudo';
@@ -116,11 +116,58 @@ class RDimensional extends Model
     }
 
     /**
+     * Resuelve el código oficial de formato SGC según la clase de pieza.
+     */
+    public static function resolverCodigoFormato(?string $clase): string
+    {
+        $raw = mb_strtoupper(trim((string) $clase), 'UTF-8');
+        $norm = strtr($raw, [
+            'Á' => 'A', 'É' => 'E', 'Í' => 'I', 'Ó' => 'O', 'Ú' => 'U', 'Ü' => 'U',
+        ]);
+        $norm = trim((string) preg_replace('/^\d+\s*[-_.]?\s*/', '', $norm));
+
+        if ($norm === '') {
+            return 'N/A';
+        }
+
+        foreach (['PLATO', 'GAUGE', 'BASE PARA', 'TIP PARA', 'PORTA', 'ANILLO', 'PISTON', 'CANDADO'] as $excluir) {
+            if (str_contains($norm, $excluir)) {
+                return 'N/A';
+            }
+        }
+
+        if (str_contains($norm, 'FONDO')) {
+            return 'F-CAL-IPF';
+        }
+        if (str_contains($norm, 'BOMBILLO')) {
+            return 'F-CAL-RIB';
+        }
+        if (str_contains($norm, 'MOLDE')) {
+            return 'F-CAL-RIM';
+        }
+        if (str_contains($norm, 'OBTURADOR') || str_contains($norm, 'EMBUDO')) {
+            return 'F-CAL-IOE';
+        }
+        if (str_contains($norm, 'CORONA')) {
+            return 'F-CAL-IPC';
+        }
+        if (str_contains($norm, 'GUIA VIAJERA')) {
+            return 'F-CAL-IGV';
+        }
+        if (str_contains($norm, 'ENFRIADOR') || str_contains($norm, 'PIPETA')) {
+            return 'F-CAL-IEP';
+        }
+
+        return 'N/A';
+    }
+
+    /**
      * Devuelve la configuración del diagrama técnico (imagen, título, código y leyenda) para una clase.
      */
     public static function diagramaConfig(?string $clase): array
     {
         $type = self::resolverTipoDiagrama($clase);
+        $codigoFormato = self::resolverCodigoFormato($clase);
         $cleanTitle = trim((string) preg_replace('/^\d+\s*[-_.]?\s*/', '', mb_strtoupper(trim((string) $clase), 'UTF-8')));
 
         return match ($type) {
@@ -129,7 +176,7 @@ class RDimensional extends Model
                 'has_diagram' => true,
                 'title' => 'BOMBILLO',
                 'image_rel' => 'images/calidad/BOMBILLO_REPORTEDIMENSIONAL.jpg',
-                'codigo_formato' => '4CAL-02',
+                'codigo_formato' => $codigoFormato,
                 'legend' => [
                     ['key' => 'A',       'desc' => 'Ajuste de Cono'],
                     ['key' => 'B1 / B2', 'desc' => 'Conexión L.P. / 90°'],
@@ -147,7 +194,7 @@ class RDimensional extends Model
                 'has_diagram' => true,
                 'title' => 'MOLDE',
                 'image_rel' => 'images/calidad/molde_reporte_dimensional.jpg',
-                'codigo_formato' => '4CAL-04',
+                'codigo_formato' => $codigoFormato,
                 'legend' => [
                     ['key' => 'A1 / A2', 'desc' => 'Boca L.P. / Boca 90°'],
                     ['key' => 'V',       'desc' => 'Volumen'],
@@ -166,7 +213,7 @@ class RDimensional extends Model
                 'has_diagram' => true,
                 'title' => 'FONDO',
                 'image_rel' => 'images/calidad/fondo_reporte_dimensional.jpg',
-                'codigo_formato' => '4CAL-02',
+                'codigo_formato' => $codigoFormato,
                 'legend' => [
                     ['key' => 'A / A1',  'desc' => 'Diám. Conexión Fondo Plano'],
                     ['key' => 'A2',      'desc' => 'Diám. Conexión Fondo Angular'],
@@ -184,7 +231,7 @@ class RDimensional extends Model
                 'has_diagram' => true,
                 'title' => 'EMBUDO',
                 'image_rel' => 'images/calidad/embudo_reporte_dimensional.jpg',
-                'codigo_formato' => '4CAL-02',
+                'codigo_formato' => $codigoFormato,
                 'legend' => [
                     ['key' => 'A / C', 'desc' => 'Diámetro Inferior / Exterior Base'],
                     ['key' => 'B / E', 'desc' => 'Altura Total / Altura Escalonada'],
@@ -197,7 +244,7 @@ class RDimensional extends Model
                 'has_diagram' => true,
                 'title' => 'OBTURADOR',
                 'image_rel' => 'images/calidad/obturador_reporte_dimensional.jpg',
-                'codigo_formato' => '4CAL-02',
+                'codigo_formato' => $codigoFormato,
                 'legend' => [
                     ['key' => 'A / C', 'desc' => 'Medida Base Interior / Exterior'],
                     ['key' => 'B / D', 'desc' => 'Altura Total / Altura Chaflán'],
@@ -210,7 +257,7 @@ class RDimensional extends Model
                 'has_diagram' => false,
                 'title' => $cleanTitle !== '' ? $cleanTitle : 'SIN DIAGRAMA',
                 'image_rel' => null,
-                'codigo_formato' => '4CAL-02',
+                'codigo_formato' => $codigoFormato,
                 'legend' => [],
             ],
         };
