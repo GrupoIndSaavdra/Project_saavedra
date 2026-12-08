@@ -9,6 +9,16 @@
         const retry = dialog.querySelector('[data-retry-documents]');
         let controller;
         let activeButton;
+        const PER_CLASS_TRACKED_SECTIONS = new Set([
+            'maquinados',
+            'fundicion',
+            'liberacion_modelo',
+            'tratamientos_termicos',
+            'remisiones',
+            'r_interno_salidas',
+            'volumetricos',
+            'dimensionales',
+        ]);
 
         async function checkAvailability() {
             const buttons = [...document.querySelectorAll('[data-check-documents]')];
@@ -44,7 +54,7 @@
 
         checkAvailability();
 
-        function createFileCard(file) {
+        function createFileCard(file, hideClassLabel = false) {
             const card = document.createElement('article');
             card.className = 'dibujos-file-card priority-document-card';
             const extension = file.name.split('.').pop().toLowerCase();
@@ -65,7 +75,9 @@
             name.title = file.name;
             const detail = document.createElement('small');
             detail.className = 'priority-document-detail';
-            detail.textContent = `${file.class || 'General'} · ${file.detail}`;
+            detail.textContent = hideClassLabel
+                ? (file.detail || '')
+                : `${file.class || 'General'} · ${file.detail}`;
             const actions = document.createElement('div');
             actions.className = 'file-actions';
             const action = document.createElement(file.available ? 'a' : 'span');
@@ -88,7 +100,7 @@
                 summary.textContent = 'Ver versiones anteriores';
                 const grid = document.createElement('div');
                 grid.className = 'priority-documents-grid priority-document-history-grid';
-                (file.previous_versions || []).forEach((version) => grid.append(createFileCard(version)));
+                (file.previous_versions || []).forEach((version) => grid.append(createFileCard(version, hideClassLabel)));
                 history.append(summary, grid);
                 if (file.more_versions_url) {
                     let nextUrl = file.more_versions_url;
@@ -111,7 +123,7 @@
                             const data = await response.json();
                             if (!data.success || !Array.isArray(data.files)) throw new Error('Respuesta de versiones inválida.');
                             if (signal?.aborted) return;
-                            data.files.forEach((version) => grid.append(createFileCard(version)));
+                            data.files.forEach((version) => grid.append(createFileCard(version, hideClassLabel)));
                             nextUrl = data.next_url;
                             if (!nextUrl) more.remove();
                         } catch (err) {
@@ -131,24 +143,112 @@
             return card;
         }
 
-        function renderSection(section) {
+        function groupFilesByClass(files, otClasses) {
+            const rawMap = new Map();
+            for (const file of files) {
+                const label = (file.class && String(file.class).trim()) || 'General';
+                if (!rawMap.has(label)) rawMap.set(label, []);
+                rawMap.get(label).push(file);
+            }
+
+            const ordered = new Map();
+            for (const cls of otClasses) {
+                if (rawMap.has(cls)) {
+                    ordered.set(cls, rawMap.get(cls));
+                    rawMap.delete(cls);
+                }
+            }
+
+            const extras = [...rawMap.keys()]
+                .filter((key) => key.toLowerCase() !== 'general')
+                .sort((a, b) => a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' }));
+
+            for (const key of extras) {
+                ordered.set(key, rawMap.get(key));
+            }
+            if (rawMap.has('General')) {
+                ordered.set('General', rawMap.get('General'));
+            }
+
+            return ordered;
+        }
+
+        function renderSection(section, otClasses = []) {
             const details = document.createElement('details');
             details.setAttribute('name', 'priority-documents-sections');
             const summary = document.createElement('summary');
-            summary.textContent = `${section.title} (${section.files.length})`;
-            details.append(summary);
-            if (section.error || !section.files.length) {
-                const message = document.createElement('p');
-                message.textContent = section.error || 'No hay archivos registrados para esta OT.';
-                details.append(message);
-                if (section.error) retry.hidden = false;
+            const files = Array.isArray(section.files) ? section.files : [];
+            const useClassGroups = section.group_by_class !== false && files.length > 0;
+
+            if (useClassGroups) {
+                const groupMap = groupFilesByClass(files, otClasses);
+                const groups = [...groupMap.entries()];
+                const onlyGeneral = groups.length === 1 && groups[0][0] === 'General';
+                summary.textContent = onlyGeneral
+                    ? `${section.title} (${files.length})`
+                    : `${section.title} (${files.length} ${files.length === 1 ? 'archivo' : 'archivos'} · ${groups.length} ${groups.length === 1 ? 'clase' : 'clases'})`;
+                details.append(summary);
+
+                const groupsWrap = document.createElement('div');
+                groupsWrap.className = 'priority-class-groups';
+
+                for (const [className, classFiles] of groups) {
+                    const groupEl = document.createElement('section');
+                    groupEl.className = 'priority-class-group';
+
+                    const classHeader = document.createElement('div');
+                    classHeader.className = 'priority-class-header';
+
+                    const classTitle = document.createElement('span');
+                    classTitle.className = 'priority-class-title';
+                    classTitle.textContent = className;
+
+                    const classCount = document.createElement('span');
+                    classCount.className = 'priority-class-count';
+                    classCount.textContent = `${classFiles.length} ${classFiles.length === 1 ? 'archivo' : 'archivos'}`;
+
+                    classHeader.append(classTitle, classCount);
+
+                    const grid = document.createElement('div');
+                    grid.className = 'priority-documents-grid';
+                    for (const file of classFiles) {
+                        grid.append(createFileCard(file, true));
+                    }
+
+                    groupEl.append(classHeader, grid);
+                    groupsWrap.append(groupEl);
+                }
+
+                details.append(groupsWrap);
+
+                if (otClasses.length > 1 && PER_CLASS_TRACKED_SECTIONS.has(section.key)) {
+                    const missingClasses = otClasses.filter((cls) => !groupMap.has(cls));
+                    if (missingClasses.length > 0) {
+                        const missingNotice = document.createElement('div');
+                        missingNotice.className = 'priority-class-missing';
+                        missingNotice.textContent = `Sin archivos en esta categoría para: ${missingClasses.join(', ')}`;
+                        details.append(missingNotice);
+                    }
+                }
+            } else {
+                summary.textContent = `${section.title} (${files.length})`;
+                details.append(summary);
+                if (section.error || !files.length) {
+                    const message = document.createElement('p');
+                    message.textContent = section.error || 'No hay archivos registrados para esta OT.';
+                    details.append(message);
+                    if (section.error) retry.hidden = false;
+                }
+                if (files.length) {
+                    const grid = document.createElement('div');
+                    grid.className = 'priority-documents-grid';
+                    for (const file of files) {
+                        grid.append(createFileCard(file, false));
+                    }
+                    details.append(grid);
+                }
             }
-            const grid = document.createElement('div');
-            grid.className = 'priority-documents-grid';
-            for (const file of section.files) {
-                grid.append(createFileCard(file));
-            }
-            if (section.files.length) details.append(grid);
+
             sections.append(details);
         }
 
@@ -221,8 +321,9 @@
                 if (pending.signal.aborted) return;
                 if (!data.success || !Array.isArray(data.sections)) throw new Error('La respuesta del servidor no es válida.');
 
+                const otClasses = Array.isArray(data.classes) ? data.classes : [];
                 const visibleSections = data.sections.filter((s) => (s.files && s.files.length > 0) || s.error);
-                visibleSections.forEach(renderSection);
+                visibleSections.forEach((section) => renderSection(section, otClasses));
                 renderMissingAlert(data.sections, visibleSections.length);
 
                 status.textContent = visibleSections.length
