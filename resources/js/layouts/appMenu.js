@@ -341,6 +341,31 @@ function handleNavClick(a) {
     window.location.href = a.href;
 }
 
+function buildNavLinkItem(route, trail = [], topSection = "") {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.classList.add("nav-link");
+    const targetRoute = (window.routes && window.routes[route[0]])
+        ? window.routes[route[0]]
+        : ((window.baseUrl || "") + "/" + route[0]);
+    a.href = targetRoute;
+    if (route[2]) {
+        a.href += (a.href.includes("?") ? "&" : "?") + route[2];
+    }
+    a.textContent = route[1];
+
+    a.dataset.menuPath = trail.length ? [...trail, route[1]].join(" > ") : route[1];
+    a.dataset.topSection = topSection;
+
+    a.addEventListener("click", (e) => {
+        e.preventDefault();
+        handleNavClick(a);
+    });
+
+    li.appendChild(a);
+    return li;
+}
+
 function createList(sections, isNested = false, trail = []) {
     const fragment = document.createDocumentFragment();
 
@@ -362,39 +387,14 @@ function createList(sections, isNested = false, trail = []) {
             const ulSubmenu = document.createElement("ul");
             ulSubmenu.classList.add("submenu");
 
-            // Si routes tiene sub-secciones (objetos) en lugar de arrays
-            const firstRoute = section.routes[0];
-            if (firstRoute && typeof firstRoute === "object" && !Array.isArray(firstRoute)) {
-                ulSubmenu.appendChild(createList(section.routes, true, currentTrail));
-            } else {
-                section.routes.forEach((route) => {
-                    const li = document.createElement("li");
-                    const a = document.createElement("a");
-                    a.classList.add("nav-link");
-                    const targetRoute = (window.routes && window.routes[route[0]]) ? window.routes[route[0]] : ((window.baseUrl || '') + '/' + route[0]);
-                    a.href = targetRoute;
-                    if (route[2]) {
-                        if (a.href.includes('?')) {
-                            a.href += '&' + route[2];
-                        } else {
-                            a.href += '?' + route[2];
-                        }
-                    }
-                    a.textContent = route[1];
-
-                    const itemTrail = [...currentTrail, route[1]];
-                    a.dataset.menuPath = itemTrail.join(" > ");
-                    a.dataset.topSection = currentTrail[0] || "";
-
-                    a.addEventListener("click", (e) => {
-                        e.preventDefault();
-                        handleNavClick(a);
-                    });
-
-                    li.appendChild(a);
-                    ulSubmenu.appendChild(li);
-                });
-            }
+            // Soportar elementos mixtos: sub-secciones (objetos) y enlaces directos (arrays)
+            section.routes.forEach((route) => {
+                if (!Array.isArray(route) && typeof route === "object" && route !== null) {
+                    ulSubmenu.appendChild(createList([route], true, currentTrail));
+                } else {
+                    ulSubmenu.appendChild(buildNavLinkItem(route, currentTrail, currentTrail[0] || ""));
+                }
+            });
 
             // Manejador del click para abrir/cerrar este submenú
             toggle.addEventListener("click", function (e) {
@@ -430,29 +430,7 @@ function createList(sections, isNested = false, trail = []) {
         // Sección sin título (rutas individuales)
         else {
             section.routes.forEach((route) => {
-                const li = document.createElement("li");
-                const a = document.createElement("a");
-                a.classList.add("nav-link");
-                a.href = window.routes[route[0]];
-                if (route[2]) {
-                    if (a.href.includes('?')) {
-                        a.href += '&' + route[2];
-                    } else {
-                        a.href += '?' + route[2];
-                    }
-                }
-                a.textContent = route[1];
-
-                a.dataset.menuPath = route[1];
-                a.dataset.topSection = "";
-
-                a.addEventListener("click", (e) => {
-                    e.preventDefault();
-                    handleNavClick(a);
-                });
-
-                li.appendChild(a);
-                fragment.appendChild(li);
+                fragment.appendChild(buildNavLinkItem(route, [], ""));
             });
         }
     });
@@ -462,6 +440,9 @@ function createList(sections, isNested = false, trail = []) {
 
 function getRoutes(profile) {
     const routeHome = ["home", "Inicio"];
+    const userPuestoEl = document.getElementById("user_puesto");
+    const userPuesto = userPuestoEl ? userPuestoEl.value.trim().toUpperCase() : "";
+    const isSistemas = userPuesto.includes("SISTEMAS") || String(profile) === "10";
     let sections = [];
 
     const adminSubsections = [
@@ -473,16 +454,33 @@ function getRoutes(profile) {
             ],
         },
         {
-            title: "Orden de Trabajo",
+            title: "Órdenes de Trabajo",
             routes: [
-                ["createMasterWO", "Crear o Modificar Orden de Trabajo (Master)"],
-                ["manageWO", "Programación de O.T"],
+                ["createMasterWO", "Crear o Modificar O.T. (Master)"],
+                ["manageWO", "Programación de O.T."],
                 ["piecesInProgress", "Orden de Trabajo en Progreso"],
                 // ["priorityManager", "Prioridad de Órdenes de Trabajo"], // Oculta según requerimiento de menú
-                ["showPiecesReport_view", "Reporte de piezas"],
-                ["showReleasePieces_view", "Liberación de piezas"],
+            ],
+        },
+        {
+            title: "Control de Producción",
+            routes: [
+                ["machinesOccupied", "Máquinas ocupadas"],
+                ["piecesOccupied", "Piezas ocupadas"],
+            ],
+        },
+        {
+            title: "Soldadura PTA",
+            routes: [
+                ["pta.analysis", "Análisis de Resultados PTA"],
+                ["pta.segunda_pasada", "Segunda Pasada PTA"],
+            ],
+        },
+        {
+            title: "Catálogos",
+            routes: [
                 ["materiales.index", "Catálogo de Materiales"],
-                ...(["1", "10", "0"].includes(String(profile)) ? [["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"]] : []),
+                ...(["1", "10", "0"].includes(String(profile)) || isSistemas ? [["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"]] : []),
             ],
         },
         {
@@ -497,68 +495,49 @@ function getRoutes(profile) {
             ],
         },
         {
-            title: "Usuarios",
+            title: "Reportes y Productividad",
             routes: [
-                ['users', 'Ver usuarios'],
-                ['usersOrganigrama', 'Organigrama'],
-                ["createUser", "Registrar usuario"],
-                ["recoverPassword", "Recuperar contraseña"],
-            ],
-        },
-        {
-            title: "Producción",
-            routes: [
+                ["showPiecesReport_view", "Reporte de piezas"],
                 ["productionData", "Datos de productividad"],
-                ["cNominals", "Editar C.Nominales y Tolerancias"],
-                ["machinesOccupied", "Máquinas ocupadas"],
-                ["piecesOccupied", "Piezas ocupadas"],
-                ["systemLogsReport", "Auditoría de Producción"],
-                ["adminLogsReport", "Logs de Administradores"],
-            ],
-        },
-        {
-            title: "Soldadura PTA",
-            routes: [
-                ["pta.analysis", "Análisis de Resultados PTA"],
-                ["pta.segunda_pasada", "Segunda Pasada PTA"],
-            ],
-        },
-        {
-            title: "Reportes",
-            routes: [
                 ["reportes.reenvio", "Reenviar Reporte Diario"],
                 ["reportes.pta", "Envío de Reportes PTA"],
             ],
         },
         {
-            title: "Herramientas",
+            title: "Usuarios",
             routes: [
-                ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
+                ["users", "Ver usuarios"],
+                ["usersOrganigrama", "Organigrama"],
+                ["createUser", "Registrar usuario"],
+                ["recoverPassword", "Recuperar contraseña"],
+            ],
+        },
+        {
+            title: "Auditoría y Logs",
+            routes: [
+                ["systemLogsReport", "Auditoría de Producción"],
+                ["adminLogsReport", "Logs de Administradores"],
             ],
         },
     ];
 
     const calidadSections = [
         {
-            title: "Liberación de Piezas",
-            routes: [["showReleasePieces_view", "Liberación de piezas", "sec=calidad"]],
-        },
-        {
-            title: "Producción",
+            title: "Control e Inspección",
             routes: [
-                ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=calidad"],
-                ["cNominals", "Editar C.Nominales y Tolerancias", "sec=calidad"],
+                ["showReleasePieces_view", "Liberación de piezas", "sec=calidad"],
+                ["cNominals", "Editar C. Nominales y Tolerancias", "sec=calidad"],
             ],
         },
         {
-            title: "Documentación Técnica",
+            title: "Documentación de Calidad",
             routes: [
                 ["calidad.fundicion.index", "Dibujos y Ayudas de Fundición"],
                 ["calidad.maquinados.index", "Dibujos y Ayudas de Maquinados"],
             ],
         },
         {
-            title: "Reportes",
+            title: "Reportes de Calidad",
             routes: [
                 ["calidad.r_interno_salidas.index", "Reporte de Inspección Visual"],
                 ["calidad.inspeccion_visual.index", "Reporte Volumétrico y Dimensional"],
@@ -567,14 +546,9 @@ function getRoutes(profile) {
     ];
 
     const almacenSections = [
-        {
-            title: "Orden de Trabajo",
-            routes: [
-                ["manageWO", "Modificar O.T", "almacen_only=1"],
-                ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=almacen"],
-                ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
-            ],
-        },
+        ["manageWO", "Modificar O.T. (Almacén)", "almacen_only=1"],
+        ["almacen.fundicion.index", "Dibujos y Ayudas de Fundición"],
+        ["herramientas.tecamac.index", "Herramientas Planta Tecámac", "sec=almacen"],
         /*
         // Sección de Soldadura oculta temporalmente según requerimiento (sin eliminar)
         {
@@ -588,31 +562,14 @@ function getRoutes(profile) {
             ],
         },
         */
-        {
-            title: "Documentación Técnica",
-            routes: [
-                ["almacen.fundicion.index", "Dibujos y Ayudas de Fundición"],
-            ],
-        },
-        {
-            title: "Herramientas",
-            routes: [
-                ["herramientas.tecamac.index", "Herramientas Planta Tecámac", "sec=almacen"],
-            ],
-        },
     ];
 
     const sistemasAlmacenSections = [
+        ["manageWO", "Modificar O.T. (Almacén)", "almacen_only=1"],
+        ["almacen.fundicion.index", "Dibujos y Ayudas de Fundición"],
+        ["herramientas.tecamac.index", "Herramientas Planta Tecámac", "sec=almacen"],
         {
-            title: "Orden de Trabajo",
-            routes: [
-                ["manageWO", "Modificar O.T", "almacen_only=1"],
-                ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=almacen"],
-                ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
-            ],
-        },
-        {
-            title: "Soldadura (Verificación Sistemas)",
+            title: "Soldadura QR (Verificación Sistemas)",
             routes: [
                 ["soldadura.generarQRLote", "Generar QR por Lote"],
                 ["soldadura.generarQRIndividual", "Generar QRs Botes"],
@@ -621,23 +578,7 @@ function getRoutes(profile) {
                 ["soldadura.regenerarQR", "Regenerar QRs"],
             ],
         },
-        {
-            title: "Documentación Técnica",
-            routes: [
-                ["almacen.fundicion.index", "Dibujos y Ayudas de Fundición"],
-            ],
-        },
-        {
-            title: "Herramientas",
-            routes: [
-                ["herramientas.tecamac.index", "Herramientas Planta Tecámac", "sec=almacen"],
-            ],
-        },
     ];
-
-    const userPuestoEl = document.getElementById("user_puesto");
-    const userPuesto = userPuestoEl ? userPuestoEl.value.trim().toUpperCase() : "";
-    const isSistemas = userPuesto.includes("SISTEMAS") || String(profile) === "10";
 
     if (isSistemas) {
         return [
@@ -665,10 +606,8 @@ function getRoutes(profile) {
                 routes: sistemasAlmacenSections,
             },
             {
-                title: "Operación de Producción",
-                routes: [
-                    ["processProduction", "Proceso de Producción"],
-                ],
+                title: null,
+                routes: [["processProduction", "Proceso de Producción"]],
             },
         ];
     }
@@ -677,7 +616,7 @@ function getRoutes(profile) {
         case "1":
         case "10":
         case "0":
-            // ── 1, 10 & 0: MASTER & SISTEMAS (Máxima Jerarquía Global: Acceso Total a Todos los Módulos) ──
+            // ── 1, 10 & 0: MASTER & SISTEMAS (Máxima Jerarquía Global: Acceso Total por Departamento sin Duplicados) ──
             sections = [
                 {
                     title: null,
@@ -706,7 +645,7 @@ function getRoutes(profile) {
             break;
 
         case "2":
-            // ── 2: ADMINISTRADOR (Prioridades solo lectura, Molduras, OT sin Prog/Lib, Usuarios, Auditoría, Reportes, Herramientas) ──
+            // ── 2: ADMINISTRADOR (Prioridades, Molduras, OT, Reportes, Usuarios, Catálogo, Auditoría, Herramientas) ──
             sections = [
                 {
                     title: null,
@@ -727,12 +666,18 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: "Órdenes de Trabajo",
                     routes: [
                         ["createMasterWO", "Crear o Modificar Orden de Trabajo"],
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
+                    ],
+                },
+                {
+                    title: "Reportes",
+                    routes: [
                         ["showPiecesReport_view", "Reporte de piezas"],
-                        ["materiales.index", "Catálogo de Materiales"],
+                        ["reportes.reenvio", "Reenviar Reporte Diario"],
+                        ["reportes.pta", "Envío de Reportes PTA"],
                     ],
                 },
                 {
@@ -745,21 +690,10 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Producción",
+                    title: null,
                     routes: [
+                        ["materiales.index", "Catálogo de Materiales"],
                         ["systemLogsReport", "Auditoría de Producción"],
-                    ],
-                },
-                {
-                    title: "Reportes",
-                    routes: [
-                        ["reportes.reenvio", "Reenviar Reporte Diario"],
-                        ["reportes.pta", "Envío de Reportes PTA"],
-                    ],
-                },
-                {
-                    title: "Herramientas",
-                    routes: [
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
                     ],
                 },
@@ -767,7 +701,7 @@ function getRoutes(profile) {
             break;
 
         case "3":
-            // ── 3: SUPERVISOR (Prioridades, Molduras, OT, Doc. Técnica, Producción, PTA, Reportes, Herramientas) ──
+            // ── 3: SUPERVISOR (Prioridades, Molduras, OT, Control de Producción, Calidad, PTA, Doc. Técnica, Reportes, Auditoría, Herramientas) ──
             sections = [
                 {
                     title: null,
@@ -788,13 +722,32 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: "Órdenes de Trabajo",
                     routes: [
                         ["createMasterWO", "Crear o Modificar Orden de Trabajo"],
-                        ["manageWO", "Programación de O.T"],
+                        ["manageWO", "Programación de O.T."],
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
-                        ["showPiecesReport_view", "Reporte de piezas"],
+                    ],
+                },
+                {
+                    title: "Control de Producción",
+                    routes: [
+                        ["machinesOccupied", "Máquinas ocupadas"],
+                        ["piecesOccupied", "Piezas ocupadas"],
+                    ],
+                },
+                {
+                    title: "Calidad",
+                    routes: [
                         ["showReleasePieces_view", "Liberación de piezas"],
+                        ["cNominals", "Editar C. Nominales y Tolerancias"],
+                    ],
+                },
+                {
+                    title: "Soldadura PTA",
+                    routes: [
+                        ["pta.analysis", "Análisis de Resultados PTA"],
+                        ["pta.segunda_pasada", "Segunda Pasada PTA"],
                     ],
                 },
                 {
@@ -809,32 +762,23 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Producción",
+                    title: "Reportes y Productividad",
                     routes: [
+                        ["showPiecesReport_view", "Reporte de piezas"],
                         ["productionData", "Datos de productividad"],
-                        ["cNominals", "Editar C.Nominales y Tolerancias"],
-                        ["machinesOccupied", "Máquinas ocupadas"],
-                        ["piecesOccupied", "Piezas ocupadas"],
-                        ["systemLogsReport", "Auditoría de Producción"],
-                        ["adminLogsReport", "Logs de Administradores"],
-                    ],
-                },
-                {
-                    title: "Soldadura PTA",
-                    routes: [
-                        ["pta.analysis", "Análisis de Resultados PTA"],
-                        ["pta.segunda_pasada", "Segunda Pasada PTA"],
-                    ],
-                },
-                {
-                    title: "Reportes",
-                    routes: [
                         ["reportes.reenvio", "Reenviar Reporte Diario"],
                         ["reportes.pta", "Envío de Reportes PTA"],
                     ],
                 },
                 {
-                    title: "Herramientas",
+                    title: "Auditoría y Logs",
+                    routes: [
+                        ["systemLogsReport", "Auditoría de Producción"],
+                        ["adminLogsReport", "Logs de Administradores"],
+                    ],
+                },
+                {
+                    title: null,
                     routes: [
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
                     ],
@@ -843,7 +787,7 @@ function getRoutes(profile) {
             break;
 
         case "4":
-            // ── 4: INGENIERÍA (Prioridades, OT en progreso, Documentación Técnica sin Programas CNC) ──
+            // ── 4: INGENIERÍA (Prioridades, OT en progreso, Catálogo de Clases y Procesos, Documentación Técnica sin Programas CNC) ──
             sections = [
                 {
                     title: null,
@@ -857,7 +801,7 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: null,
                     routes: [
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
                         ["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"],
@@ -877,7 +821,7 @@ function getRoutes(profile) {
             break;
 
         case "5":
-            // ── 5: DISEÑO Y PROGRAMACIÓN (Prioridades, Molduras, OT, Doc. Técnica, Cotas/Tolerancias, Piezas ocupadas, Herramientas) ──
+            // ── 5: DISEÑO Y PROGRAMACIÓN (Prioridades, Molduras, OT, Control de Producción, Doc. Técnica, Catálogo, Herramientas) ──
             sections = [
                 {
                     title: null,
@@ -898,12 +842,18 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: "Órdenes de Trabajo",
                     routes: [
                         ["createMasterWO", "Crear o Modificar Orden de Trabajo"],
-                        ["manageWO", "Programación de O.T"],
+                        ["manageWO", "Programación de O.T."],
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
-                        ["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"],
+                    ],
+                },
+                {
+                    title: "Control de Producción",
+                    routes: [
+                        ["cNominals", "Editar C. Nominales y Tolerancias"],
+                        ["piecesOccupied", "Piezas ocupadas"],
                     ],
                 },
                 {
@@ -918,15 +868,9 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Producción",
+                    title: null,
                     routes: [
-                        ["cNominals", "Editar C.Nominales y Tolerancias"],
-                        ["piecesOccupied", "Piezas ocupadas"],
-                    ],
-                },
-                {
-                    title: "Herramientas",
-                    routes: [
+                        ["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"],
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
                     ],
                 },
@@ -934,7 +878,7 @@ function getRoutes(profile) {
             break;
 
         case "6":
-            // ── 6: VENTAS (Prioridades, Molduras, Crear/Modificar OT, OT en progreso) ──
+            // ── 6: VENTAS (Prioridades, Molduras, Órdenes de Trabajo) ──
             sections = [
                 {
                     title: null,
@@ -955,7 +899,7 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: "Órdenes de Trabajo",
                     routes: [
                         ["createMasterWO", "Crear o Modificar Orden de Trabajo"],
                         ["piecesInProgress", "Orden de Trabajo en Progreso"],
@@ -965,7 +909,7 @@ function getRoutes(profile) {
             break;
 
         case "7":
-            // ── 7: ALMACÉN (Prioridades, Modificar OT, OT en progreso, Doc. Técnica Fundición, Herramientas) ──
+            // ── 7: ALMACÉN (Prioridades, Órdenes de Trabajo, Doc. Técnica, Catálogo de Materiales, Herramientas) ──
             // Nota: Soldadura permanece oculta sin eliminar
             sections = [
                 {
@@ -980,11 +924,10 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: "Órdenes de Trabajo",
                     routes: [
-                        ["manageWO", "Modificar O.T", "almacen_only=1"],
+                        ["manageWO", "Modificar O.T.", "almacen_only=1"],
                         ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=almacen"],
-                        ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
                     ],
                 },
                 {
@@ -995,8 +938,9 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Herramientas",
+                    title: null,
                     routes: [
+                        ["materiales.index", "Catálogo de Materiales", "sec=almacen"],
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac", "sec=almacen"],
                     ],
                 },
@@ -1004,7 +948,7 @@ function getRoutes(profile) {
             break;
 
         case "8":
-            // ── 8: CALIDAD (Prioridades, OT en progreso, Liberación de piezas, Doc. Técnica, Reportes, Herramientas) ──
+            // ── 8: CALIDAD (Prioridades, Control e Inspección, OT en progreso, Doc. Técnica, Reportes de Calidad, Herramientas) ──
             sections = [
                 {
                     title: null,
@@ -1018,10 +962,16 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Orden de Trabajo",
+                    title: "Control e Inspección",
+                    routes: [
+                        ["showReleasePieces_view", "Liberación de piezas", "sec=calidad"],
+                        ["cNominals", "Editar C. Nominales y Tolerancias", "sec=calidad"],
+                    ],
+                },
+                {
+                    title: null,
                     routes: [
                         ["piecesInProgress", "Orden de Trabajo en Progreso", "sec=calidad"],
-                        ["showReleasePieces_view", "Liberación de piezas", "sec=calidad"],
                     ],
                 },
                 {
@@ -1032,20 +982,14 @@ function getRoutes(profile) {
                     ],
                 },
                 {
-                    title: "Producción",
-                    routes: [
-                        ["cNominals", "Editar C.Nominales y Tolerancias", "sec=calidad"],
-                    ],
-                },
-                {
-                    title: "Reportes",
+                    title: "Reportes de Calidad",
                     routes: [
                         ["calidad.r_interno_salidas.index", "Reporte de Inspección Visual"],
                         ["calidad.inspeccion_visual.index", "Reporte Volumétrico y Dimensional"],
                     ],
                 },
                 {
-                    title: "Herramientas",
+                    title: null,
                     routes: [
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
                     ],
