@@ -597,16 +597,40 @@ class WOController extends Controller
             });
         }
 
-        // Obtener lista de OTs activas para el select con sus molduras
-        $allOts = Orden_trabajo::whereDoesntHave('clases', function ($q) {
-            $q->where('finalizada', 2);
-        })
-            ->whereHas('clases', function ($q) {
-                $q->where('finalizada', 0);
+        // Obtener lista de OTs activas para el select con sus molduras (reutilizando $workOrders cuando no hay filtro de OT)
+        if (empty($otId)) {
+            $allOts = $workOrders->sortByDesc('id')->values();
+        } else {
+            $allOts = Orden_trabajo::whereDoesntHave('clases', function ($q) {
+                $q->where('finalizada', 2);
             })
-            ->with('moldura')
-            ->orderBy('id', 'desc')
-            ->get();
+                ->whereHas('clases', function ($q) {
+                    $q->where('finalizada', 0);
+                })
+                ->with('moldura')
+                ->orderBy('id', 'desc')
+                ->get();
+        }
+
+        // Precargar en 1 sola consulta qué OTs tienen PreOrdenFundicion (evita N+1 dentro de Blade)
+        $pfcOtsList = \App\Models\PreOrdenFundicion::query()
+            ->whereNotNull('ot')
+            ->distinct()
+            ->pluck('ot')
+            ->all();
+
+        $castingPfcMap = [];
+        if (! empty($pfcOtsList)) {
+            foreach ($workOrders as $wo) {
+                $woIdStr = (string) $wo->id;
+                foreach ($pfcOtsList as $pfcOt) {
+                    if (stripos((string) $pfcOt, $woIdStr) !== false) {
+                        $castingPfcMap[$wo->id] = true;
+                        break;
+                    }
+                }
+            }
+        }
 
         // Obtener lista de semanas únicas para los selects (derivada en memoria de $allOts, 0 queries)
         $allWeeksRaw = $allOts
@@ -629,7 +653,8 @@ class WOController extends Controller
             'otId',
             'currentWeek',
             'currentYear',
-            'currentWeekKey'
+            'currentWeekKey',
+            'castingPfcMap'
         ));
     }
 

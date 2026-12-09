@@ -3,7 +3,30 @@
 @section('head')
     <title>Dashboard de Prioridades</title>
     <link rel="icon" type="image/x-icon" href="{{ asset('images/logos/favicon.ico') }}?v=3">
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        /* Reglas críticas en head para fijar geometría y ocultar filas/columnas colapsadas desde el primer pintado */
+        #prioritiesTable { width: 100%; min-width: 1360px; border-collapse: collapse; table-layout: fixed; }
+        #prioritiesTable:not(.is-selection-mode) .col-select { display: none !important; }
+        #prioritiesTable tr.pm-table-row.is-section-collapsed { display: none !important; }
+        #prioritiesTable .col-drag { width: 48px; }
+        #prioritiesTable .col-num { width: 32px; }
+        #prioritiesTable .col-ot { width: 68px; }
+        #prioritiesTable .col-compra { width: 95px; }
+        #prioritiesTable .col-cliente { width: 85px; }
+        #prioritiesTable .col-producto { width: 170px; }
+        #prioritiesTable .col-cantidades { width: 82px; }
+        #prioritiesTable .col-piezas { width: 112px; }
+        #prioritiesTable .col-forma { width: 68px; }
+        #prioritiesTable .col-prov { width: 96px; }
+        #prioritiesTable .col-material { width: 84px; }
+        #prioritiesTable .col-fecha-fund { width: 90px; }
+        #prioritiesTable .col-fecha-tec { width: 86px; }
+        #prioritiesTable .col-semana { width: 66px; }
+        #prioritiesTable .col-fecha-mex { width: 86px; }
+        #prioritiesTable .col-fecha-prom { width: 92px; }
+        #prioritiesTable .col-obs { width: 106px; }
+        #prioritiesTable .col-documents { width: 96px; }
+    </style>
     @vite(['resources/css/wo_views/priorities.css', 'resources/js/wo_views/priorities_pdf.js'])
 @endsection
 
@@ -321,11 +344,7 @@ if (!function_exists('safeDateParseDisplay')) {
                                     ];
                                 }
 
-                                $hasCastingPfc = \App\Models\PreOrdenFundicion::where(
-                                    'ot',
-                                    'LIKE',
-                                    '%' . $wo->id . '%',
-                                )->exists();
+                                $hasCastingPfc = !empty($castingPfcMap[$wo->id]);
 
                                 $wosJsData[$wo->id] = [
                                     'id' => $wo->id,
@@ -842,15 +861,14 @@ if (!function_exists('safeDateParseDisplay')) {
                                     <td class="text-center">{!! renderEditableTextOrIcon($wo->observaciones_prioridad, true) !!}</td>
                                 @endif
                                 <td class="text-center no-print">
+                                    @php
+                                        $canViewPriorityDocs = in_array($userPerfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true);
+                                    @endphp
                                     <button type="button" class="btns blue priority-documents-button"
                                         data-priority-documents="{{ $wo->id }}"
                                         data-label="OT {{ $wo->id }} — {{ $wo->moldura->nombre ?? $wo->nombre_producto }}"
-                                        @if(in_array($userPerfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true))
-                                            data-check-documents aria-busy="true" title="Comprobando archivos disponibles…"
-                                        @else
-                                            title="Sin permiso para consultar archivos"
-                                        @endif
-                                        disabled>
+                                        title="{{ $canViewPriorityDocs ? 'Consultar archivos y reportes de esta OT' : 'Sin permiso para consultar archivos' }}"
+                                        @if(!$canViewPriorityDocs) disabled @endif>
                                         Ver archivos
                                     </button>
                                 </td>
