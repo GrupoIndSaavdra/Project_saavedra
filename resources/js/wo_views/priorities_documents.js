@@ -23,6 +23,7 @@
         async function checkAvailability() {
             const buttons = [...document.querySelectorAll('[data-check-documents]')];
             const ids = [...new Set(buttons.map((button) => button.dataset.priorityDocuments))];
+            if (!ids.length) return;
             for (let offset = 0; offset < ids.length; offset += 100) {
                 const batch = ids.slice(offset, offset + 100);
                 const batchButtons = buttons.filter((button) => batch.includes(button.dataset.priorityDocuments));
