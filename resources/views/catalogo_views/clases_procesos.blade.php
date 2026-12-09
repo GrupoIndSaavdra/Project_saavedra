@@ -220,6 +220,7 @@
                                 <option value="{{ $val }}">{{ $label }}</option>
                             @endforeach
                         </select>
+                        <small class="cat-help-text">Déjalo en <strong>Estándar</strong> para clases normales (usará los procesos marcados abajo en todos los módulos). Solo elige una de las 9 familias si requiere reglas especiales (PTA juego completo, tabla Candado o tiempos por tamaño).</small>
                     </div>
 
                     <div class="cat-field cat-field-checkbox">

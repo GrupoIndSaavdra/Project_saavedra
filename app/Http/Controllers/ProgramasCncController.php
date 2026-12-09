@@ -179,7 +179,7 @@ class ProgramasCncController extends Controller
             'Candado Obturador' => ['Operacion Equipo'],
         ];
 
-        return $map[$baseType] ?? [];
+        return $map[$baseType] ?? $clase->getCatalogProcessDisplayNames();
     }
 
     // =========================================================================
