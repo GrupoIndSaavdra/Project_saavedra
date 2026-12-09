@@ -106,6 +106,121 @@ class Clase extends Model
     }
 
     /**
+     * Devuelve las columnas nativas de `procesos` asociadas a esta clase desde el catálogo
+     * (y/o banderas activas en `procesos`), ordenadas según la secuencia oficial.
+     * Se usa como fallback automático cuando la clase opera en modo Estándar (sin perfil especial).
+     *
+     * @return string[]
+     */
+    public function getCatalogNativeProcessColumns(): array
+    {
+        $ordered = [];
+        $allowed = CatalogoProceso::NATIVE_COLUMNS;
+        $cat = $this->resolveCatalogoClase();
+
+        if ($cat && $cat->relationLoaded('procesos') && $cat->procesos) {
+            $catProcs = $cat->procesos;
+        } elseif ($cat) {
+            $catProcs = $cat->procesos()->orderBy('orden_secuencia', 'asc')->get();
+        } else {
+            $catProcs = collect();
+        }
+
+        foreach ($catProcs as $proc) {
+            if (! $proc->activo || ! $proc->es_nativo) {
+                continue;
+            }
+            $col = (string) $proc->clave_columna;
+            if (in_array($col, $allowed, true) && ! in_array($col, $ordered, true)) {
+                $ordered[] = $col;
+            }
+        }
+
+        $procRow = $this->relationLoaded('procesos') ? $this->procesos : $this->procesos()->first();
+        if ($procRow) {
+            foreach ($allowed as $col) {
+                if (($procRow->$col ?? 0) != 0 && ! in_array($col, $ordered, true)) {
+                    $ordered[] = $col;
+                }
+            }
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * Mapea las columnas nativas de la clase a las claves usadas en `tiempoproduccion`
+     * para cálculo de fechas estimadas y piezas por turno.
+     *
+     * @return string[]
+     */
+    public function getCatalogTiempoProcessKeys(): array
+    {
+        $map = [
+            'cepillado'                   => 'cepillado',
+            'desbaste_exterior'           => 'desbaste',
+            'revision_laterales'          => 'revLaterales',
+            'pOperacion'                  => 'primeraOpeSoldadura',
+            'barreno_maniobra'            => 'barrenoManiobra',
+            'sOperacion'                  => 'segundaOpeSoldadura',
+            'soldadura'                   => 'soldadura',
+            'soldaduraPTA'                => 'soldaduraPTA',
+            'rectificado'                 => 'rectificado',
+            'asentado'                    => 'asentado',
+            'calificado'                  => 'revCalificado',
+            'acabadoBombillo'             => 'acabadoBombillo',
+            'acabadoMolde'                => 'acabadoMolde',
+            'barreno_profundidad'         => 'barrenoProfundidad',
+            'cavidades'                   => 'cavidades',
+            'copiado'                     => 'copiado',
+            'offSet'                      => 'offset',
+            'palomas'                     => 'palomas',
+            'rebajes'                     => 'rebajes',
+            'grabado'                     => 'grabado',
+            'operacionEquipo'             => 'operacionEquipo',
+            'embudoCM'                    => 'embudoCM',
+            'primeraOperacionCabezaSoplo' => 'primeraOperacionCabezaSoplo',
+            'segundaOperacionCabezaSoplo' => 'segundaOperacionCabezaSoplo',
+        ];
+
+        $keys = [];
+        foreach ($this->getCatalogNativeProcessColumns() as $col) {
+            if (isset($map[$col])) {
+                $keys[] = $map[$col];
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Devuelve los nombres visibles de los procesos configurados en la plantilla del catálogo
+     * para fallback en módulos como Programas CNC.
+     *
+     * @return string[]
+     */
+    public function getCatalogProcessDisplayNames(): array
+    {
+        $cat = $this->resolveCatalogoClase();
+        if (! $cat) {
+            return [];
+        }
+
+        $catProcs = $cat->relationLoaded('procesos') && $cat->procesos
+            ? $cat->procesos
+            : $cat->procesos()->orderBy('orden_secuencia', 'asc')->get();
+
+        $names = [];
+        foreach ($catProcs as $proc) {
+            if ($proc->activo && ! empty($proc->nombre_display)) {
+                $names[] = (string) $proc->nombre_display;
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /**
      * Normaliza un nombre de clase (e.g. "1 - MOLDE" -> "Molde", "3 - BOMBILLO" -> "Bombillo")
      */
     public static function normalizeClassName(?string $nombre): string

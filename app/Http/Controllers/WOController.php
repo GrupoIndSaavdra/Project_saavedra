@@ -1892,7 +1892,7 @@ class WOController extends Controller
                 $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
                 break;
             default:
-                $processesInOrder = [];
+                $processesInOrder = $class->getCatalogNativeProcessColumns();
                 break;
         }
         //Ordenar array
@@ -2975,7 +2975,7 @@ class WOController extends Controller
                     $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
                     break;
                 default:
-                    $processesInOrder = [];
+                    $processesInOrder = $clase->getCatalogNativeProcessColumns();
                     break;
             }
 

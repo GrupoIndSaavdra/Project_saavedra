@@ -633,6 +633,9 @@ class ClassController extends Controller
                 case 'Candado Obturador':
                     $piecesProcesses = ['operacionEquipo'];
                     break;
+                default:
+                    $piecesProcesses = $class->getCatalogTiempoProcessKeys();
+                    break;
             }
 
             $procKey = $i - $counter;
@@ -849,7 +852,7 @@ class ClassController extends Controller
                 $procesos = ['operacionEquipo'];
                 break;
             default:
-                $procesos = [];
+                $procesos = $clase->getCatalogTiempoProcessKeys();
                 break;
         }
 
