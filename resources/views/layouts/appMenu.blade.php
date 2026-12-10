@@ -142,6 +142,7 @@
         productionData: @json(route('productionData')),
         machinesOccupied: @json(route('machinesOccupied')),
         piecesOccupied: @json(route('piecesOccupied')),
+        'operatorReports.index': @json(route('operatorReports.index')),
         processProduction: @json(route('processProduction')),
         logout: @json(route('logout')),
         'soldadura.generarQRLote': @json(route('soldadura.generarQRLote')),

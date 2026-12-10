@@ -25,6 +25,7 @@
     window.imgPiezaCubo = "{{ asset('images/Light_Icons/Filtro_Clase-Light.png') }}";
     window.imgNoPiecesCustom = "{{ asset('images/Color_Icons/Generales/icono_sin_piezas.png') }}";
     window.occupiedMachines = @json(array_values((new \App\Http\Controllers\MachinesController)->machinesOccupied()));
+    window.operatorDatePolicy = @json(\App\Models\ProductionDateContingency::getOperatorDatePolicy(auth()->user()->matricula ?? null));
     if (!window.routes) window.routes = {};
     window.routes.machinesOccupiedApi = "{{ route('machinesOccupiedApi') }}";
     window.routes.ptaProgramasList = "{{ route('pta.programas.list') }}";

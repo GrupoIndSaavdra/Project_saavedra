@@ -74,6 +74,8 @@ export default defineConfig({
                 "resources/js/processes_views/productionTimes.js",
                 "resources/css/processes_views/processProduction.css",
                 "resources/js/processes_views/processProduction.js",
+                "resources/css/processes_views/operator_reports.css",
+                "resources/js/processes_views/operator_reports.js",
 
                 //Views machines
                 'resources/css/machines_views/machinesOccupied.css',

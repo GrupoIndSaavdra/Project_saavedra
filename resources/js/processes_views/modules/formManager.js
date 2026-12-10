@@ -176,11 +176,48 @@ function disabledSelects(className) {
     }
 }
 
+function isNightShiftSelected(startVal, endVal) {
+    if (!startVal) return false;
+    const cleanStart = String(startVal).trim().substring(0, 5);
+    const matchStart = /^(\d{2}):(\d{2})$/.exec(cleanStart);
+    if (!matchStart) return false;
+    const startMin = parseInt(matchStart[1], 10) * 60 + parseInt(matchStart[2], 10);
+    if (startMin >= 21 * 60 || startMin < 6 * 60) return true;
+
+    if (endVal) {
+        const cleanEnd = String(endVal).trim().substring(0, 5);
+        const matchEnd = /^(\d{2}):(\d{2})$/.exec(cleanEnd);
+        if (matchEnd) {
+            const endMin = parseInt(matchEnd[1], 10) * 60 + parseInt(matchEnd[2], 10);
+            if (endMin < startMin) return true;
+        }
+    }
+    return false;
+}
+
+function renderContingencyBannerIfNeeded() {
+    const policy = window.operatorDatePolicy;
+    const isEditMode = window.arrayData && window.arrayData["edit"] == 1;
+    if (!policy || !policy.has_contingency || !policy.contingency || isEditMode) return;
+
+    const formPrincipal = document.querySelector(".form-principal-data");
+    if (!formPrincipal || formPrincipal.querySelector(".contingency-date-banner")) return;
+
+    const c = policy.contingency;
+    const banner = document.createElement("div");
+    banner.className = "contingency-date-banner";
+    banner.innerHTML = `
+        <span class="contingency-dot"></span>
+        <span><strong>Contingencia activa</strong> (hasta ${c.expires_at_display}): puedes registrar fechas desde <strong>${c.min_allowed_date_display}</strong>.</span>
+    `;
+    formPrincipal.prepend(banner);
+}
+
 /**
  * Crea un campo disparador interactivo para Fecha o Tiempo individual
  * Integra modalCmCalendar y modalCmTime con visualización elegante y validación nativa.
  */
-function createInteractivePickerField(fieldName, labelText, initialValue = "") {
+function createInteractivePickerField(fieldName, labelText, initialValue = "", options = {}) {
     const hiddenInput = document.createElement("input");
     hiddenInput.type = "hidden";
     hiddenInput.name = fieldName;
@@ -195,18 +232,35 @@ function createInteractivePickerField(fieldName, labelText, initialValue = "") {
     triggerInput.id = `display_${fieldName}`;
 
     if (fieldName === "date") {
+        const policy = window.operatorDatePolicy || null;
+        const enforcePolicy = options.enforceOperatorPolicy === true && policy !== null;
+
+        if (policy && policy.max_date) {
+            hiddenInput.setAttribute("max", policy.max_date);
+        }
+
         triggerInput.placeholder = "Elegir fecha";
         triggerInput.tabIndex = 0;
         triggerInput.setAttribute("role", "button");
         triggerInput.title = "Haz clic para seleccionar la fecha";
-        if (initialValue) {
-            triggerInput.value = formatDisplayDate(initialValue);
+
+        const resolvedInitial = initialValue || (enforcePolicy && policy.server_today ? policy.server_today : "");
+        if (resolvedInitial) {
+            hiddenInput.value = resolvedInitial;
+            triggerInput.value = formatDisplayDate(resolvedInitial);
+            triggerInput.classList.remove("is-empty");
         } else {
             triggerInput.value = "";
             triggerInput.classList.add("is-empty");
         }
 
         const openCalendar = () => {
+            if (triggerInput.dataset.dateLocked === "1") {
+                if (typeof window.gisToast === "function") {
+                    window.gisToast("La fecha es asignada automáticamente por el sistema (Hoy). Para fechas anteriores solicita autorización a tu Supervisor.", "info");
+                }
+                return;
+            }
             openModalCalendar(hiddenInput, triggerInput, null, "Seleccionar Fecha de Producción");
         };
 
@@ -393,7 +447,7 @@ function createInputs() {
     machineGroup.appendChild(labelMachine);
     form_grid.appendChild(machineGroup);
 
-    // 3. Campo de Fecha (Columna derecha)
+    // 3. Campo de Fecha (Columna derecha) con política de fecha del servidor
     let dateGroup = document.createElement("div");
     dateGroup.className = "form-group";
 
@@ -402,7 +456,52 @@ function createInputs() {
     labelDate.className = "form-label";
     labelDate.setAttribute("for", "date");
 
-    const { hiddenInput: hiddenDate, triggerInput: triggerDate } = createInteractivePickerField("date", "Fecha", "");
+    const isEditMetaMode = window.arrayData && window.arrayData["edit"] == 1;
+    const { hiddenInput: hiddenDate, triggerInput: triggerDate } = createInteractivePickerField(
+        "date",
+        "Fecha",
+        "",
+        { enforceOperatorPolicy: !isEditMetaMode }
+    );
+
+    const applyOperatorDateRestrictions = () => {
+        const policy = window.operatorDatePolicy;
+        if (!policy || isEditMetaMode) return;
+
+        const today = policy.server_today;
+        const maxDate = policy.max_date || today;
+        hiddenDate.setAttribute("max", maxDate);
+
+        const nightAllowed = policy.is_night_shift_grace && isNightShiftSelected(hiddenStart.value, hiddenEnd.value);
+
+        if (policy.has_contingency) {
+            const minDate = policy.min_date || today;
+            hiddenDate.setAttribute("min", minDate);
+            triggerDate.dataset.dateLocked = "0";
+            triggerDate.classList.remove("date-auto-locked");
+            triggerDate.title = `Contingencia activa: puedes elegir fecha desde ${formatDisplayDate(minDate)} hasta hoy`;
+        } else if (nightAllowed) {
+            const minDate = policy.server_yesterday || today;
+            hiddenDate.setAttribute("min", minDate);
+            triggerDate.dataset.dateLocked = "0";
+            triggerDate.classList.remove("date-auto-locked");
+            triggerDate.title = "Turno Noche en madrugada: puedes seleccionar ayer u hoy";
+        } else {
+            hiddenDate.setAttribute("min", today);
+            hiddenDate.value = today;
+            triggerDate.value = formatDisplayDate(today);
+            triggerDate.classList.remove("is-empty");
+            triggerDate.dataset.dateLocked = "1";
+            triggerDate.classList.add("date-auto-locked");
+            triggerDate.title = "Fecha asignada automáticamente por el sistema (Hoy)";
+        }
+    };
+
+    applyOperatorDateRestrictions();
+    renderContingencyBannerIfNeeded();
+
+    hiddenStart.addEventListener("input", applyOperatorDateRestrictions);
+    hiddenEnd.addEventListener("input", applyOperatorDateRestrictions);
 
     // Si el usuario cambia la fecha a sábado o entre semana, verificar bloqueos y revalidar formulario
     hiddenDate.addEventListener("change", () => {

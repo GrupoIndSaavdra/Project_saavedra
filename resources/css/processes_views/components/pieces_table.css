@@ -1,16 +1,29 @@
-/* Tabla de piezas*/
+/* Tabla de piezas */
+:root {
+    --tbl-title-h: 44px;
+    --tbl-cnom-h: 38px;
+}
+
 .form-tablePieces {
     position: relative;
     width: 100%;
     height: auto;
-    flex: 0 1 auto;
+    flex: 1 0 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: flex-start;
-    padding-bottom: 0.35rem !important;
+    padding: 0 clamp(0.35rem, 0.8vw, 0.85rem) 0.5rem clamp(0.35rem, 0.8vw, 0.85rem) !important;
     box-sizing: border-box;
+}
+
+body.table-focus-mode .form-tablePieces {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-bottom: 0.4rem !important;
 }
 
 .label-table {
@@ -18,7 +31,7 @@
     justify-content: center;
     align-items: center;
     font-weight: 800;
-    font-size: 1.05rem;
+    font-size: clamp(0.88rem, 1.05vw, 1.05rem);
     text-transform: uppercase;
     color: var(--gis-blue);
     letter-spacing: 0.05em;
@@ -30,7 +43,7 @@
     flex: 0 1 auto;
     height: auto;
     min-height: 0;
-    max-height: calc(100vh - 430px);
+    max-height: max(240px, calc(100vh - 440px));
     width: 100%;
     margin-top: 0.25rem;
     margin-bottom: 0.35rem;
@@ -41,29 +54,29 @@
     transition: all 0.25s ease;
 }
 
-/* Cuando NO tiene zoom: altura adaptada al contenido hasta max-height con scroll interno */
+/* Cuando NO tiene zoom: altura adaptada al contenido con mínimo legible y scroll interno */
 body:not(.table-focus-mode) .scrollable-table {
     flex: 0 1 auto;
     height: auto;
     min-height: 0;
-    max-height: calc(100vh - 430px);
+    max-height: max(240px, calc(100vh - 440px));
 }
 
 .scrollable-table.pta-scrollable-container {
     flex: 0 1 auto;
     height: auto;
     min-height: 0;
-    max-height: calc(100vh - 430px);
+    max-height: max(240px, calc(100vh - 440px));
 }
 
-/* Modo Edición de Piezas: mantiene el scroll 100% interno sin generar jamás scroll en la página */
-.is-edit-pieces-mode .scrollable-table,
-.scrollable-table.is-edit-pieces-mode,
-.is-edit-pieces-mode .scrollable-table.pta-scrollable-container {
+/* Modo Edición de Piezas (sin foco): mantiene tabla legible sin aplastarse en pantallas chicas */
+.is-edit-pieces-mode:not(.table-focus-mode) .scrollable-table,
+body:not(.table-focus-mode) .scrollable-table.is-edit-pieces-mode,
+body:not(.table-focus-mode) .is-edit-pieces-mode .scrollable-table.pta-scrollable-container {
     flex: 0 1 auto;
     height: auto !important;
     min-height: 0;
-    max-height: calc(100vh - 430px) !important;
+    max-height: max(240px, calc(100vh - 440px)) !important;
     overflow-y: auto !important;
     margin-top: 0.25rem !important;
     margin-bottom: 0.35rem !important;
@@ -74,15 +87,15 @@ body.table-focus-mode.is-edit-pieces-mode .scrollable-table,
 body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
     flex: 0 1 auto;
     height: auto !important;
-    min-height: 0;
-    max-height: calc(100vh - 165px) !important;
+    min-height: 120px;
+    max-height: 100% !important;
 }
 
-.is-edit-pieces-mode .form-tablePieces {
-    flex: 0 1 auto;
+.is-edit-pieces-mode:not(.table-focus-mode) .form-tablePieces {
+    flex: 1 0 auto;
     height: auto;
     min-height: 0;
-    padding-bottom: 0.35rem !important;
+    padding-bottom: 0.45rem !important;
     margin-bottom: 0 !important;
 }
 
@@ -126,7 +139,8 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
     border-collapse: collapse;
     border: 2px solid #032c00cc;
     background: #fff;
-    width: 250%;
+    width: max-content;
+    min-width: 100%;
     margin: 0px;
     box-shadow: 0 0 10px rgba(0, 0, 0);
 }
@@ -134,12 +148,15 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
 .table-title {
     background-color: var(--gis-blue) !important;
     color: #fff;
-    padding: 6px 4px;
-    height: 44px;
-    min-height: 44px;
-    max-height: 44px;
+    padding: 5px 8px;
+    height: var(--tbl-title-h);
+    min-height: var(--tbl-title-h);
+    max-height: var(--tbl-title-h);
+    min-width: clamp(130px, 11vw, 175px);
+    max-width: 240px;
+    line-height: 1.15;
     text-align: center;
-    font-size: 0.98rem;
+    font-size: clamp(0.78rem, 0.92vw, 0.96rem);
     font-weight: 800;
     position: sticky;
     top: 0;
@@ -151,9 +168,9 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
 /* Filas estáticas de C.Nominal y Tolerancias (Guías de Medidas) */
 .table tr.table-row-cNominals td {
     background-color: #d6e8f8 !important;
-    height: 38px;
-    min-height: 38px;
-    max-height: 38px;
+    height: var(--tbl-cnom-h);
+    min-height: var(--tbl-cnom-h);
+    max-height: var(--tbl-cnom-h);
     padding: 2px 6px;
     box-sizing: border-box;
     vertical-align: middle;
@@ -162,7 +179,7 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
 .table tr.table-row-cNominals:nth-child(2) td,
 .table tr.table-row-cNominals.row-cnominal td {
     position: sticky;
-    top: 44px; /* Debajo de los títulos de 44px */
+    top: var(--tbl-title-h);
     z-index: 4;
     background-color: #d6e8f8 !important;
 }
@@ -170,7 +187,7 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
 .table tr.table-row-cNominals:nth-child(3) td,
 .table tr.table-row-cNominals.row-tolerancias td {
     position: sticky;
-    top: 82px; /* Debajo de C.Nominal (44px + 38px) */
+    top: calc(var(--tbl-title-h) + var(--tbl-cnom-h));
     z-index: 4;
     background-color: #d6e8f8 !important;
 }
@@ -178,7 +195,7 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
 /* Celdas de la primera columna para filas estáticas (intersección sticky) */
 .table tr.table-row-cNominals:nth-child(2) td:first-child,
 .table tr.table-row-cNominals.row-cnominal td:first-child {
-    top: 44px;
+    top: var(--tbl-title-h);
     left: 0;
     z-index: 6;
     background-color: #eaf2fa !important;
@@ -188,7 +205,7 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
 
 .table tr.table-row-cNominals:nth-child(3) td:first-child,
 .table tr.table-row-cNominals.row-tolerancias td:first-child {
-    top: 82px;
+    top: calc(var(--tbl-title-h) + var(--tbl-cnom-h));
     left: 0;
     z-index: 6;
     background-color: #eaf2fa !important;
@@ -229,6 +246,8 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
     position: sticky;
     left: 0;
     z-index: 1;
+    min-width: 115px;
+    max-width: 165px;
     background-color: #f8f9fa;
     border-right: 4px solid var(--gis-blue);
 }
@@ -244,20 +263,44 @@ body.table-focus-mode .is-edit-pieces-mode .scrollable-table {
     height: 100%;
     color: #000000;
     text-align: center;
-    padding: 0.5em 0;
-    font-size: 1.1em;
+    padding: 0.4em 0.15em;
+    font-size: clamp(0.84rem, 1vw, 1.06rem);
     border: none;
     outline: none;
     background: transparent;
     box-sizing: border-box;
 }
 
+.table input:disabled,
+.table input[readonly],
+.table textarea:disabled,
+.table textarea[readonly],
+.table select:disabled,
+.pta-table thead,
+.pta-table .td-pieza,
+.pta-table .td-tipo-medida,
+.pta-table .pta-captura-header,
+.pta-table input:disabled,
+.pta-table input[readonly],
+.pta-table textarea:disabled,
+.pta-table select:disabled {
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.table select:not(:disabled),
+.pta-table select:not(:disabled) {
+    cursor: pointer;
+}
+
 .table td {
-    width: 200px;
-    height: 42px;
-    min-height: 42px;
+    min-width: clamp(130px, 11vw, 175px);
+    width: auto;
+    height: 40px;
+    min-height: 40px;
     text-align: center;
-    font-size: 1.02em;
+    font-size: clamp(0.82rem, 0.96vw, 1rem);
     font-weight: 700;
     border: 3px solid var(--gis-blue);
     background-color: #fff;
@@ -398,15 +441,16 @@ td select {
 
 /* Contenedor de acciones debajo de la tabla de piezas (Guardar / Cancelar edición) */
 .table-actions-container {
+    flex: 0 0 auto;
     display: flex;
     justify-content: center;
     align-items: center;
     flex-wrap: wrap;
-    gap: 1.25rem;
+    gap: clamp(0.6rem, 1.2vw, 1.25rem);
     width: 100%;
     margin-top: 0.35rem;
     margin-bottom: 0.45rem;
-    padding: 0 1rem;
+    padding: 0 0.75rem;
     box-sizing: border-box;
     transition: all 0.25s ease;
 }
@@ -951,28 +995,33 @@ td select {
 body.table-focus-mode .scrollable-table {
     flex: 0 1 auto;
     height: auto !important;
-    min-height: 0;
-    max-height: calc(100vh - 165px) !important;
+    min-height: 120px;
+    max-height: 100% !important;
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
     overflow-y: auto !important;
 }
 
 @media (max-height: 860px) {
+    :root {
+        --tbl-title-h: 38px;
+        --tbl-cnom-h: 34px;
+    }
     body:not(.table-focus-mode) .scrollable-table {
         min-height: 0;
-        max-height: calc(100vh - 380px);
+        max-height: max(220px, calc(100vh - 380px));
     }
-    .is-edit-pieces-mode .scrollable-table {
+    .is-edit-pieces-mode:not(.table-focus-mode) .scrollable-table {
         min-height: 0;
-        max-height: calc(100vh - 380px) !important;
+        max-height: max(220px, calc(100vh - 380px)) !important;
     }
-    body.table-focus-mode .scrollable-table {
-        min-height: 0;
-        max-height: calc(100vh - 150px) !important;
+    .table th.table-title {
+        padding: 3px 6px;
+        font-size: 0.8rem;
     }
-    .table th,
     .table td {
-        padding: 4px 6px;
+        height: 35px;
+        min-height: 35px;
+        padding: 2px 4px;
         font-size: 0.82rem;
     }
     .table input {
@@ -981,60 +1030,82 @@ body.table-focus-mode .scrollable-table {
     }
     .table-actions-container .select-pieces,
     .table-actions-container .btn-savePiece,
+    .table-actions-container .btn-cancel-pieces,
     .btn-savePiece {
-        height: 42px !important;
-        min-height: 42px !important;
-        padding: 0 24px !important;
-        font-size: 0.95rem !important;
+        height: 40px !important;
+        min-height: 40px !important;
+        padding: 0 22px !important;
+        font-size: 0.9rem !important;
     }
     .table-actions-container {
         margin-top: 0.25rem !important;
         margin-bottom: 0.35rem !important;
-        gap: 1rem !important;
+        gap: 0.85rem !important;
     }
 }
 
 @media (max-height: 740px) {
+    :root {
+        --tbl-title-h: 36px;
+        --tbl-cnom-h: 32px;
+    }
     body:not(.table-focus-mode) .scrollable-table {
         min-height: 0;
-        max-height: calc(100vh - 330px);
+        max-height: max(200px, calc(100vh - 330px));
     }
-    .is-edit-pieces-mode .scrollable-table {
+    .is-edit-pieces-mode:not(.table-focus-mode) .scrollable-table {
         min-height: 0;
-        max-height: calc(100vh - 330px) !important;
-    }
-    body.table-focus-mode .scrollable-table {
-        min-height: 0;
-        max-height: calc(100vh - 130px) !important;
+        max-height: max(200px, calc(100vh - 330px)) !important;
     }
     .table-actions-container .select-pieces,
     .table-actions-container .btn-savePiece,
+    .table-actions-container .btn-cancel-pieces,
     .btn-savePiece {
-        height: 38px !important;
-        min-height: 38px !important;
-        padding: 0 18px !important;
-        font-size: 0.88rem !important;
+        height: 36px !important;
+        min-height: 36px !important;
+        padding: 0 16px !important;
+        font-size: 0.84rem !important;
     }
 }
 
+@media (max-height: 480px) {
+    body.table-focus-mode .form-tablePieces {
+        flex: 1 0 auto;
+        overflow: visible;
+    }
+    body.table-focus-mode .scrollable-table {
+        max-height: 68vh !important;
+        min-height: 160px;
+    }
+}
 
-
+@media (max-width: 600px) {
+    .table-actions-container .select-pieces,
+    .table-actions-container .btn-savePiece,
+    .table-actions-container .btn-cancel-pieces {
+        min-width: 0;
+        width: 100%;
+        max-width: 100%;
+    }
+    .select-pieces-wrapper {
+        width: 100%;
+    }
+}
 
 /* ==========================================================================
    BANNERS DE ESTADOS DE PRODUCCIÓN (Sin cotas, Sin piezas, Sin piezas previas)
    ========================================================================== */
 .production-status-banner {
+    flex: 0 0 auto;
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 12px;
-    margin: 1.5rem auto;
-    width: -webkit-fit-content;
-    width: -moz-fit-content;
-    width: fit-content;
+    gap: clamp(6px, 1vh, 12px);
+    margin: clamp(0.6rem, 1.5vh, 1.4rem) auto;
+    width: min(820px, calc(100% - 1.25rem));
     max-width: 820px;
-    padding: 1.6rem 2.8rem;
+    padding: clamp(0.85rem, 1.8vh, 1.5rem) clamp(1rem, 2.6vw, 2.5rem);
     box-sizing: border-box;
     background: #ffffff;
     border-radius: 16px;
@@ -1134,27 +1205,28 @@ body.table-focus-mode .scrollable-table {
 }
 
 .status-banner-icon {
-    width: 76px;
-    height: 76px;
+    width: clamp(44px, 4.8vw, 72px);
+    height: clamp(44px, 4.8vw, 72px);
     object-fit: contain;
+    flex-shrink: 0;
     filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.12));
     margin-bottom: 2px;
 }
 
 .status-banner-title {
-    font-size: 1.15rem;
+    font-size: clamp(0.9rem, 1.2vw, 1.15rem);
     font-weight: 800;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    line-height: 1.35;
+    line-height: 1.3;
     margin: 0;
 }
 
 .status-banner-desc {
-    font-size: 0.95rem;
+    font-size: clamp(0.78rem, 0.96vw, 0.95rem);
     font-weight: 600;
     color: #475569;
-    line-height: 1.45;
+    line-height: 1.4;
     margin: 0;
     max-width: 650px;
 }
@@ -1163,12 +1235,12 @@ body.table-focus-mode .scrollable-table {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-top: 4px;
-    padding: 6px 14px;
+    margin-top: 2px;
+    padding: 5px 12px;
     background: #f8fafc;
     border: 1px solid #e2e8f0;
     border-radius: 8px;
-    font-size: 0.84rem;
+    font-size: clamp(0.72rem, 0.85vw, 0.84rem);
     font-weight: 700;
     color: #64748b;
     letter-spacing: 0.02em;
