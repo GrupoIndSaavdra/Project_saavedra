@@ -224,6 +224,23 @@ Route::middleware(['auth', 'perfil:1,3,10'])->controller(MachinesController::cla
 });
 Route::middleware(['auth', 'perfil:1,3,9,10'])->get('/machinesOccupied/api', [MachinesController::class, 'getOccupiedApi'])->name('machinesOccupiedApi');
 
+// Rutas para Modificación de Reportes de Operadores y Contingencia de Fechas (Solo Master, Supervisor, Sistemas)
+Route::middleware(['auth', 'perfil:1,3,10'])
+    ->prefix('operator-reports')
+    ->name('operatorReports.')
+    ->controller(\App\Http\Controllers\OperatorReportsController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/list', 'listReports')->name('list');
+        Route::get('/{metaId}/detail', 'showReportDetail')->whereNumber('metaId')->name('detail');
+        Route::put('/{metaId}', 'updateReport')->whereNumber('metaId')->name('update');
+        Route::delete('/{metaId}', 'deleteEmptyReport')->whereNumber('metaId')->name('delete');
+        Route::get('/history', 'listHistory')->name('history');
+        Route::get('/contingencies', 'listContingencies')->name('contingencies.list');
+        Route::post('/contingencies', 'storeContingency')->name('contingencies.store');
+        Route::post('/contingencies/{contingencyId}/revoke', 'revokeContingency')->whereNumber('contingencyId')->name('contingencies.revoke');
+    });
+
 //Rutas para el controlador de PiecesOccupiedController (Master, Supervisor, Diseño y Programación, Sistemas)
 Route::middleware(['auth', 'perfil:1,3,5,10'])->controller(\App\Http\Controllers\PiecesOccupiedController::class)->group(function () {
     Route::get('/piecesOccupied', 'show')->name('piecesOccupied');

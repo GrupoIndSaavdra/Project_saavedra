@@ -3,8 +3,10 @@
 
 /* Cabecera corporativa Glass Azul con cápsula blanca translúcida (global.css) */
 header {
-    min-height: 58px !important;
-    padding: 6px 28px !important;
+    flex: 0 0 auto;
+    min-height: 54px !important;
+    padding: 5px clamp(10px, 1.8vw, 28px) !important;
+    gap: clamp(6px, 1vw, 16px);
     background: var(--glass-bg-blue) !important;
     -webkit-backdrop-filter: blur(24px) saturate(180%);
     backdrop-filter: blur(24px) saturate(180%);
@@ -25,9 +27,10 @@ header {
     color: var(--gis-blue) !important;
     border: 1.5px solid var(--glass-border-white) !important;
     border-radius: 12px !important;
-    padding: 0 28px !important;
+    padding: 2px clamp(14px, 1.8vw, 28px) !important;
+    font-size: clamp(0.85rem, 1.25vw, 1.25rem) !important;
     font-weight: 800 !important;
-    letter-spacing: 0.35rem !important;
+    letter-spacing: clamp(0.12rem, 0.25vw, 0.35rem) !important;
     box-shadow:
         0 4px 16px rgba(0, 0, 0, 0.16),
         inset 0 1px 2px #ffffff !important;
@@ -39,12 +42,15 @@ header {
 
 .logo {
     margin-left: auto !important;
+    flex-shrink: 0;
     z-index: 2 !important;
+    height: clamp(34px, 3.6vw, 48px) !important;
+    width: auto !important;
     background: var(--glass-bg-white) !important;
     -webkit-backdrop-filter: blur(16px);
     backdrop-filter: blur(16px);
     border-radius: 10px !important;
-    padding: 4px 14px !important;
+    padding: 3px clamp(8px, 0.9vw, 14px) !important;
     box-shadow:
         0 4px 14px rgba(0, 0, 0, 0.14),
         inset 0 1px 2px #ffffff !important;
@@ -61,11 +67,10 @@ header {
 html,
 body {
     min-height: 100vh;
-    height: 100vh;
-    max-height: 100vh;
-    overflow: hidden !important;
-    overflow-y: hidden !important;
+    height: auto;
+    max-height: none;
     overflow-x: hidden !important;
+    overflow-y: auto !important;
 }
 
 body::-webkit-scrollbar {
@@ -89,14 +94,13 @@ body::-webkit-scrollbar-thumb {
     }
 }
 
-/* En modo edición de piezas, el scroll pasa de la tabla a la vista completa */
-html.is-edit-pieces-mode,
-body.is-edit-pieces-mode {
-    height: 100vh !important;
-    max-height: 100vh !important;
+/* En modo edición de piezas (sin modo foco), permite scroll natural en pantallas compactas o con zoom alto */
+html.is-edit-pieces-mode:not(.table-focus-mode),
+body.is-edit-pieces-mode:not(.table-focus-mode) {
+    height: auto !important;
+    max-height: none !important;
     min-height: 100vh !important;
-    overflow: hidden !important;
-    overflow-y: hidden !important;
+    overflow-y: auto !important;
     overflow-x: hidden !important;
 }
 
@@ -109,15 +113,56 @@ body {
     flex-direction: column;
 }
 
+/* UX Industrial: evitar cursor de texto (I-beam) y selección accidental en elementos estáticos */
+header,
+.text-header,
+.container-meta,
+.meta-summary-strip,
+.principal-data,
+.panel-section-header,
+.form-label,
+.edit-meta-notice-banner,
+.div-table-meta,
+.warning-pieces,
+.div-table-code,
+.operator-profile-card,
+.table-code,
+.production-actions-card,
+.hub-section-header,
+.action-label,
+.hub-progress,
+.edit-pieces-notice-card,
+.production-status-banner,
+.label-table,
+.label-noCotas,
+.table-title,
+.table tr.table-row-cNominals,
+.table tr.table-row-cNominals td,
+.table tr.table-row-cNominals input,
+.table tr td:first-child {
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+/* Restaurar cursor de escritura y selección únicamente en campos realmente editables */
+input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([readonly]):not([disabled]),
+textarea:not([readonly]):not([disabled]) {
+    cursor: text;
+    -webkit-user-select: text;
+    user-select: text;
+}
+
 .container-meta {
     position: relative;
+    flex: 0 0 auto;
     display: flex;
     flex-wrap: nowrap;
     justify-content: stretch;
     align-items: stretch;
-    padding: 0.35rem clamp(0.5rem, 0.8vw, 1rem);
-    margin-bottom: 0.35rem;
-    gap: clamp(0.5rem, 0.8vw, 0.85rem);
+    padding: 0.35rem clamp(0.45rem, 0.8vw, 1rem);
+    margin-bottom: 0.3rem;
+    gap: clamp(0.45rem, 0.8vw, 0.85rem);
     width: 100%;
     box-sizing: border-box;
     transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -125,10 +170,10 @@ body {
 
 /* Tarjeta Glassmorphism Azul Profundo para Datos de la Orden/Proceso (Alineado con Barra Superior y global.css) */
 .principal-data {
-    flex: 0 0 clamp(320px, 25vw, 470px);
-    width: clamp(320px, 25vw, 470px);
-    min-width: 300px;
-    max-width: 480px;
+    flex: 0 0 clamp(260px, 23.5vw, 440px);
+    width: clamp(260px, 23.5vw, 440px);
+    min-width: 0;
+    max-width: 460px;
     container-type: inline-size;
     background: var(--glass-bg-blue) !important;
     -webkit-backdrop-filter: blur(24px) saturate(180%);
@@ -136,7 +181,7 @@ body {
     border: 1.5px solid var(--glass-border-blue) !important;
     border-radius: 18px;
     box-shadow: var(--glass-shadow-dark) !important;
-    padding: 0.75rem 0.95rem;
+    padding: clamp(0.5rem, 0.85vh, 0.75rem) clamp(0.55rem, 0.9vw, 0.95rem);
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -243,6 +288,23 @@ select.form-control {
     border-radius: 8px;
     height: 38px;
     box-sizing: border-box;
+    cursor: pointer;
+}
+
+/* Selector y campo de Orden de Trabajo alineados a la izquierda para ubicar rápidamente por número de OT */
+select.form-control.workOrder,
+select#workOrder,
+input#workOrder.form-control {
+    text-align: left !important;
+    text-align-last: left !important;
+    padding-left: 0.75em !important;
+    padding-right: 0.65em !important;
+    text-overflow: ellipsis;
+}
+
+select.form-control.workOrder option,
+select#workOrder option {
+    text-align: left !important;
 }
 
 select.form-control:disabled {
@@ -742,6 +804,59 @@ td {
     min-width: 17px;
     object-fit: contain;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5));
+}
+
+/* Banner de Ventana de Contingencia Activa para Fechas Anteriores */
+.contingency-date-banner {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    margin-bottom: 0.45rem;
+    padding: 5px 10px;
+    background: rgba(245, 158, 11, 0.2) !important;
+    border: 1.5px solid rgba(251, 191, 36, 0.85) !important;
+    border-radius: 10px;
+    color: #fffbeb !important;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.25;
+    text-align: center;
+    box-sizing: border-box;
+    cursor: default;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+.contingency-date-banner strong {
+    color: #fde047 !important;
+    font-weight: 800;
+}
+
+.contingency-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #fbbf24;
+    box-shadow: 0 0 8px #fbbf24;
+    flex-shrink: 0;
+}
+
+/* Fecha bloqueada automáticamente a HOY por política del servidor */
+#display_date.custom-picker-trigger.date-auto-locked {
+    background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%) !important;
+    color: #033966 !important;
+    border-color: rgba(255, 255, 255, 0.75) !important;
+    cursor: default !important;
+    transform: none !important;
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.08) !important;
+}
+
+#display_date.custom-picker-trigger.date-auto-locked:hover {
+    transform: none !important;
+    background: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%) !important;
+    border-color: rgba(255, 255, 255, 0.85) !important;
 }
 
 .full-width {
@@ -1305,20 +1420,23 @@ td {
 .header-actions-group {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: clamp(6px, 0.7vw, 10px);
     z-index: 10;
 }
 
 .btn-toggle-focus {
     position: relative;
     overflow: hidden;
-    height: 44px;
-    padding: 0 20px;
-    font-size: 0.92rem;
+    height: clamp(34px, 3.6vw, 42px);
+    padding: 0 clamp(10px, 1.2vw, 20px);
+    font-size: clamp(0.74rem, 0.85vw, 0.9rem);
     font-weight: 800;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    border-radius: 11px;
+    white-space: nowrap;
+    border-radius: 10px;
     border: 1.5px solid rgba(255, 255, 255, 0.75) !important;
     color: #ffffff !important;
     background: linear-gradient(135deg, #033966 0%, #0d5ca8 55%, #1d72b8 100%) !important;
@@ -1326,7 +1444,7 @@ td {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 10px;
+    gap: clamp(5px, 0.6vw, 10px);
     box-shadow: 0 4px 15px rgba(3, 57, 102, 0.35);
     transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
     -webkit-transform: translateZ(0);
@@ -1355,8 +1473,8 @@ td {
 }
 
 .btn-toggle-focus img.btn-zoom-icon {
-    width: 26px;
-    height: 26px;
+    width: clamp(18px, 1.8vw, 24px);
+    height: clamp(18px, 1.8vw, 24px);
     object-fit: contain;
     flex-shrink: 0;
     filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
@@ -1400,6 +1518,7 @@ td {
 .meta-summary-strip {
     display: none;
     width: 100%;
+    grid-column: 1 / -1;
     background: var(--glass-bg-blue) !important;
     -webkit-backdrop-filter: blur(24px) saturate(180%);
     backdrop-filter: blur(24px) saturate(180%);
@@ -1408,11 +1527,11 @@ td {
         var(--glass-shadow-dark),
         inset 0 1px 2px rgba(255, 255, 255, 0.25) !important;
     border-radius: 14px;
-    padding: 0.4rem 0.85rem;
+    padding: clamp(0.25rem, 0.6vh, 0.42rem) clamp(0.45rem, 0.9vw, 0.85rem);
     box-sizing: border-box;
     animation: fadeInAnimation 0.3s ease-out forwards;
     flex-direction: column;
-    gap: 7px;
+    gap: clamp(4px, 0.65vh, 7px);
 }
 
 body.table-focus-mode .meta-summary-strip {
@@ -1423,7 +1542,7 @@ body.table-focus-mode .meta-summary-strip {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: clamp(5px, 0.6vw, 8px);
     width: 100%;
 }
 
@@ -1438,16 +1557,16 @@ body.table-focus-mode .meta-summary-strip {
 }
 
 .summary-strip-row-info .summary-chip-process {
-    flex: 1.2 1 0;
+    flex: 1.25 1 0;
 }
 
 .summary-strip-row-info .summary-chip-machine {
-    flex: 0.65 1 0;
-    max-width: 150px;
+    flex: 0.7 1 0;
+    max-width: 165px;
 }
 
 .summary-strip-row-info .summary-chip-operator {
-    flex: 1.2 1 0;
+    flex: 1.15 1 0;
 }
 
 /* Fila 2: Distribución proporcional de métricas */
@@ -1460,12 +1579,12 @@ body.table-focus-mode .meta-summary-strip {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    height: 38px;
-    padding: 0 12px;
+    gap: clamp(4px, 0.5vw, 8px);
+    height: clamp(28px, 3.6vh, 38px);
+    padding: 0 clamp(6px, 0.8vw, 12px);
     border-radius: 9px;
     border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
-    font-size: 0.86rem;
+    font-size: clamp(0.72rem, 0.82vw, 0.86rem);
     font-weight: 800;
     color: #ffffff !important;
     white-space: nowrap;
@@ -1484,8 +1603,8 @@ body.table-focus-mode .meta-summary-strip {
 }
 
 .summary-chip-icon {
-    width: 22px;
-    height: 22px;
+    width: clamp(14px, 1.4vw, 22px);
+    height: clamp(14px, 1.4vw, 22px);
     object-fit: contain;
     flex-shrink: 0;
     filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
@@ -1493,7 +1612,7 @@ body.table-focus-mode .meta-summary-strip {
 
 .summary-chip-label {
     color: rgba(255, 255, 255, 0.92) !important;
-    font-size: 0.78rem;
+    font-size: clamp(0.64rem, 0.72vw, 0.78rem);
     font-weight: 900;
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -1503,7 +1622,7 @@ body.table-focus-mode .meta-summary-strip {
 
 .summary-chip-value {
     color: #ffffff !important;
-    font-size: 0.92rem;
+    font-size: clamp(0.74rem, 0.86vw, 0.92rem);
     font-weight: 900;
     letter-spacing: 0.02em;
     text-shadow: 0 2px 4px rgba(0, 0, 0, 0.75);
@@ -1558,19 +1677,24 @@ body.table-focus-mode .meta-summary-strip {
     color: #ffffff !important;
 }
 
-/* Comportamiento al activarse .table-focus-mode */
+/* Comportamiento al activarse .table-focus-mode (Modo Más Zoom) */
 html.table-focus-mode,
 body.table-focus-mode {
     height: 100vh !important;
+    height: 100dvh !important;
     max-height: 100vh !important;
+    max-height: 100dvh !important;
     min-height: 100vh !important;
+    min-height: 100dvh !important;
     overflow: hidden !important;
     overflow-y: hidden !important;
 }
 
 html.table-focus-mode .container-meta,
 body.table-focus-mode .container-meta {
-    padding: 0.35rem 1rem 0.2rem 1rem;
+    display: flex !important;
+    padding: 0.3rem clamp(0.45rem, 0.9vw, 1rem) 0.2rem clamp(0.45rem, 0.9vw, 1rem);
+    margin-bottom: 0.15rem;
     gap: 0;
 }
 
@@ -1589,57 +1713,166 @@ body.table-focus-mode .meta-summary-strip {
 }
 
 /* ==========================================================================
-   MEDIA QUERIES DE ALTURA Y RESOLUCIÓN PARA PANTALLAS DE PLANTA
+   MEDIA QUERIES DE ANCHO, ALTURA Y ZOOM PARA PANTALLAS DE PLANTA
    ========================================================================== */
 
 @media (max-width: 1400px) {
     .principal-data {
-        flex: 0 0 320px !important;
-        width: 320px !important;
-        min-width: 290px !important;
+        flex: 0 0 clamp(250px, 23vw, 315px) !important;
+        width: auto !important;
+        min-width: 0 !important;
     }
 }
 
-@media (max-width: 1200px) {
-    .principal-data {
-        flex: 0 0 295px !important;
-        width: 295px !important;
-        min-width: 270px !important;
-        padding: 0.7rem 0.85rem !important;
-    }
-}
-
-@media (max-height: 860px) {
+/* Evita colisión entre botones izquierdos, título central y logo en zoom alto o pantallas medianas */
+@media (max-width: 1280px) {
     header {
-        min-height: 48px !important;
-        padding: 4px 20px !important;
+        justify-content: space-between;
+    }
+    .text-header {
+        position: static !important;
+        left: auto !important;
+        top: auto !important;
+        transform: none !important;
+        margin: 0 auto !important;
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: clamp(0.72rem, 1.15vw, 0.96rem) !important;
+        letter-spacing: clamp(0.06rem, 0.14vw, 0.2rem) !important;
+        padding: 3px clamp(10px, 1.2vw, 18px) !important;
+    }
+    .text-header:hover {
+        transform: scale(1.02) !important;
+    }
+    .logo {
+        margin-left: 0 !important;
+    }
+}
+
+/* En zoom alto (125%-175%) o pantallas <= 1149px: reorganizar paneles en Grid 2 + 1 para cero aplastamiento */
+@media (max-width: 1149px) {
+    body:not(.table-focus-mode) .container-meta {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 0.6rem;
+        align-items: stretch;
+    }
+    body:not(.table-focus-mode) .principal-data {
+        grid-column: 1;
+        grid-row: 1;
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        flex: none !important;
+    }
+    body:not(.table-focus-mode) .div-table-code {
+        grid-column: 2;
+        grid-row: 1;
+        width: 100% !important;
+        max-width: none !important;
+        min-width: 0 !important;
+        flex: none !important;
+    }
+    body:not(.table-focus-mode) .div-table-meta {
+        grid-column: 1 / -1;
+        grid-row: 2;
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+}
+
+@media (max-width: 920px) {
+    .summary-strip-row {
+        flex-wrap: wrap;
+        gap: 5px;
+    }
+    .summary-strip-row-info .summary-chip {
+        flex: 1 1 calc(50% - 5px);
+        max-width: none;
+    }
+    .summary-strip-row-metrics .summary-chip {
+        flex: 1 1 calc(33.33% - 5px);
+        max-width: none;
+    }
+}
+
+/* En zoom muy alto (175%-200%+) o tablet/móvil: ocultar título central para mantener cabecera en una fila */
+@media (max-width: 820px) {
+    .text-header {
+        display: none !important;
+    }
+    .logo {
+        margin-left: auto !important;
+    }
+    body:not(.table-focus-mode) .container-meta {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    body:not(.table-focus-mode) .principal-data,
+    body:not(.table-focus-mode) .div-table-code,
+    body:not(.table-focus-mode) .div-table-meta {
+        grid-column: 1 / -1;
+        grid-row: auto;
+    }
+}
+
+@media (max-width: 560px) {
+    header {
+        padding: 4px 8px !important;
+        min-height: 44px !important;
     }
     header .btn-finishReport,
     header .btn-cancel-report,
     header .btn-cancel-pieces,
     .btn-toggle-focus {
-        height: 36px !important;
-        padding: 0 14px !important;
-        font-size: 0.78rem !important;
+        height: 32px !important;
+        padding: 0 9px !important;
+        font-size: 0.7rem !important;
+        gap: 5px !important;
+        letter-spacing: 0.03em !important;
+    }
+    .logo {
+        height: 30px !important;
+        padding: 2px 6px !important;
+    }
+    .summary-strip-row-info .summary-chip,
+    .summary-strip-row-metrics .summary-chip {
+        flex: 1 1 100%;
+    }
+}
+
+@media (max-height: 860px) {
+    header {
+        min-height: 46px !important;
+        padding: 4px clamp(10px, 1.5vw, 20px) !important;
+    }
+    header .btn-finishReport,
+    header .btn-cancel-report,
+    header .btn-cancel-pieces,
+    .btn-toggle-focus {
+        height: 35px !important;
+        padding: 0 13px !important;
+        font-size: 0.76rem !important;
     }
     .container-meta {
-        padding: 0.4rem 0.75rem 0.4rem 0.75rem;
-        margin-bottom: 0.5rem;
-        gap: 0.75rem;
+        padding: 0.35rem clamp(0.45rem, 0.8vw, 0.75rem);
+        margin-bottom: 0.3rem;
+        gap: 0.6rem;
     }
     .principal-data {
-        padding: 0.7rem 0.9rem !important;
+        padding: 0.55rem 0.75rem !important;
     }
     .panel-section-header {
         font-size: 0.8rem !important;
-        margin-bottom: 0.4rem !important;
+        margin-bottom: 0.35rem !important;
     }
     .panel-header-icon {
         width: 20px !important;
         height: 20px !important;
     }
     .form-grid {
-        gap: 0.35rem 0.45rem !important;
+        gap: 0.3rem 0.45rem !important;
     }
     .form-control,
     .normal-input {
@@ -1664,8 +1897,26 @@ body.table-focus-mode .meta-summary-strip {
 
 @media (max-height: 740px) {
     header {
-        min-height: 42px !important;
-        padding: 2px 14px !important;
+        min-height: 40px !important;
+        padding: 2px clamp(8px, 1.2vw, 14px) !important;
+    }
+    header .btn-finishReport,
+    header .btn-cancel-report,
+    header .btn-cancel-pieces,
+    .btn-toggle-focus {
+        height: 32px !important;
+        padding: 0 10px !important;
+        font-size: 0.72rem !important;
+    }
+    .logo {
+        height: 32px !important;
+    }
+    .meta-summary-strip {
+        padding: 0.22rem 0.55rem;
+        gap: 4px;
+    }
+    .summary-chip {
+        height: 28px;
     }
     .principal-data {
         padding: 0.45rem 0.6rem !important;
@@ -1682,15 +1933,13 @@ body.table-focus-mode .meta-summary-strip {
     }
 }
 
-@media (max-width: 1080px) {
-    .summary-strip-row {
-        flex-wrap: wrap;
-        gap: 6px;
-    }
-    .summary-strip-row-info .summary-chip,
-    .summary-strip-row-metrics .summary-chip {
-        flex: 1 1 calc(50% - 6px);
-        max-width: none;
+/* Fallback de seguridad para pantallas muy bajas o zoom extremo (200%-250%+) */
+@media (max-height: 480px) {
+    html.table-focus-mode,
+    body.table-focus-mode {
+        height: auto !important;
+        max-height: none !important;
+        overflow-y: auto !important;
     }
 }
 

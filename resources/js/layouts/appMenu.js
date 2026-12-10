@@ -499,6 +499,7 @@ function getRoutes(profile) {
             routes: [
                 ["showPiecesReport_view", "Reporte de piezas"],
                 ["productionData", "Datos de productividad"],
+                ["operatorReports.index", "Modificación de Reportes"],
                 ["reportes.reenvio", "Reenviar Reporte Diario"],
                 ["reportes.pta", "Envío de Reportes PTA"],
             ],
@@ -784,6 +785,7 @@ function getRoutes(profile) {
                     routes: [
                         ["showPiecesReport_view", "Reporte de piezas"],
                         ["productionData", "Datos de productividad"],
+                        ["operatorReports.index", "Modificación de Reportes"],
                         ["reportes.reenvio", "Reenviar Reporte Diario"],
                         ["reportes.pta", "Envío de Reportes PTA"],
                     ],

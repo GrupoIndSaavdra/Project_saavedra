@@ -218,8 +218,10 @@ function renderCalendarDays() {
         selectedIso = formatIsoDate(val);
     }
 
-    const minDateStr = (activeTargetInput && activeTargetInput.min) ? activeTargetInput.min.trim() : "";
-    const maxDateStr = (activeTargetInput && activeTargetInput.max) ? activeTargetInput.max.trim() : "";
+    const rawMin = activeTargetInput ? (activeTargetInput.getAttribute("min") || activeTargetInput.min || "") : "";
+    const rawMax = activeTargetInput ? (activeTargetInput.getAttribute("max") || activeTargetInput.max || "") : "";
+    const minDateStr = rawMin.trim();
+    const maxDateStr = rawMax.trim();
 
     daysContainer.innerHTML = "";
 
