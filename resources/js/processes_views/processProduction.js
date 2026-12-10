@@ -193,9 +193,6 @@ function initTableFocusMode() {
     const toggleMode = (forceState = null) => {
         const currentlyFocus = document.body.classList.contains("table-focus-mode");
         const nextState = forceState !== null ? forceState : !currentlyFocus;
-        try {
-            localStorage.setItem("gis_production_table_focus", nextState ? "1" : "0");
-        } catch(e) {}
         updateUI(nextState);
     };
 
@@ -203,36 +200,26 @@ function initTableFocusMode() {
         btnToggle.addEventListener("click", () => toggleMode());
     }
 
-    // Por defecto, la pantalla siempre inicia en vista normal (con todos los paneles visibles)
-    // El operador activa "Más Zoom" voluntariamente cuando desea expandir la tabla.
-    // Solo si el usuario previamente activó Más Zoom expresamente en la sesión actual se restaura:
+    // Por defecto, al iniciar con tabla activa se activa automáticamente "Más Zoom"
+    // para mostrar la tabla completa de captura. El operador puede alternar a "Menos Zoom" en cualquier momento.
+    let initialFocusRestored = false;
     const applySavedFocusState = () => {
         if (!checkTableActive()) return;
-        let shouldBeFocus = false;
-        try {
-            const savedPref = localStorage.getItem("gis_production_table_focus");
-            if (savedPref === "1") {
-                shouldBeFocus = true;
-            }
-        } catch(e) {}
-        updateUI(shouldBeFocus);
+        if (initialFocusRestored) return;
+        initialFocusRestored = true;
+        updateUI(true);
     };
     window.applySavedFocusState = applySavedFocusState;
 
-    // Observar inserción de tabla en el DOM para activar botones
-    let initialFocusRestored = false;
+    // Observar inserción de tabla en el DOM para activar automáticamente "Más Zoom"
     const observer = new MutationObserver(() => {
-        if (checkTableActive()) {
-            if (!initialFocusRestored) {
-                initialFocusRestored = true;
-                applySavedFocusState();
-            }
+        if (!initialFocusRestored && checkTableActive()) {
+            applySavedFocusState();
         }
     });
     observer.observe(document.body, { childList: true, subtree: true });
 
     if (checkTableActive()) {
-        initialFocusRestored = true;
         applySavedFocusState();
     } else {
         document.body.classList.remove("table-focus-mode");

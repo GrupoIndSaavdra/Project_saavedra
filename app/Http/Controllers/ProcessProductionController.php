@@ -7,6 +7,7 @@ use App\Models\CatalogoClase;
 use App\Models\CatalogoProceso;
 use App\Models\Clase;
 use App\Models\Maquinas;
+use App\Models\MetaModificationLog;
 use App\Models\Metas;
 use App\Models\Moldura;
 use App\Models\Orden_trabajo;
@@ -14,6 +15,7 @@ use App\Models\Pieza;
 use App\Models\ProcesoGenerico;
 use App\Models\ProcesoGenerico_pza;
 use App\Models\Procesos;
+use App\Models\ProductionDateContingency;
 use App\Models\SoldaduraPTA;
 use App\Models\SoldaduraPTA_pza;
 use App\Models\SystemLog;
@@ -1229,6 +1231,20 @@ class ProcessProductionController extends Controller
                 $endTime = DateTime::createFromFormat('H:i', $request->input('endTime'));
                 $endTime = $endTime->format('H:i:s');
                 $date = Carbon::createFromFormat('Y-m-d', $request->input('date'))->format('Y-m-d');
+                if ($date > now()->format('Y-m-d')) {
+                    return redirect()->route('showReportFormat', ['meta' => $foundedMeta, 'process' => $foundedMeta->proceso, 'edit' => 0])
+                        ->with('error', 'No se permite asignar una fecha futura al reporte.');
+                }
+
+                $oldSnapshot = [
+                    'id_ot' => (string) $foundedMeta->id_ot,
+                    'proceso' => (string) $foundedMeta->proceso,
+                    'maquina' => (string) $foundedMeta->maquina,
+                    'fecha' => (string) $foundedMeta->fecha,
+                    'h_inicio' => substr((string) $foundedMeta->h_inicio, 0, 5),
+                    'h_termino' => substr((string) $foundedMeta->h_termino, 0, 5),
+                    'meta' => $foundedMeta->meta,
+                ];
 
                 //Verificar si ya hay piezas registradas de esa meta
                 if ($this->verifyNumbersOfPieces($foundedMeta) == 0) {
@@ -1266,6 +1282,32 @@ class ProcessProductionController extends Controller
                             $this->storeMachine($request, $foundedMeta); // Se crea una nueva máquina ocupada asociada a la meta
                             $successMessage = 'Tu meta se ha editado correctamente';
                             $meta = $foundedMeta;
+
+                            $newSnapshot = [
+                                'id_ot' => (string) $foundedMeta->id_ot,
+                                'proceso' => (string) $foundedMeta->proceso,
+                                'maquina' => (string) $foundedMeta->maquina,
+                                'fecha' => (string) $foundedMeta->fecha,
+                                'h_inicio' => substr((string) $foundedMeta->h_inicio, 0, 5),
+                                'h_termino' => substr((string) $foundedMeta->h_termino, 0, 5),
+                                'meta' => $foundedMeta->meta,
+                            ];
+                            if ($oldSnapshot != $newSnapshot) {
+                                MetaModificationLog::safeRecord([
+                                    'meta_id' => $foundedMeta->id,
+                                    'action_type' => MetaModificationLog::ACTION_UPDATED,
+                                    'ot' => (string) $foundedMeta->id_ot,
+                                    'proceso' => (string) $foundedMeta->proceso,
+                                    'operator_matricula' => (string) $foundedMeta->id_usuario,
+                                    'modified_by_matricula' => (string) auth()->user()->matricula,
+                                    'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
+                                    'reason_category' => 'otro',
+                                    'reason_detail' => 'Edición directa desde vista de operador (autorizada con contraseña).',
+                                    'old_values' => $oldSnapshot,
+                                    'new_values' => $newSnapshot,
+                                    'source' => MetaModificationLog::SOURCE_OPERATOR_INLINE,
+                                ]);
+                            }
                         }
 
                         // Se retorna al reporte con el mensaje de exito
@@ -1281,6 +1323,32 @@ class ProcessProductionController extends Controller
                     $this->calculateMeta($foundedMeta, $startTime, $endTime, $class, $foundedMeta->maquina);
                     $foundedMeta->save();
 
+                    $newSnapshot = [
+                        'id_ot' => (string) $foundedMeta->id_ot,
+                        'proceso' => (string) $foundedMeta->proceso,
+                        'maquina' => (string) $foundedMeta->maquina,
+                        'fecha' => (string) $foundedMeta->fecha,
+                        'h_inicio' => substr((string) $foundedMeta->h_inicio, 0, 5),
+                        'h_termino' => substr((string) $foundedMeta->h_termino, 0, 5),
+                        'meta' => $foundedMeta->meta,
+                    ];
+                    if ($oldSnapshot != $newSnapshot) {
+                        MetaModificationLog::safeRecord([
+                            'meta_id' => $foundedMeta->id,
+                            'action_type' => MetaModificationLog::ACTION_UPDATED,
+                            'ot' => (string) $foundedMeta->id_ot,
+                            'proceso' => (string) $foundedMeta->proceso,
+                            'operator_matricula' => (string) $foundedMeta->id_usuario,
+                            'modified_by_matricula' => (string) auth()->user()->matricula,
+                            'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
+                            'reason_category' => 'otro',
+                            'reason_detail' => 'Edición directa desde vista de operador (autorizada con contraseña).',
+                            'old_values' => $oldSnapshot,
+                            'new_values' => $newSnapshot,
+                            'source' => MetaModificationLog::SOURCE_OPERATOR_INLINE,
+                        ]);
+                    }
+
                     return redirect()->route('showReportFormat', ['meta' => $foundedMeta, 'process' => $request->input('process'), 'edit' => 0])->with('success', 'Tu meta se ha editado correctamente');
                 }
             }
@@ -1295,6 +1363,17 @@ class ProcessProductionController extends Controller
     {
         $validatedData = $request->validated(); //Validación de los datos ingresados.
         $date = Carbon::createFromFormat('Y-m-d', $request->input('date'))->format('Y-m-d');
+
+        // Validación estricta de fecha en servidor (Hoy + Regla Turno Noche + Ventana de Contingencia)
+        $dateValidation = ProductionDateContingency::validateOperatorDate(
+            $date,
+            $request->input('startTime'),
+            $request->input('endTime'),
+            (string) auth()->user()->matricula
+        );
+        if (! $dateValidation['allowed']) {
+            return redirect()->route('processProduction')->with('error', $dateValidation['error']);
+        }
 
         // Verificar que la clase ingresada exista (priorizando coincidencia exacta por nombre antes de tipo base)
         $targetClassInput = (string) $request->input('class');
@@ -1378,6 +1457,34 @@ class ProcessProductionController extends Controller
                         'h_termino' => now()->format('H:i:s'),
                         'id_ot' => $request->input('workOrder'),
                     ]);
+
+                    // Si el reporte fue creado con fecha anterior bajo Ventana de Contingencia, registrar trazabilidad en auditoría
+                    if (! empty($dateValidation['is_backdated']) && ! empty($dateValidation['contingency'])) {
+                        $contingency = $dateValidation['contingency'];
+                        MetaModificationLog::safeRecord([
+                            'meta_id' => $meta->id,
+                            'action_type' => MetaModificationLog::ACTION_BACKDATED_CREATED,
+                            'ot' => (string) $meta->id_ot,
+                            'proceso' => (string) $meta->proceso,
+                            'operator_matricula' => (string) $meta->id_usuario,
+                            'modified_by_matricula' => (string) auth()->user()->matricula,
+                            'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
+                            'contingency_id' => $contingency->id,
+                            'reason_category' => 'contingencia',
+                            'reason_detail' => 'Reporte registrado con fecha anterior bajo contingencia autorizada por '.$contingency->enabled_by_name.': '.$contingency->reason,
+                            'old_values' => null,
+                            'new_values' => [
+                                'id_ot' => (string) $meta->id_ot,
+                                'proceso' => (string) $meta->proceso,
+                                'maquina' => (string) $meta->maquina,
+                                'fecha' => (string) $meta->fecha,
+                                'h_inicio' => substr((string) $meta->h_inicio, 0, 5),
+                                'h_termino' => substr((string) $meta->h_termino, 0, 5),
+                                'meta' => $meta->meta,
+                            ],
+                            'source' => MetaModificationLog::SOURCE_OPERATOR_CONTINGENCY,
+                        ]);
+                    }
                 }
 
                 return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $processString, 'edit' => 0])->with('success', $successMessage);

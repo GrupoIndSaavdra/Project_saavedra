@@ -155,24 +155,32 @@ function showInlinePasswordForm(type, imgElement = null) {
     floatingBar.appendChild(btnBack);
     floatingBar.appendChild(form);
 
-    // Coordenadas exactas del botón de acción presionado (ligeramente más grande: 68px)
+    // Coordenadas exactas del botón de acción presionado, acotadas de forma segura dentro del viewport
     const rect = imgElement.getBoundingClientRect();
     const btnSize = 68;
     const centerY = rect.top + (rect.height / 2);
     const centerX = rect.left + (rect.width / 2);
 
     floatingBar.style.position = "fixed";
-    floatingBar.style.top = `${centerY - (btnSize / 2)}px`;
-
-    // Evitar que la barra flotante se desborde fuera del viewport en pantallas angostas
-    let leftPos = centerX - (btnSize / 2);
-    if (leftPos + 460 > window.innerWidth) {
-        leftPos = Math.max(16, window.innerWidth - 480);
-    }
-    floatingBar.style.left = `${leftPos}px`;
+    floatingBar.style.top = `${Math.max(12, centerY - (btnSize / 2))}px`;
+    floatingBar.style.left = `${Math.max(12, centerX - (btnSize / 2))}px`;
     floatingBar.style.zIndex = "10000030";
 
     document.body.appendChild(floatingBar);
+
+    // Reajustar posición real tras renderizado para que nunca se corte en ningún nivel de zoom o pantalla
+    const barRect = floatingBar.getBoundingClientRect();
+    const margin = 12;
+    let clampedLeft = barRect.left;
+    let clampedTop = barRect.top;
+    if (clampedLeft + barRect.width > window.innerWidth - margin) {
+        clampedLeft = Math.max(margin, window.innerWidth - barRect.width - margin);
+    }
+    if (clampedTop + barRect.height > window.innerHeight - margin) {
+        clampedTop = Math.max(margin, window.innerHeight - barRect.height - margin);
+    }
+    floatingBar.style.left = `${clampedLeft}px`;
+    floatingBar.style.top = `${clampedTop}px`;
 
     // Auto-focus en el input de contraseña para agilidad del usuario
     setTimeout(() => {
