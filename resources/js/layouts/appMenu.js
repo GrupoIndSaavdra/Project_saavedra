@@ -2,6 +2,54 @@ import "../layouts/partials/messages.js";
 import "../components/cursorPagination.js";
 import "../components/modalCmCalendar.js";
 
+const MENU_SEARCH_KEYWORDS = {
+    home: "inicio home principal dashboard portada bienvenida",
+    masterPriorities: "prioridades gis urgentes ordenes cola plan maestro programacion produccion",
+    masterPrioritiesDisabled: "prioridades desactivadas inactivas canceladas ocultas historial",
+    createMolding: "crear nueva moldura molde alta registro catalogo diseno",
+    editMolding: "editar modificar actualizar moldura molde cambios",
+    createMasterWO: "ot orden trabajo wo crear modificar master nueva pedido cliente",
+    manageWO: "ot orden trabajo wo programacion fechas modificar asignar almacen fundicion",
+    piecesInProgress: "ot orden trabajo wo progreso avance estatus piezas curso activas seguimiento",
+    machinesOccupied: "maquinas ocupadas tornos fresadoras cnc en uso produccion operadores activos",
+    piecesOccupied: "piezas ocupadas proceso activas en curso operadores liberacion",
+    "pta.analysis": "pta soldadura analisis resultados plasma recubrimiento aleacion",
+    "pta.segunda_pasada": "pta soldadura segunda pasada 2da reproceso recubrimiento",
+    "materiales.index": "catalogo materiales acero hierro fundicion aleacion materia prima",
+    "catalogo.clases_procesos.index": "catalogo clases procesos molde fondo bombillo corona obturador plato embudo plantillas tiempos",
+    "ayudas_fundicion.manage": "ayudas visuales fundicion pdf documentos guias instructivos",
+    "ayudas.manage": "ayudas visuales maquinados pdf documentos guias instructivos",
+    "fundicion.manage": "dibujos planos fundicion pdf ingenieria especificaciones",
+    "dibujos.manage": "dibujos planos maquinados pdf ingenieria especificaciones",
+    "programas.manage": "programas cnc codigo g maquinado archivos control numerico",
+    "manuales.manage": "manuales procesos procedimientos documentos pdf capacitacion",
+    showPiecesReport_view: "reporte piezas produccion avance historial completadas resumen",
+    productionData: "productividad datos estadisticas graficas eficiencia operadores tiempos metas",
+    "operatorReports.index": "modificacion reportes operadores metas editar corregir reasignar eliminar contingencia fechas auditoria extemporaneos",
+    "reportes.reenvio": "reenviar correo email reporte diario envio notificaciones",
+    "reportes.pta": "envio correo email reportes pta soldadura notificaciones",
+    users: "usuarios lista empleados operadores matriculas perfiles cuentas permisos",
+    usersOrganigrama: "organigrama puestos jerarquia departamentos estructura personal",
+    createUser: "registrar usuario nuevo crear alta empleado operador matricula",
+    recoverPassword: "recuperar contrasena clave password restablecer acceso cuenta",
+    adminLogsReport: "logs administracion auditoria bitacora movimientos cambios eventos sistema",
+    systemLogsReport: "logs produccion auditoria bitacora errores eventos sistema",
+    showReleasePieces_view: "liberacion liberar piezas calidad aprobar rechazar scar inspeccion",
+    cNominals: "cotas nominales tolerancias medidas dimensiones calidad editar",
+    "calidad.fundicion.index": "calidad dibujos planos ayudas fundicion pdf documentos",
+    "calidad.maquinados.index": "calidad dibujos planos ayudas maquinados pdf documentos",
+    "calidad.r_interno_salidas.index": "calidad reporte inspeccion visual salidas molduras registro interno",
+    "calidad.inspeccion_visual.index": "calidad reporte volumetrico dimensional medidas inspeccion",
+    "almacen.fundicion.index": "almacen dibujos planos ayudas fundicion pdf documentos",
+    "herramientas.tecamac.index": "herramientas planta tecamac almacen inventario insertos corte consumibles",
+    "soldadura.generarQRLote": "soldadura qr lote generar etiquetas polvo",
+    "soldadura.generarQRIndividual": "soldadura qr individual botes generar etiquetas polvo",
+    "soldadura.recepcionPlanta": "soldadura qr entrada recepcion planta almacen",
+    "soldadura.liberarQRPlanta": "soldadura qr entrega liberar salida planta maquina",
+    "soldadura.regenerarQR": "soldadura qr regenerar reimprimir etiquetas",
+    processProduction: "proceso produccion operador captura reporte maquina piezas",
+};
+
 function initAppMenu() {
     let btn_open = document.querySelector(".open-menu");
     let nav = document.querySelector(".filter-opacity");
@@ -29,22 +77,30 @@ function initAppMenu() {
     });
 
     let closeTimer = null;
+    const closeNavDrawer = () => {
+        if (!nav || !btn_open) return;
+        const headerEl = btn_open.closest("header");
+        nav.classList.remove("is-open");
+        btn_open.classList.remove("is-open");
+        if (headerEl) headerEl.classList.remove("menu-is-open");
+        btn_open.setAttribute("aria-expanded", "false");
+        nav.style.opacity = "0";
+        if (typeof window.__resetMenuSearch === "function") {
+            window.__resetMenuSearch();
+        }
+        if (closeTimer) clearTimeout(closeTimer);
+        closeTimer = setTimeout(() => {
+            if (!nav.classList.contains("is-open")) {
+                nav.style.visibility = "hidden";
+            }
+        }, 220);
+    };
 
     if (btn_open && nav) {
         let headerEl = btn_open.closest("header");
         btn_open.addEventListener("click", function () {
             if (nav.classList.contains("is-open")) {
-                nav.classList.remove("is-open");
-                btn_open.classList.remove("is-open");
-                if (headerEl) headerEl.classList.remove("menu-is-open");
-                btn_open.setAttribute("aria-expanded", "false");
-                nav.style.opacity = "0";
-                if (closeTimer) clearTimeout(closeTimer);
-                closeTimer = setTimeout(() => {
-                    if (!nav.classList.contains("is-open")) {
-                        nav.style.visibility = "hidden";
-                    }
-                }, 220);
+                closeNavDrawer();
             } else {
                 if (closeTimer) clearTimeout(closeTimer);
                 nav.classList.add("is-open");
@@ -60,22 +116,35 @@ function initAppMenu() {
                         activeLink.scrollIntoView({ block: "center", behavior: "smooth" });
                     }, 50);
                 }
+
+                // Enfocar buscador automáticamente en escritorio (sin abrir teclado en táctil)
+                const searchInput = document.getElementById("navMenuSearchInput");
+                if (searchInput && window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+                    setTimeout(() => {
+                        if (nav.classList.contains("is-open")) {
+                            searchInput.focus({ preventScroll: true });
+                        }
+                    }, 120);
+                }
             }
         });
 
         nav.addEventListener("click", function (e) {
             if (e.target === nav) {
-                nav.classList.remove("is-open");
-                btn_open.classList.remove("is-open");
-                if (headerEl) headerEl.classList.remove("menu-is-open");
-                btn_open.setAttribute("aria-expanded", "false");
-                nav.style.opacity = "0";
-                if (closeTimer) clearTimeout(closeTimer);
-                closeTimer = setTimeout(() => {
-                    if (!nav.classList.contains("is-open")) {
-                        nav.style.visibility = "hidden";
+                closeNavDrawer();
+            }
+        });
+
+        document.addEventListener("keydown", function (e) {
+            if (e.key === "Escape" && nav.classList.contains("is-open")) {
+                const searchInput = document.getElementById("navMenuSearchInput");
+                if (searchInput && searchInput.value.trim() !== "") {
+                    if (typeof window.__resetMenuSearch === "function") {
+                        window.__resetMenuSearch(true);
                     }
-                }, 220);
+                    return;
+                }
+                closeNavDrawer();
             }
         });
     }
@@ -211,6 +280,327 @@ function createMenu(profile) {
             sessionStorage.removeItem("active_top_section");
         }
         sessionStorage.setItem("active_menu_href", targetLink.href);
+    }
+
+    try {
+        initMenuSearch(profile, ul);
+    } catch (err) {
+        console.error("Error al inicializar buscador del menú:", err);
+    }
+}
+
+function normalizeMenuSearchText(text) {
+    return String(text || "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\./g, "")
+        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
+function escapeMenuHtml(str) {
+    return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+function highlightMenuText(originalText, tokens) {
+    const text = String(originalText || "");
+    if (!tokens.length || !text) return escapeMenuHtml(text);
+
+    // Mapea cada carácter del texto original a su versión normalizada (sin acentos y en minúscula)
+    const chars = Array.from(text);
+    const normChars = [];
+    const indexMap = [];
+
+    chars.forEach((ch, idx) => {
+        const clean = ch
+            .toLowerCase()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "");
+        if (!clean || clean === ".") return;
+        for (const c of clean) {
+            normChars.push(c);
+            indexMap.push(idx);
+        }
+    });
+
+    const normStr = normChars.join("");
+    const ranges = [];
+
+    tokens.forEach((token) => {
+        if (!token) return;
+        let pos = 0;
+        while ((pos = normStr.indexOf(token, pos)) !== -1) {
+            const startOrig = indexMap[pos];
+            const endOrig = indexMap[pos + token.length - 1] + 1;
+            ranges.push([startOrig, endOrig]);
+            pos += token.length;
+        }
+    });
+
+    if (!ranges.length) return escapeMenuHtml(text);
+
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged = [ranges[0]];
+    for (let i = 1; i < ranges.length; i++) {
+        const last = merged[merged.length - 1];
+        if (ranges[i][0] <= last[1]) {
+            last[1] = Math.max(last[1], ranges[i][1]);
+        } else {
+            merged.push(ranges[i]);
+        }
+    }
+
+    let html = "";
+    let cursor = 0;
+    merged.forEach(([start, end]) => {
+        if (start > cursor) {
+            html += escapeMenuHtml(chars.slice(cursor, start).join(""));
+        }
+        html += `<mark class="nav-search-highlight">${escapeMenuHtml(chars.slice(start, end).join(""))}</mark>`;
+        cursor = end;
+    });
+    if (cursor < chars.length) {
+        html += escapeMenuHtml(chars.slice(cursor).join(""));
+    }
+    return html;
+}
+
+function initMenuSearch(profile, navListEl) {
+    const input = document.getElementById("navMenuSearchInput");
+    const clearBtn = document.getElementById("navMenuSearchClear");
+    const metaEl = document.getElementById("navMenuSearchMeta");
+    const resultsEl = document.getElementById("navMenuSearchResults");
+    const wrapEl = document.getElementById("navSearchWrap");
+
+    if (!input || !resultsEl || !navListEl) return;
+
+    const userPuestoEl = document.getElementById("user_puesto");
+    const userPuesto = userPuestoEl ? userPuestoEl.value.trim().toUpperCase() : "";
+    const isAllowed =
+        ["1", "10", "0"].includes(String(profile)) || userPuesto.includes("SISTEMAS");
+
+    if (!isAllowed) {
+        if (wrapEl) wrapEl.remove();
+        resultsEl.remove();
+        return;
+    }
+
+    // Construir índice únicamente a partir de los enlaces ya autorizados y renderizados
+    const items = Array.from(navListEl.querySelectorAll("a.nav-link")).map((link) => {
+        const title = (link.textContent || "").trim();
+        const menuPath = link.dataset.menuPath || title;
+        const pathParts = menuPath.split(" > ").map((p) => p.trim()).filter(Boolean);
+        const breadcrumb = pathParts.length > 1 ? pathParts.slice(0, -1).join(" › ") : "Acceso directo";
+        const routeKey = link.dataset.routeKey || "";
+        const extraKeywords = MENU_SEARCH_KEYWORDS[routeKey] || "";
+
+        const normTitle = normalizeMenuSearchText(title);
+        const normBreadcrumb = normalizeMenuSearchText(breadcrumb);
+        const normKeywords = normalizeMenuSearchText(extraKeywords);
+
+        return {
+            link,
+            title,
+            breadcrumb,
+            isActive: link.classList.contains("active"),
+            normTitle,
+            normBreadcrumb,
+            normKeywords,
+            searchHaystack: `${normTitle} ${normBreadcrumb} ${normKeywords}`.trim(),
+        };
+    });
+
+    let currentMatches = [];
+    let focusedIndex = -1;
+
+    const updateFocusedItem = (nextIndex) => {
+        const nodes = resultsEl.querySelectorAll(".nav-search-item");
+        if (!nodes.length) {
+            focusedIndex = -1;
+            return;
+        }
+        const bounded = ((nextIndex % nodes.length) + nodes.length) % nodes.length;
+        focusedIndex = bounded;
+        nodes.forEach((node, idx) => {
+            const isSel = idx === focusedIndex;
+            node.classList.toggle("is-focused", isSel);
+            node.setAttribute("aria-selected", isSel ? "true" : "false");
+            if (isSel) {
+                node.scrollIntoView({ block: "nearest" });
+            }
+        });
+    };
+
+    const renderResults = (rawQuery) => {
+        const trimmed = String(rawQuery || "").trim();
+        const normQuery = normalizeMenuSearchText(trimmed);
+
+        if (!normQuery) {
+            navListEl.hidden = false;
+            resultsEl.hidden = true;
+            resultsEl.innerHTML = "";
+            if (clearBtn) clearBtn.hidden = true;
+            if (metaEl) {
+                metaEl.hidden = true;
+                metaEl.innerHTML = "";
+            }
+            currentMatches = [];
+            focusedIndex = -1;
+            return;
+        }
+
+        if (clearBtn) clearBtn.hidden = false;
+        navListEl.hidden = true;
+        resultsEl.hidden = false;
+
+        const tokens = normQuery.split(" ").filter(Boolean);
+
+        currentMatches = items
+            .map((item) => {
+                const allMatch = tokens.every((tok) => item.searchHaystack.includes(tok));
+                if (!allMatch) return null;
+
+                let score = 0;
+                if (item.normTitle === normQuery) score += 140;
+                else if (item.normTitle.startsWith(normQuery)) score += 90;
+                else if (item.normTitle.includes(normQuery)) score += 65;
+
+                tokens.forEach((tok) => {
+                    if (item.normTitle.includes(tok)) {
+                        score += 25;
+                        if (item.normTitle.startsWith(tok) || item.normTitle.includes(` ${tok}`)) {
+                            score += 12;
+                        }
+                    } else if (item.normBreadcrumb.includes(tok)) {
+                        score += 15;
+                    } else if (item.normKeywords.includes(tok)) {
+                        score += 10;
+                    }
+                });
+
+                if (item.isActive) score += 2;
+                return { item, score };
+            })
+            .filter(Boolean)
+            .sort((a, b) => b.score - a.score || a.item.title.localeCompare(b.item.title, "es"));
+
+        if (metaEl) {
+            const count = currentMatches.length;
+            const label = count === 1 ? "1 vista encontrada" : `${count} vistas encontradas`;
+            metaEl.innerHTML = `<span class="nav-search-count">${label}</span><span class="nav-search-kbd-hint">↑↓ · Enter · Esc</span>`;
+            metaEl.hidden = false;
+        }
+
+        if (!currentMatches.length) {
+            focusedIndex = -1;
+            resultsEl.innerHTML = `
+                <div class="nav-search-empty">
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="11" cy="11" r="8"></circle>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                        <line x1="8" y1="11" x2="14" y2="11"></line>
+                    </svg>
+                    <p class="nav-search-empty-title">Sin vistas para «${escapeMenuHtml(trimmed)}»</p>
+                    <p class="nav-search-empty-hint">Prueba con: OT, dibujos, PTA, calidad, logs, reportes, usuarios o QR.</p>
+                </div>
+            `;
+            return;
+        }
+
+        const frag = document.createDocumentFragment();
+        currentMatches.forEach(({ item }, idx) => {
+            const a = document.createElement("a");
+            a.href = item.link.href;
+            a.className = "nav-search-item" + (item.isActive ? " is-current" : "");
+            a.setAttribute("role", "option");
+            a.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+            if (idx === 0) a.classList.add("is-focused");
+
+            const titleHtml = highlightMenuText(item.title, tokens);
+            const pathHtml = highlightMenuText(item.breadcrumb, tokens);
+            const currentBadge = item.isActive
+                ? `<span class="nav-search-current-badge">Actual</span>`
+                : "";
+
+            a.innerHTML = `
+                <div class="nav-search-item-head">
+                    <span class="nav-search-item-title">${titleHtml}</span>
+                    ${currentBadge}
+                </div>
+                <span class="nav-search-item-path">${pathHtml}</span>
+            `;
+
+            a.addEventListener("mouseenter", () => {
+                updateFocusedItem(idx);
+            });
+
+            a.addEventListener("click", (e) => {
+                e.preventDefault();
+                handleNavClick(item.link);
+            });
+
+            frag.appendChild(a);
+        });
+
+        resultsEl.innerHTML = "";
+        resultsEl.appendChild(frag);
+        focusedIndex = 0;
+    };
+
+    const resetSearch = (keepFocus = false) => {
+        input.value = "";
+        renderResults("");
+        if (keepFocus) {
+            input.focus({ preventScroll: true });
+        }
+    };
+
+    window.__resetMenuSearch = resetSearch;
+
+    input.addEventListener("input", () => {
+        renderResults(input.value);
+    });
+
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") {
+            if (currentMatches.length) {
+                e.preventDefault();
+                updateFocusedItem(focusedIndex + 1);
+            }
+        } else if (e.key === "ArrowUp") {
+            if (currentMatches.length) {
+                e.preventDefault();
+                updateFocusedItem(focusedIndex - 1);
+            }
+        } else if (e.key === "Enter") {
+            if (currentMatches.length) {
+                e.preventDefault();
+                const targetIdx = focusedIndex >= 0 ? focusedIndex : 0;
+                const chosen = currentMatches[targetIdx];
+                if (chosen) {
+                    handleNavClick(chosen.item.link);
+                }
+            }
+        } else if (e.key === "Escape") {
+            if (input.value.trim() !== "") {
+                e.preventDefault();
+                e.stopPropagation();
+                resetSearch(true);
+            }
+        }
+    });
+
+    if (clearBtn) {
+        clearBtn.addEventListener("click", () => {
+            resetSearch(true);
+        });
     }
 }
 
@@ -354,6 +744,7 @@ function buildNavLinkItem(route, trail = [], topSection = "") {
     }
     a.textContent = route[1];
 
+    a.dataset.routeKey = route[0] || "";
     a.dataset.menuPath = trail.length ? [...trail, route[1]].join(" > ") : route[1];
     a.dataset.topSection = topSection;
 
