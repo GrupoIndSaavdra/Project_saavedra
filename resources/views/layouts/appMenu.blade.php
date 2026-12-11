@@ -58,6 +58,16 @@
                 @endif
             @endif
             <div class="filter-opacity">
+                @php
+                    $userPerfilStr = (string) auth()->user()->perfil;
+                    $userPuestoStr = strtoupper(auth()->user()->puestoInfo->nombre ?? (auth()->user()->puesto ?? ''));
+                    // Si tiene sesión temporal Y NO ES perfil administrativo/calidad, se recorta su menú
+                    $isPtaTemp =
+                        session('pta_temp_auth') && !in_array($userPerfilStr, ['1', '2', '3', '6', '8', '10', '0'], true);
+                    // Buscador rápido de vistas exclusivo para Master (1) y Sistemas (10 / puesto SISTEMAS / 0)
+                    $canUseMenuSearch =
+                        !$isPtaTemp && (in_array($userPerfilStr, ['1', '10', '0'], true) || str_contains($userPuestoStr, 'SISTEMAS'));
+                @endphp
                 <nav class="nav" id="nav">
                     <!-- Cabecera del Menú Lateral -->
                     <div class="nav-drawer-header">
@@ -70,16 +80,41 @@
                         </div>
                     </div>
 
+                    @if ($canUseMenuSearch)
+                        <!-- Buscador rápido de vistas (Master y Sistemas) -->
+                        <div class="nav-search-wrap" id="navSearchWrap">
+                            <div class="nav-search-box">
+                                <svg class="nav-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                                    stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+                                    aria-hidden="true">
+                                    <circle cx="11" cy="11" r="8"></circle>
+                                    <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                                </svg>
+                                <input type="text" id="navMenuSearchInput" class="nav-search-input"
+                                    placeholder="Buscar vista o palabra clave..." autocomplete="off" spellcheck="false"
+                                    aria-label="Buscar vista en el menú">
+                                <button type="button" id="navMenuSearchClear" class="nav-search-clear"
+                                    title="Limpiar búsqueda" aria-label="Limpiar búsqueda" hidden>
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                        stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                                    </svg>
+                                </button>
+                            </div>
+                            <div class="nav-search-meta" id="navMenuSearchMeta" hidden></div>
+                        </div>
+                    @endif
+
                     <ul class="nav-list"></ul>
+
+                    @if ($canUseMenuSearch)
+                        <div class="nav-search-results" id="navMenuSearchResults" role="listbox"
+                            aria-label="Resultados de búsqueda de vistas" hidden></div>
+                    @endif
 
                     <!-- Pie del Menú con Cerrar Sesión -->
                     <div class="nav-drawer-footer">
-                        @php
-                            // Si tiene sesión temporal Y NO ES perfil administrativo/calidad, se recorta su menú
-                            $isPtaTemp =
-                                session('pta_temp_auth') && !in_array((string) auth()->user()->perfil, ['1', '2', '3', '6', '8', '10', '0'], true);
-                        @endphp
-
                         @if ($isPtaTemp)
                             <a class="btn-close-session" href="{{ route('pta.close_temp_session') }}">
                                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -104,7 +139,7 @@
                     </div>
                     <input type="hidden" value="{{ $isPtaTemp ? 'pta_temp' : auth()->user()->perfil }}" id="profile">
                     <input type="hidden" value="{{ auth()->user()->puesto_id ?? '' }}" id="user_puesto_id">
-                    <input type="hidden" value="{{ strtoupper(auth()->user()->puestoInfo->nombre ?? (auth()->user()->puesto ?? '')) }}" id="user_puesto">
+                    <input type="hidden" value="{{ $userPuestoStr }}" id="user_puesto">
                 </nav>
             </div>
 
