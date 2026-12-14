@@ -2046,20 +2046,45 @@ class SaavedraSync extends Command
                             @mkdir($destDir, 0755, true);
                         }
 
-                        file_put_contents($destPath, $downRes->body());
-                        if (isset($cloudInfo['mtime'])) {
-                            @touch($destPath, (int) $cloudInfo['mtime']);
-                        }
+                        try {
+                            // En Windows/NTFS, quitar atributo Read-Only si el archivo ya existe antes de sobrescribir
+                            if (file_exists($destPath) && !is_writable($destPath)) {
+                                @chmod($destPath, 0666);
+                            }
 
-                        $relStorage = "{$baseRelative}/{$path}";
-                        if (str_starts_with($path, 'DIBUJOS_MAQUINADOS/')) {
-                            \App\Console\Commands\SyncMaquinadosDocs::syncSingleFile($relStorage, 'dibujo', 'upsert');
-                        } elseif (str_starts_with($path, 'AYUDAS_MAQUINADOS/')) {
-                            \App\Console\Commands\SyncMaquinadosDocs::syncSingleFile($relStorage, 'ayuda', 'upsert');
-                        }
+                            $written = @file_put_contents($destPath, $downRes->body());
+                            if ($written === false) {
+                                // Fallback atómico si el archivo estaba bloqueado momentáneamente
+                                $tmpPath = $destPath . '.sync_tmp';
+                                if (@file_put_contents($tmpPath, $downRes->body()) !== false) {
+                                    @chmod($destPath, 0666);
+                                    if (!@rename($tmpPath, $destPath)) {
+                                        @unlink($tmpPath);
+                                        throw new \RuntimeException("Permission denied writing '{$path}' (archivo en uso o sin permisos)");
+                                    }
+                                } else {
+                                    throw new \RuntimeException("Permission denied writing '{$path}' (archivo en uso o sin permisos)");
+                                }
+                            }
 
-                        $pulled++;
-                        $bytesMoved += (int) ($cloudInfo['size'] ?? 0);
+                            if (isset($cloudInfo['mtime'])) {
+                                @touch($destPath, (int) $cloudInfo['mtime']);
+                            }
+
+                            $relStorage = "{$baseRelative}/{$path}";
+                            if (str_starts_with($path, 'DIBUJOS_MAQUINADOS/')) {
+                                \App\Console\Commands\SyncMaquinadosDocs::syncSingleFile($relStorage, 'dibujo', 'upsert');
+                            } elseif (str_starts_with($path, 'AYUDAS_MAQUINADOS/')) {
+                                \App\Console\Commands\SyncMaquinadosDocs::syncSingleFile($relStorage, 'ayuda', 'upsert');
+                            }
+
+                            $pulled++;
+                            $bytesMoved += (int) ($cloudInfo['size'] ?? 0);
+                        } catch (\Throwable $fileEx) {
+                            $this->clearLiveLine();
+                            $this->line("<fg=yellow>[WARN]</> op=FS_PULL_SKIP path=\"{$path}\" reason=\"" . $fileEx->getMessage() . '"');
+                            $this->logSync("[FS-PULL-SKIP] path={$path} err=" . $fileEx->getMessage(), 'warning');
+                        }
                     } else {
                         $this->clearLiveLine();
                         $this->line("<fg=red>[ERR ]</> op=FS_PULL path=\"{$path}\" status=HTTP_" . $downRes->status());
