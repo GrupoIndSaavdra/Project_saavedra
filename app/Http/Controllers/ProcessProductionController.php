@@ -764,12 +764,54 @@ class ProcessProductionController extends Controller
         return $piecesCount;
     }
 
+    /**
+     * Valida en servidor que las medidas numéricas obligatorias vengan completas (no nulas ni vacías).
+     * Retorna mensaje de error si falta alguna medida o null si todo es válido.
+     */
+    protected function validateRequiredMeasurements(Request $request, string $processName, ?int $index = null): ?string
+    {
+        $requiredMap = [
+            'Acabado Molde' => AcabadoMoldeController::REQUIRED_NUMERIC_FIELDS,
+            'Barreno Profundidad' => BarrenoProfundidadController::REQUIRED_NUMERIC_FIELDS,
+        ];
+
+        if (! isset($requiredMap[$processName])) {
+            return null;
+        }
+
+        $missing = [];
+        foreach ($requiredMap[$processName] as $field) {
+            if ($index !== null) {
+                $arr = $request->input($field);
+                $val = is_array($arr) ? ($arr[$index] ?? null) : null;
+            } else {
+                $val = $request->input($field);
+            }
+
+            if ($val === null || trim((string) $val) === '' || ! is_numeric($val)) {
+                $missing[] = $field;
+            }
+        }
+
+        if (! empty($missing)) {
+            return 'No se puede guardar la pieza sin capturar todas las medidas obligatorias (faltan: '.implode(', ', $missing).').';
+        }
+
+        return null;
+    }
+
     public function storePiece(Request $request)
     {
         $this->mergeJsonIntoRequest($request);
         $meta = Metas::query()->find($request->input('meta'));
         $machine = Maquinas::query()->where('id_meta', $meta->id)->first();
         if ($machine) {
+            $validationError = $this->validateRequiredMeasurements($request, (string) $meta->proceso);
+            if ($validationError !== null) {
+                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                    ->with('error', $validationError);
+            }
+
             $user = auth()->user();
             if ($user && in_array((string) $user->perfil, ['2', '9'], true)) {
                 // REINICIAR CRONÓMETRO: Se registra actividad de producción (con 00 segs)
@@ -777,7 +819,11 @@ class ProcessProductionController extends Controller
             }
 
             $class = Clase::query()->find($meta->id_clase);
-            $this->savePiece($class, $meta->proceso, $request, $meta);
+            $saved = $this->savePiece($class, $meta->proceso, $request, $meta);
+            if ($saved === false) {
+                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                    ->with('error', 'No se pudo guardar la pieza: faltan medidas obligatorias o no se localizó el registro.');
+            }
 
             //Retornar pieza siguiente
             return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with('success', 'Pieza registrada correctamente.');
@@ -807,9 +853,12 @@ class ProcessProductionController extends Controller
             //Guardar los datos de la pieza en su respectiva tabla del proceso
             $controllerProcess = $this->get_ControllerProcess($processString, $class);
             if ($processName == 'Copiado') {
-                $controllerProcess->storePiece($request, $cNominal, $tolerance, $index !== null ? $index : null, $arrayPieces);
+                $stored = $controllerProcess->storePiece($request, $cNominal, $tolerance, $index !== null ? $index : null, $arrayPieces);
             } else {
-                $controllerProcess->storePiece($request, $cNominal, $tolerance, $index !== null ? $index : null);
+                $stored = $controllerProcess->storePiece($request, $cNominal, $tolerance, $index !== null ? $index : null);
+            }
+            if ($stored === false) {
+                return false;
             }
         } else {
             //Guardar los datos de la pieza en su respectiva tabla del proceso
@@ -1202,6 +1251,13 @@ class ProcessProductionController extends Controller
             $this->savePiece($class, $meta->proceso, $request, $meta);
         } else {
             $arrayPieces = $request->input('piece') ? array_unique($request->input('piece')) : [];
+            foreach ($arrayPieces as $index => $piece) {
+                $validationError = $this->validateRequiredMeasurements($request, (string) $meta->proceso, (int) $index);
+                if ($validationError !== null) {
+                    return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 2])
+                        ->with('error', $validationError);
+                }
+            }
             foreach ($arrayPieces as $index => $piece) {
                 if ($meta->proceso == 'Copiado') {
                     $this->savePiece($class, $meta->proceso, $request, $meta, $index, $arrayPieces);
