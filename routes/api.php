@@ -40,6 +40,7 @@ Route::prefix('sync')
     Route::get('/deletions', [\App\Http\Controllers\Api\SyncController::class, 'deletions']);
     Route::post('/push-deletions', [\App\Http\Controllers\Api\SyncController::class, 'pushDeletions']);
     Route::post('/verify-ids', [\App\Http\Controllers\Api\SyncController::class, 'verifyIds']);
+    Route::post('/table-counts', [\App\Http\Controllers\Api\SyncController::class, 'tableCounts']);
     Route::get('/pull', [\App\Http\Controllers\Api\SyncController::class, 'pull']);
     Route::match(['get', 'post'], '/push', [\App\Http\Controllers\Api\SyncController::class, 'push']);
 

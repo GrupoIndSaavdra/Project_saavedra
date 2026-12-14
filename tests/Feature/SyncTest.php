@@ -260,4 +260,19 @@ class SyncTest extends TestCase
         $replay = $service->consumeToken($token, 'local');
         $this->assertNull($replay);
     }
+
+    /**
+     * Prueba que /api/sync/table-counts devuelva conteos reales para acelerar --reconcile.
+     */
+    public function test_table_counts_endpoint_returns_counts(): void
+    {
+        $token = config('sync.token');
+        $response = $this->withHeaders(['X-Sync-Token' => $token])->postJson('/api/sync/table-counts', [
+            'tables' => ['users'],
+        ]);
+
+        $response->assertStatus(200);
+        $response->assertJson(['success' => true]);
+        $this->assertIsInt($response->json('counts.users'));
+    }
 }
