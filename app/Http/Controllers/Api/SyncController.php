@@ -408,6 +408,43 @@ class SyncController extends Controller
     }
 
     /**
+     * Retorna en bloque el COUNT(*) real de un lote de tablas en cPanel para acelerar --reconcile 10x.
+     */
+    public function tableCounts(Request $request): JsonResponse
+    {
+        if ($authError = $this->validateToken($request)) {
+            return $authError;
+        }
+
+        $tables = $request->input('tables', []);
+        if (!is_array($tables) || empty($tables)) {
+            return response()->json([
+                'success' => true,
+                'counts' => [],
+            ]);
+        }
+
+        $this->ensureSchemaCache();
+        $counts = [];
+        foreach (array_slice($tables, 0, 80) as $tbl) {
+            $tbl = (string) $tbl;
+            if (!$this->isTableAllowed($tbl)) {
+                continue;
+            }
+            try {
+                $counts[$tbl] = (int) DB::table($tbl)->count();
+            } catch (\Throwable $e) {
+                // Si una tabla falla, omitir para que el cliente la maneje con seguridad
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'counts' => $counts,
+        ]);
+    }
+
+    /**
      * Retorna el listado de tablas elegibles para sincronizar.
      */
     public function tables(Request $request): JsonResponse
