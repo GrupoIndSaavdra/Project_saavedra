@@ -279,11 +279,15 @@ class MachinesController extends Controller
                 'trace' => $e->getTraceAsString(),
             ]);
 
+            $clientMsg = config('app.debug')
+                ? 'Ocurrió un error al desocupar la máquina: ' . $e->getMessage()
+                : 'Ocurrió un error al desocupar la máquina.';
+
             if ($request->wantsJson() || $request->ajax()) {
-                return response()->json(['success' => false, 'message' => 'Ocurrió un error al desocupar la máquina: ' . $e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $clientMsg], 500);
             }
 
-            return redirect()->route('machinesOccupied')->with(['error' => 'Ocurrió un error al desocupar la máquina: ' . $e->getMessage()]);
+            return redirect()->route('machinesOccupied')->with(['error' => $clientMsg]);
         }
     }
 }

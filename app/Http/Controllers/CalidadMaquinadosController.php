@@ -259,7 +259,9 @@ class CalidadMaquinadosController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Ocurrió un error al ejecutar la sincronización: ' . $e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Ocurrió un error al ejecutar la sincronización: ' . $e->getMessage()
+                    : 'Ocurrió un error al ejecutar la sincronización.',
             ], 500);
         }
     }

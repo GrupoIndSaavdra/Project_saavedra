@@ -281,7 +281,11 @@ class ProgramasCncController extends Controller
         } catch (\Throwable $e) {
             Log::error('Error en ProgramasCncController@getFiles: '.$e->getMessage());
 
-            return response()->json(['archivos' => [], 'existe' => false, 'error' => $e->getMessage()], 200);
+            return response()->json([
+                'archivos' => [],
+                'existe' => false,
+                'error' => config('app.debug') ? $e->getMessage() : 'Error al consultar los archivos.',
+            ], 200);
         }
     }
 
@@ -394,7 +398,11 @@ class ProgramasCncController extends Controller
         } catch (\Exception $e) {
             Log::error('Error en ProgramasCncController@createFolder: '.$e->getMessage());
 
-            return response()->json(['success' => false, 'message' => 'Ocurrió un error al crear la carpeta.', 'error' => $e->getMessage()], 500);
+            return response()->json([
+                'success' => false,
+                'message' => 'Ocurrió un error al crear la carpeta.',
+                'error' => config('app.debug') ? $e->getMessage() : null,
+            ], 500);
         }
     }
 

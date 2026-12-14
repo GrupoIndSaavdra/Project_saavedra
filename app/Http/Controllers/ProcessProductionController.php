@@ -642,9 +642,11 @@ class ProcessProductionController extends Controller
         $n_juego = $piece->n_pieza ? $piece->n_pieza : $piece->n_juego;
         $n_juego = substr($n_juego, 0, -1);
 
+        $n_juego_regex = '^'.preg_replace('/([\\\\.^$*+?()[\]{}|])/', '\\\\$1', (string) $n_juego).'[A-Z]$';
+
         $unoccupiedPieceV = Pieza::query()->where('id_clase', $class->id)
             ->where('proceso', $processName)
-            ->whereRaw("n_pieza REGEXP '^{$n_juego}[A-Z]$'")
+            ->whereRaw('n_pieza REGEXP ?', [$n_juego_regex])
             ->first();
 
         if ($unoccupiedPieceV) {

@@ -1938,7 +1938,9 @@ class CalidadFundicionController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al generar el SCAR: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al generar el SCAR: '.$e->getMessage()
+                    : 'Ocurrió un error al generar el reporte SCAR.',
             ], 500);
         }
     }
@@ -2291,7 +2293,9 @@ class CalidadFundicionController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Los datos se guardaron pero la alerta por correo no pudo enviarse: '.$mailEx->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Los datos se guardaron pero la alerta por correo no pudo enviarse: '.$mailEx->getMessage()
+                    : 'Los datos se guardaron pero la alerta por correo no pudo enviarse.',
             ], 500);
         }
 
@@ -3087,7 +3091,9 @@ class CalidadFundicionController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'El estado se actualizó correctamente, pero hubo un detalle al enviar la notificación por correo: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'El estado se actualizó correctamente, pero hubo un detalle al enviar la notificación por correo: '.$e->getMessage()
+                    : 'El estado se actualizó correctamente, pero hubo un detalle al enviar la notificación por correo.',
             ]);
         }
     }

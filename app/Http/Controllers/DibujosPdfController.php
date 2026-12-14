@@ -352,7 +352,7 @@ class DibujosPdfController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => $e instanceof HttpException ? $e->getMessage() : 'Ocurrió un error al crear la carpeta.',
-                'error' => $e->getMessage(),
+                'error' => config('app.debug') ? $e->getMessage() : null,
             ], $e instanceof HttpException ? $e->getStatusCode() : 500);
         }
     }
