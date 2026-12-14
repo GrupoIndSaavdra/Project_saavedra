@@ -2706,16 +2706,17 @@ class PzasGeneralesController extends Controller
         $password = $request->input('passwordAdmin');
 
         if ($password) {
-            $users = User::all();
+            $users = User::query()
+                ->where('estatus', '=', 1, 'and')
+                ->whereIn('perfil', ['1', '2', '3', '10', '0'], 'and', false)
+                ->get(['id', 'nombre', 'a_paterno', 'a_materno', 'perfil', 'contrasena']);
             foreach ($users as $user) {
-                if (in_array((string) $user->perfil, ['1', '2', '3', '10', '0'], true)) { // Verificar usuarios administrativos (1, 2, 3, 10)
-                    if (Hash::check($password, $user->contrasena)) {
-                        return response()->json([
-                            'success' => true,
-                            'message' => 'Contraseña correcta. Acceso autorizado.',
-                            'adminUser' => $user->nombre.' '.$user->a_paterno.' '.$user->a_materno,
-                        ]);
-                    }
+                if (Hash::check($password, $user->contrasena)) {
+                    return response()->json([
+                        'success' => true,
+                        'message' => 'Contraseña correcta. Acceso autorizado.',
+                        'adminUser' => $user->nombre.' '.$user->a_paterno.' '.$user->a_materno,
+                    ]);
                 }
             }
         }

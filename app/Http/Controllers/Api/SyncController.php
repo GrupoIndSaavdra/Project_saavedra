@@ -110,7 +110,7 @@ class SyncController extends Controller
     {
         $prodToken = config('sync.token');
         $devToken = config('sync.dev_token');
-        $receivedToken = (string) ($request->header('X-Sync-Token') ?? $request->query('sync_token'));
+        $receivedToken = (string) $request->header('X-Sync-Token', '');
 
         if (empty($receivedToken)) {
             $this->logSync("[CPANEL-AUTH-FAIL] Token ausente desde IP: {$request->ip()}", 'warning');
