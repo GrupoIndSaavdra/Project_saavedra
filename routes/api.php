@@ -27,12 +27,19 @@ Route::middleware('auth:sanctum')->get('/user', function (Request $request) {
 | con el servidor en la nube. Protegidos por validación de X-Sync-Token.
 |
 */
+// Endpoint público ligero de salud para sondeo de failover (Local <-> API Principal)
+Route::get('/health', [\App\Http\Controllers\Api\SyncController::class, 'health'])
+    ->withoutMiddleware([\Illuminate\Routing\Middleware\ThrottleRequests::class . ':api']);
+
 Route::prefix('sync')
     ->withoutMiddleware([\Illuminate\Routing\Middleware\ThrottleRequests::class . ':api'])
     ->group(function () {
     Route::get('/ping', [\App\Http\Controllers\Api\SyncController::class, 'ping']);
     Route::get('/tables', [\App\Http\Controllers\Api\SyncController::class, 'tables']);
     Route::post('/changes', [\App\Http\Controllers\Api\SyncController::class, 'changes']);
+    Route::get('/deletions', [\App\Http\Controllers\Api\SyncController::class, 'deletions']);
+    Route::post('/push-deletions', [\App\Http\Controllers\Api\SyncController::class, 'pushDeletions']);
+    Route::post('/verify-ids', [\App\Http\Controllers\Api\SyncController::class, 'verifyIds']);
     Route::get('/pull', [\App\Http\Controllers\Api\SyncController::class, 'pull']);
     Route::match(['get', 'post'], '/push', [\App\Http\Controllers\Api\SyncController::class, 'push']);
 

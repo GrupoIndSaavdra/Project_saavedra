@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\LoginRequest;
 use App\Models\SystemLog;
 use App\Models\User;
+use App\Services\NodeHandoffService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -163,6 +164,51 @@ class LoginController extends Controller
      */
     public function authenticated(Request $request, $user)
     {
+        $handoff = app(NodeHandoffService::class);
+
+        // 1. Enrutamiento automático de Operadores (Perfil 9) desde API Cloud -> Servidor Local de Planta
+        if ($handoff->shouldRedirectOperatorToLocal($user, $request)) {
+            $handoffUrl = $handoff->buildHandoffUrl($user, 'local');
+
+            SystemLog::create([
+                'user_matricula' => $user->matricula,
+                'action' => 'Redirección Automática a Servidor Local',
+                'details' => "Operador (Perfil 9) autenticado en API Cloud desde IP {$request->ip()} redirigido al servidor local de planta.",
+            ]);
+
+            Auth::logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return redirect()->away($handoffUrl);
+        }
+
+        // 2. Enrutamiento automático de Administrativos/CEOs (Perfil != 9) desde Servidor Local -> API Principal
+        if ($handoff->isLocalHost($request) && (string) $user->perfil !== '9') {
+            if ($handoff->shouldRedirectAdminToCloud($user, $request)) {
+                $handoffUrl = $handoff->buildHandoffUrl($user, 'cloud');
+
+                SystemLog::create([
+                    'user_matricula' => $user->matricula,
+                    'action' => 'Redirección Automática a API Principal',
+                    'details' => "Usuario perfil {$user->perfil} autenticado en servidor local redirigido a la URL principal (API).",
+                ]);
+
+                Auth::logout();
+                $request->session()->invalidate();
+                $request->session()->regenerateToken();
+
+                return redirect()->away($handoffUrl);
+            }
+
+            // Sin conexión con la URL principal: activar bandera de Modo Contingencia Local
+            if (config('sync.failover_enabled', true) && !config('sync.is_dev', false)) {
+                $request->session()->put('local_contingency_mode', true);
+            }
+        } else {
+            $request->session()->forget('local_contingency_mode');
+        }
+
         // Si es operador (Perfil 9), inicializamos su cronómetro de productividad desde YA (con 00 segs)
         if ((string) $user->perfil === '9') {
             $user->prod_status = 'welcome';
@@ -177,6 +223,54 @@ class LoginController extends Controller
             'user_matricula' => $user->matricula,
             'action' => 'Inicio de Sesión',
             'details' => "El usuario ha iniciado sesión exitosamente en el sistema desde la IP: {$request->ip()}.",
+        ]);
+
+        return redirect()->route('home');
+    }
+
+    /**
+     * Recibe un token SSO firmado (HMAC-SHA256, 60s, uso único) desde el otro nodo (API <-> Planta Local)
+     * e inicia sesión transparente sin volver a pedir matrícula/contraseña.
+     */
+    public function handoff(Request $request, NodeHandoffService $handoff)
+    {
+        $token = (string) $request->query('token', '');
+        $expectedNode = $handoff->isCloudHost($request) ? 'cloud' : 'local';
+
+        $payload = $handoff->consumeToken($token, $expectedNode);
+        if (!$payload) {
+            return redirect()->route('login')->withErrors(
+                'El enlace de transición automática expiró o ya fue utilizado. Inicia sesión normalmente.'
+            );
+        }
+
+        $user = User::query()
+            ->where('matricula', '=', (string) $payload['mat'], 'and')
+            ->first();
+
+        if (!$user || !$user->estatus) {
+            return redirect()->route('login')->withErrors(
+                'No se pudo validar tu cuenta en este servidor. Inicia sesión normalmente.'
+            );
+        }
+
+        Auth::login($user);
+        $request->session()->regenerate();
+        $request->session()->forget('local_contingency_mode');
+
+        if ((string) $user->perfil === '9') {
+            $user->prod_status = 'welcome';
+            $user->prod_start_at = now()->setSeconds(0);
+            $user->prod_locked_type = null;
+            $user->save();
+
+            Log::channel('productivity')->info("[SESIÓN-SSO] Operador {$user->matricula} transferido a nodo {$expectedNode}. Cronómetro activo.");
+        }
+
+        SystemLog::create([
+            'user_matricula' => $user->matricula,
+            'action' => 'Inicio de Sesión (Transición Automática)',
+            'details' => "Sesión transferida automáticamente hacia nodo {$expectedNode} desde IP: {$request->ip()}.",
         ]);
 
         return redirect()->route('home');

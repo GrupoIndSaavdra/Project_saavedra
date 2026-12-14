@@ -301,5 +301,54 @@
 
 @include('components.modal_cm_calendar')
 
+@auth
+    @if (session('local_contingency_mode') && (string) auth()->user()->perfil !== '9')
+        @php
+            $cloudHealthUrl = rtrim((string) config('sync.cloud_url', 'https://api.grupoindsaavedra.com'), '/') . '/api/health';
+            $cloudLoginUrl = rtrim((string) config('sync.cloud_url', 'https://api.grupoindsaavedra.com'), '/') . '/login';
+        @endphp
+        <div id="gisContingencyBanner"
+            style="position:fixed;bottom:14px;right:14px;z-index:9990;background:rgba(156,3,3,0.92);color:#fff;padding:10px 16px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.28);backdrop-filter:blur(10px);font-size:13px;display:flex;align-items:center;gap:12px;max-width:440px;">
+            <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:#ffd166;flex-shrink:0;"></span>
+            <span><strong>Modo Contingencia Local:</strong> Sin conexión con la URL principal. Tus cambios se sincronizarán al volver el internet.</span>
+            <a id="gisContingencyReconnectLink" href="{{ $cloudLoginUrl }}" hidden
+                style="background:#fff;color:#033966;padding:4px 10px;border-radius:8px;font-weight:700;text-decoration:none;white-space:nowrap;">
+                Ir a Principal
+            </a>
+        </div>
+        <script>
+            document.addEventListener('DOMContentLoaded', function() {
+                var healthUrl = @json($cloudHealthUrl);
+                var reconnectLink = document.getElementById('gisContingencyReconnectLink');
+                var banner = document.getElementById('gisContingencyBanner');
+                var notified = false;
+
+                function probePrimaryServer() {
+                    var controller = new AbortController();
+                    var timer = setTimeout(function() { controller.abort(); }, 2500);
+                    fetch(healthUrl, { method: 'GET', mode: 'cors', cache: 'no-store', signal: controller.signal })
+                        .then(function(res) { return res.ok ? res.json() : null; })
+                        .then(function(data) {
+                            clearTimeout(timer);
+                            if (data && data.ok === true) {
+                                if (reconnectLink) reconnectLink.hidden = false;
+                                if (banner) banner.style.background = 'rgba(10,133,4,0.94)';
+                                if (!notified) {
+                                    notified = true;
+                                    if (typeof window.gisToast === 'function') {
+                                        window.gisToast('Conexión con la URL principal restablecida.', 'success');
+                                    }
+                                }
+                            }
+                        })
+                        .catch(function() { clearTimeout(timer); });
+                }
+
+                setInterval(probePrimaryServer, 60000);
+            });
+        </script>
+    @endif
+@endauth
+
 @livewireScripts
 </html>
