@@ -696,7 +696,10 @@ class ProcessProductionController extends Controller
     {
         if ($passwordEntered) {
             // ── OPTIMIZACIÓN: admins (1, 2), master (1, 3), calidad (4, 8), almacén (5, 7), supervisor (3, 6) y sistemas (10) ──
-            $users = User::query()->whereIn('perfil', [1, 2, 3, 4, 5, 6, 7, 8, 10, '1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], 'and', false)->get();
+            $users = User::query()
+                ->where('estatus', '=', 1, 'and')
+                ->whereIn('perfil', [1, 2, 3, 4, 5, 6, 7, 8, 10, '1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], 'and', false)
+                ->get(['id', 'contrasena']);
             foreach ($users as $user) {
                 if (Hash::check($passwordEntered, $user->contrasena)) {
                     return true;
@@ -3167,7 +3170,10 @@ class ProcessProductionController extends Controller
     {
         if ($passwordEntered) {
             // Permitir Calidad Maquinados/Fundición (4, 8), Admin (1, 2), Master (1, 3) y Sistemas (10)
-            $users = User::query()->whereIn('perfil', [1, 2, 3, 4, 8, 10, '1', '2', '3', '4', '8', '10', '0'], 'and', false)->get();
+            $users = User::query()
+                ->where('estatus', '=', 1, 'and')
+                ->whereIn('perfil', [1, 2, 3, 4, 8, 10, '1', '2', '3', '4', '8', '10', '0'], 'and', false)
+                ->get();
             foreach ($users as $user) {
                 if (Hash::check($passwordEntered, $user->contrasena)) {
                     return $user; // Retornar el usuario de calidad

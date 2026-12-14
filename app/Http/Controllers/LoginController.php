@@ -46,11 +46,15 @@ class LoginController extends Controller
         $contrasena = (string) $request->input('contrasena');
         $clientIp = (string) $request->ip();
 
-        // 1. Protección contra Fuerza Bruta (Rate Limiting por matrícula + IP)
+        // 1. Protección contra Fuerza Bruta (por matrícula + IP y límite holgado global por IP)
         $throttleKey = Str::transliterate(Str::lower($matricula).'|'.$clientIp);
+        $ipThrottleKey = 'login-ip|'.$clientIp;
 
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
-            $seconds = RateLimiter::availableIn($throttleKey);
+        if (RateLimiter::tooManyAttempts($throttleKey, 5) || RateLimiter::tooManyAttempts($ipThrottleKey, 30)) {
+            $seconds = max(
+                RateLimiter::availableIn($throttleKey),
+                RateLimiter::availableIn($ipThrottleKey)
+            );
 
             Log::warning('Login bloqueado temporalmente por exceso de intentos fallidos', [
                 'matricula' => $matricula,
@@ -68,6 +72,7 @@ class LoginController extends Controller
         // 2. Bloquear acceso si la cuenta está inactiva
         if ($user && ! $user->estatus) {
             RateLimiter::hit($throttleKey, 60);
+            RateLimiter::hit($ipThrottleKey, 300);
 
             SystemLog::create([
                 'user_matricula' => $user->matricula,
@@ -103,6 +108,7 @@ class LoginController extends Controller
 
                 if (! $isAllowed) {
                     RateLimiter::hit($throttleKey, 60);
+                    RateLimiter::hit($ipThrottleKey, 300);
 
                     $nombreCompleto = trim("{$user->nombre} {$user->a_paterno} {$user->a_materno}");
                     $nombreDisplay = $nombreCompleto !== '' ? $nombreCompleto : 'Sin Nombre';
@@ -131,6 +137,7 @@ class LoginController extends Controller
         // 4. Verificación de credenciales con Hash seguro
         if (! $user || ! Hash::check($contrasena, $user->contrasena)) {
             RateLimiter::hit($throttleKey, 60);
+            RateLimiter::hit($ipThrottleKey, 300);
 
             SystemLog::create([
                 'user_matricula' => $matricula !== '' ? $matricula : 'DESCONOCIDO',

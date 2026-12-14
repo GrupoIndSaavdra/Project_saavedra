@@ -68,12 +68,13 @@ class RegenerarQRController extends Controller
     public function validatePasswordAdmin($passwordEntered)
     {
         if ($passwordEntered) {
-            $users = User::all();
+            $users = User::query()
+                ->where('estatus', '=', 1, 'and')
+                ->whereIn('perfil', ['1', '2', '3', '4', '6', '8', '10', '0'], 'and', false)
+                ->get(['id', 'contrasena']);
             foreach ($users as $user) {
-                if (in_array((string) $user->perfil, ['1', '2', '3', '4', '6', '8', '10', '0'], true)) { // Verificar personal autorizado
-                    if (Hash::check($passwordEntered, $user->contrasena)) {
-                        return true; // Contraseña correcta
-                    }
+                if (Hash::check($passwordEntered, $user->contrasena)) {
+                    return true; // Contraseña correcta
                 }
             }
         }

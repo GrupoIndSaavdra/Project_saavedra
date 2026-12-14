@@ -12,7 +12,7 @@ return [
     | Permite sincronización bidireccional completa (PUSH y PULL).
     |
     */
-    'token' => env('SYNC_API_TOKEN', 'saavedra_sync_secret_key_change_me'),
+    'token' => env('SYNC_API_TOKEN', null),
 
     /*
     |--------------------------------------------------------------------------

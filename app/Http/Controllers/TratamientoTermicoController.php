@@ -70,8 +70,11 @@ class TratamientoTermicoController extends Controller
         if (auth()->check() && in_array((string) auth()->user()->perfil, ['1', '2', '3', '6', '10', '0'], true)) {
             $authorized = true;
         } elseif ($password) {
-            // Verificar si el password corresponde a algún personal administrativo
-            $users = User::whereIn('perfil', [1, 2, 3, 6, 10, '1', '2', '3', '6', '10', '0'], 'and', false)->get();
+            // Verificar si el password corresponde a algún personal administrativo activo
+            $users = User::query()
+                ->where('estatus', '=', 1, 'and')
+                ->whereIn('perfil', [1, 2, 3, 6, 10, '1', '2', '3', '6', '10', '0'], 'and', false)
+                ->get(['id', 'contrasena']);
             foreach ($users as $user) {
                 if (Hash::check($password, $user->contrasena)) {
                     $authorized = true;
