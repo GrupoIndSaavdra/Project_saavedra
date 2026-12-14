@@ -169,13 +169,13 @@ Route::middleware(['auth', 'perfil:9,10'])->controller(ProcessProductionControll
     Route::get('/processProduction', 'show')->name('processProduction'); //Ruta para ver los procesos de producción
     Route::post('/processProduction/selected', 'storeHeaderdata')->name('headerdata'); //Ruta para ver los procesos de producción
     Route::get('/processProduction/format/{meta}/{process}/{edit}', 'showReportFormat')->name('showReportFormat'); //Ruta para ver los procesos de producción
-    Route::post('/processProduction/verified', 'verifiedPasswordAdmin')->name('verifiedPassword'); //Ruta para verificar la contraseña del administrador
+    Route::post('/processProduction/verified', 'verifiedPasswordAdmin')->middleware('throttle:10,1')->name('verifiedPassword'); //Ruta para verificar la contraseña del administrador
     Route::post('/processProduction/editMeta', 'editMeta')->name('editMeta'); //Ruta para editar las metas
     Route::get('/processProduction/finishReport/{meta}', 'finishReport')->name('finishReport'); //Ruta para finalizar el reporte
     Route::post('/processProduction/storePiece', 'storePiece')->name('storePiece'); //Ruta para almacenar una pieza
     Route::post('/processProduction/selectAssembly', 'selectAssembly')->name('selectAssembly'); //Ruta para almacenar una pieza
     Route::post('/processProduction/editPieces', 'editPieces')->name('editPieces'); //Ruta para editar las piezas registradas
-    Route::post('/processProduction/verifyQualityPassword', 'verifyQualityPassword')->name('verifyQualityPassword'); //Ruta para verificar contraseña de calidad
+    Route::post('/processProduction/verifyQualityPassword', 'verifyQualityPassword')->middleware('throttle:10,1')->name('verifyQualityPassword'); //Ruta para verificar contraseña de calidad
     Route::post('/processProduction/releasePieces', 'releasePieces')->name('releasePieces'); //Ruta para liberar piezas
     Route::post('/processProduction/getPiecesForRelease', 'getPiecesForRelease')->name('getPiecesForRelease'); //Ruta para obtener piezas para liberación
 });
@@ -200,7 +200,7 @@ Route::controller(PzasGeneralesController::class)->group(function () {
     Route::get('/piezasMaquina', 'showVistaMaquina')->name('vistaPzasMaquina'); //Ruta para la vista de piezas por maquina
     Route::post('/piezasMaquina', 'showMachinesProcess')->name('showMachinesProcess'); //Ruta para ver los procesos de las maquinas
 
-    Route::post('/pieces/verifyAdminPassword', 'verifyAdminPassword')->name('verifyAdminPassword'); //Ruta para verificar contraseña de administrador
+    Route::post('/pieces/verifyAdminPassword', 'verifyAdminPassword')->middleware('throttle:10,1')->name('verifyAdminPassword'); //Ruta para verificar contraseña de administrador
     Route::post('/pieces/getSoldaduraExtraInfo', 'getSoldaduraExtraInfo')->name('getSoldaduraExtraInfo'); //Ruta para obtener información extra de Soldadura
     Route::match(['get', 'post'], '/pieces/downloadSoldaduraExtraInfoPDF', 'downloadSoldaduraExtraInfoPDF')->name('downloadSoldaduraExtraInfoPDF'); //Ruta para descargar PDF de Soldadura
 });
@@ -328,6 +328,7 @@ Route::middleware(['auth', 'perfil:1,2,7,10'])->group(function () {
 
     // Verificar contraseña de administrador
     Route::post('/soldadura/regenerar-qr/verificar', [RegenerarQRController::class, 'verificarAcceso'])
+        ->middleware('throttle:10,1')
         ->name('soldadura.regenerarQR.verificar');
 
     // Lista de lotes (después de verificación)
@@ -363,7 +364,7 @@ Route::get('/check-time', function () {
 =========================== */
 Route::prefix('admin/pta')->name('pta.')->group(function () {
     // ── Rutas de Autenticación Temporal ──
-    Route::post('/verify-temp-password', [App\Http\Controllers\PtaResultsController::class, 'verifyTempPassword'])->name('verify_temp_password');
+    Route::post('/verify-temp-password', [App\Http\Controllers\PtaResultsController::class, 'verifyTempPassword'])->middleware('throttle:10,1')->name('verify_temp_password');
     Route::get('/close-temp-session', [App\Http\Controllers\PtaResultsController::class, 'closeTempSession'])->name('close_temp_session');
 
     Route::middleware(['pta.access'])->group(function () {

@@ -15,23 +15,27 @@ return [
     |
     */
 
-    'paths' => ['api/*', 'sanctum/csrf-cookie', '*'],
+    'paths' => ['api/*', 'sanctum/csrf-cookie'],
 
     'allowed_methods' => ['*'],
 
     'allowed_origins' => env('CORS_ALLOWED_ORIGINS')
-        ? explode(',', env('CORS_ALLOWED_ORIGINS'))
-        : [
-            'https://api.grupoindsaavedra.com',
-            'https://grupoindsaavedra.com',
-            'http://localhost',
-            'http://localhost:3000',
-            'http://localhost:5173',
-            'http://127.0.0.1:8000',
-        ],
+        ? array_values(array_filter(array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS')))))
+        : array_merge(
+            [
+                'https://api.grupoindsaavedra.com',
+                'https://grupoindsaavedra.com',
+            ],
+            env('APP_ENV', 'production') !== 'production' ? [
+                'http://localhost',
+                'http://localhost:3000',
+                'http://localhost:5173',
+                'http://127.0.0.1:8000',
+            ] : []
+        ),
 
     'allowed_origins_patterns' => [
-        '#^https?://([a-zA-Z0-9-]+\.)*grupoindsaavedra\.com$#',
+        '#^https://([a-zA-Z0-9-]+\.)*grupoindsaavedra\.com$#',
     ],
 
     'allowed_headers' => ['*'],
