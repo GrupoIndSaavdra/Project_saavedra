@@ -125,6 +125,7 @@ class Kernel extends ConsoleKernel
 
         return $schedule->command($command . $cliArgs)
             ->withoutOverlapping($mutexMinutes)
+            ->runInBackground()
             ->appendOutputTo($logPath);
     }
 

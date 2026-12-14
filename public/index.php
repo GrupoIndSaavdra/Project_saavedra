@@ -52,5 +52,10 @@ $response = $kernel->handle(
     $request = Request::capture()
 )->send();
 
-$kernel->terminate($request, $response);
+try {
+    $kernel->terminate($request, $response);
+} catch (\Throwable $e) {
+    // La respuesta ya fue enviada al navegador; capturar cualquier excepción tardía
+    // evita que HandleExceptions renderice una segunda pantalla 500 concatenada.
+}
 

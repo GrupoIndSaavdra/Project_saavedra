@@ -2,6 +2,20 @@
 
 /*
 |--------------------------------------------------------------------------
+| Thread-Safe Environment Repository (Windows Apache mpm_winnt / XAMPP)
+|--------------------------------------------------------------------------
+|
+| Deshabilita PutenvAdapter (putenv/getenv de C, no thread-safe en Windows ZTS)
+| para que Dotenv opere únicamente sobre $_SERVER y $_ENV aislados por hilo.
+| Evita errores intermitentes MissingAppKeyException y DB connection vacía
+| cuando concurren peticiones simultáneas en Apache Windows.
+|
+*/
+
+Illuminate\Support\Env::disablePutenv();
+
+/*
+|--------------------------------------------------------------------------
 | Create The Application
 |--------------------------------------------------------------------------
 |

@@ -25,6 +25,7 @@ use Carbon\Carbon;
 use DateTime;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -87,15 +88,17 @@ class ProcessProductionController extends Controller
      * Determina de forma segura si una clase corresponde a Candado Obturador
      * (independientemente de si su nombre incluye prefijo numérico o variante del catálogo).
      */
-    protected function isCandadoClass($class): bool
+    protected function isCandadoClass(?Clase $class): bool
     {
         return $class !== null && ($class->getBaseType() === 'Candado Obturador' || $class->nombre === 'Candado Obturador');
     }
 
     /**
      * Resuelve la clase exacta de una OT priorizando ID explícito, nombre exacto y luego tipo base.
+     *
+     * @param  Collection<int, Clase>  $otClasses
      */
-    protected function resolveClassFromCollection($otClasses, string $targetClassInput): ?Clase
+    protected function resolveClassFromCollection(Collection $otClasses, string $targetClassInput): ?Clase
     {
         if (preg_match('/\(#(\d+)\)$/', $targetClassInput, $m)) {
             $byId = $otClasses->firstWhere('id', (int) $m[1]);
@@ -343,13 +346,17 @@ class ProcessProductionController extends Controller
 
     /**
      * Prepare all data needed for the report view
+     *
+     * @return array<string, mixed>
      */
     private function prepareReportData(Metas $meta, Clase $class, bool|int $edit): array
     {
+        /** @var Orden_trabajo|null $workOrder */
         $workOrder = Orden_trabajo::query()->find($meta->id_ot);
+        /** @var Moldura|null $molding */
         $molding = Moldura::query()->find($workOrder->id_moldura);
 
-        $process = $this->getSub_Process($meta->proceso, 0);
+        $process = (string) $this->getSub_Process($meta->proceso, 0);
         $subprocess = $this->getSub_Process($meta->proceso, 1);
         $piecesData = $this->get_ArrayPieces($meta->proceso, $class, $meta);
 
@@ -664,8 +671,9 @@ class ProcessProductionController extends Controller
      * @param  mixed  $class
      * @param  mixed  $process
      * @param  mixed  $subprocess
+     * @return mixed
      */
-    public function saveCNominals($class, $process, $subprocess)
+    public function saveCNominals($class, $process, $subprocess): mixed
     {
         if ($process == 'Copiado') {
             $data = [];
@@ -746,8 +754,9 @@ class ProcessProductionController extends Controller
 
     /**
      * @param  mixed  $meta
+     * @return int|float
      */
-    public function verifyNumbersOfPieces($meta)
+    public function verifyNumbersOfPieces($meta): int|float
     {
         $class = Clase::query()->find($meta->id_clase);
         $processString = str_contains($meta->proceso, 'Operacion Equipo') ? $this->getSub_Process($meta->proceso, 0) : $meta->proceso;
@@ -1636,7 +1645,10 @@ class ProcessProductionController extends Controller
             $user = auth()->user();
             if ($user && in_array((string) $user->perfil, ['2', '9'], true)) {
                 // Registrar finalización en log técnico de productividad
-                Log::channel('productivity')->info("[FINALIZACIÓN] El operador {$user->matricula} ha finalizado su meta de producción (OT: {$meta->id_ot}). El sistema entra en fase de espera.");
+                try {
+                    Log::channel('productivity')->info("[FINALIZACIÓN] El operador {$user->matricula} ha finalizado su meta de producción (OT: {$meta->id_ot}). El sistema entra en fase de espera.");
+                } catch (\Throwable) {
+                }
 
                 // Reiniciar estado de productividad al finalizar el reporte para evitar bloqueos fantasmales
                 $user->update([
@@ -1673,9 +1685,12 @@ class ProcessProductionController extends Controller
                 }
             }
             // Desocupar piezas en la meta si es que estaban ocupadas
-            $processString = str_contains($meta->proceso, 'Operacion Equipo') ? $this->getSub_Process($meta->proceso, 0) : $meta->proceso;
+            $rawProceso = (string) ($meta->proceso ?? '');
+            $processString = str_contains($rawProceso, 'Operacion Equipo') ? $this->getSub_Process($rawProceso, 0) : $rawProceso;
             $modelProcessPieces = $this->get_ModelProcessPieces($processString, $class);
-            $occupiedPieces = $modelProcessPieces::query()->where('id_meta', $meta->id)->where('estado', 1)->get();
+            $occupiedPieces = $modelProcessPieces
+                ? $modelProcessPieces::query()->where('id_meta', $meta->id)->where('estado', 1)->get()
+                : collect();
             if (count($occupiedPieces) > 0) {
                 $isAssemblyOpeEquipo = $processString === 'Operacion Equipo' && ! $this->isCandadoClass($class);
                 $processesAssemblies = ['Barreno Maniobra', 'Soldadura', 'Soldadura PTA', 'Rectificado', 'Asentado', 'Barreno Profundidad', 'Palomas', 'Rebajes', 'Grabado', 'Embudo CM'];
@@ -1713,8 +1728,9 @@ class ProcessProductionController extends Controller
      * @param  mixed  $process
      * @param  mixed  $class
      * @param  mixed  $meta
+     * @return array{consignmentPieces: int|float, machinedPiecesInMeta: mixed, availableAssemblies: array<int, mixed>, remainingPieces: int|float}
      */
-    public function get_ArrayPieces($process, $class, $meta)
+    public function get_ArrayPieces($process, $class, $meta): array
     {
         $arrayData = [];
         // Obtener pedido con piezas de consignacion (o pedido base si piezas es 0 o nulo)
@@ -3658,8 +3674,9 @@ class ProcessProductionController extends Controller
 
     /**
      * @param  mixed  $class
+     * @return array<string, array<string, mixed>>
      */
-    public function getProcessHistory($class)
+    public function getProcessHistory($class): array
     {
         $processes = [];
         $orderedProcesses = $this->setOrderedProcess($class);
