@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\SyncDeletionTracker;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -157,6 +158,22 @@ class SyncController extends Controller
     }
 
     /**
+     * Endpoint público ligero de salud para detección rápida de disponibilidad (Failover Local <-> API).
+     */
+    public function health(Request $request): JsonResponse
+    {
+        return response()->json([
+            'ok' => true,
+            'node' => SyncDeletionTracker::isCloudNode() ? 'cloud' : 'local',
+            'ts' => now()->toIso8601String(),
+        ])->withHeaders([
+            'Access-Control-Allow-Origin' => '*',
+            'Access-Control-Allow-Methods' => 'GET, OPTIONS',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
      * Comprobación rápida de salud y conexión (Heartbeat / Ping).
      */
     public function ping(Request $request): JsonResponse
@@ -173,6 +190,220 @@ class SyncController extends Controller
             'server_time' => now()->toIso8601String(),
             'app' => config('app.name'),
             'version' => '2.0.0',
+            'authority_mode' => config('sync.authority_mode', 'cloud_primary'),
+        ]);
+    }
+
+    /**
+     * Entrega el historial incremental de eliminaciones (tombstones) registradas en el servidor principal.
+     */
+    public function deletions(Request $request): JsonResponse
+    {
+        if ($authError = $this->validateToken($request)) {
+            return $authError;
+        }
+
+        $sinceId = max(0, (int) $request->query('since_id', 0));
+        $limit = min(max(1, (int) $request->query('limit', 500)), 1000);
+
+        if (!Schema::hasTable('sync_deletions')) {
+            return response()->json([
+                'success' => true,
+                'deletions' => [],
+                'count' => 0,
+                'has_more' => false,
+                'next_id' => $sinceId,
+            ]);
+        }
+
+        $rows = DB::table('sync_deletions')
+            ->where('id', '>', $sinceId)
+            ->orderBy('id', 'asc')
+            ->limit($limit)
+            ->get(['id', 'table_name', 'record_id', 'source_node', 'deleted_at']);
+
+        $count = $rows->count();
+        $last = $rows->last();
+        $nextId = $last ? (int) $last->id : $sinceId;
+
+        if ($count > 0) {
+            $this->logSync("[CPANEL-DELETIONS] Entregados {$count} tombstones (since_id={$sinceId} -> next_id={$nextId}) hacia IP: {$request->ip()}");
+        }
+
+        return response()->json([
+            'success' => true,
+            'deletions' => $rows,
+            'count' => $count,
+            'has_more' => ($count >= $limit),
+            'next_id' => $nextId,
+        ]);
+    }
+
+    /**
+     * Recibe y aplica bajas locales ocurridas EXCLUSIVAMENTE durante una ventana offline de planta.
+     */
+    public function pushDeletions(Request $request): JsonResponse
+    {
+        if ($authError = $this->validateToken($request, false)) {
+            return $authError;
+        }
+
+        $items = $request->input('deletions', []);
+        if (!is_array($items) || empty($items)) {
+            return response()->json([
+                'success' => true,
+                'applied' => 0,
+                'skipped_newer' => 0,
+            ]);
+        }
+
+        $applied = 0;
+        $skippedNewer = 0;
+        $hasDeletionsTable = Schema::hasTable('sync_deletions');
+
+        DB::beginTransaction();
+        try {
+            DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+
+            SyncDeletionTracker::withoutTracking(function () use ($items, $hasDeletionsTable, &$applied, &$skippedNewer): void {
+                foreach ($items as $item) {
+                    if (!is_array($item)) {
+                        continue;
+                    }
+
+                    $table = (string) ($item['table_name'] ?? $item['table'] ?? '');
+                    $recordId = (string) ($item['record_id'] ?? '');
+                    $deletedAt = isset($item['deleted_at']) ? (string) $item['deleted_at'] : null;
+
+                    if ($table === '' || $recordId === '' || !$this->isTableAllowed($table)) {
+                        continue;
+                    }
+
+                    $meta = $this->getTableMeta($table);
+                    if (!$meta) {
+                        continue;
+                    }
+
+                    $pk = $meta['primary_key'];
+                    $existing = DB::table($table)->where($pk, '=', $recordId, 'and')->first();
+
+                    if ($existing) {
+                        // Si en cPanel el registro fue actualizado DESPUÉS de la baja offline en local, gana cPanel
+                        if ($meta['has_updated_at'] && !empty($deletedAt) && !empty($existing->updated_at)) {
+                            $cloudTs = strtotime((string) $existing->updated_at);
+                            $delTs = strtotime($deletedAt);
+                            if ($cloudTs !== false && $delTs !== false && $cloudTs > $delTs) {
+                                $skippedNewer++;
+                                continue;
+                            }
+                        }
+
+                        DB::table($table)->where($pk, '=', $recordId, 'and')->delete();
+                    }
+
+                    if ($hasDeletionsTable) {
+                        $alreadyLogged = DB::table('sync_deletions')
+                            ->where('table_name', '=', $table, 'and')
+                            ->where('record_id', '=', $recordId, 'and')
+                            ->exists();
+
+                        if (!$alreadyLogged) {
+                            DB::table('sync_deletions')->insert([
+                                'table_name' => $table,
+                                'record_id' => $recordId,
+                                'source_node' => 'local',
+                                'during_offline' => 1,
+                                'synced_to_cloud_at' => now(),
+                                'deleted_by' => null,
+                                'deleted_at' => $deletedAt ?: now(),
+                            ]);
+                        }
+                    }
+
+                    $applied++;
+                }
+            });
+
+            DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+            DB::commit();
+
+            $this->logSync("[CPANEL-PUSH-DELETIONS] Aplicadas {$applied} bajas offline (omitidas por más recientes en cloud: {$skippedNewer}) desde IP: {$request->ip()}");
+
+            return response()->json([
+                'success' => true,
+                'applied' => $applied,
+                'skipped_newer' => $skippedNewer,
+            ]);
+        } catch (\Throwable $e) {
+            try {
+                DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+            } catch (\Throwable $fkEx) {}
+            try {
+                DB::rollBack();
+            } catch (\Throwable $rbEx) {}
+
+            Log::error('Fallo en push-deletions', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al aplicar eliminaciones de contingencia.',
+            ], 500);
+        }
+    }
+
+    /**
+     * Reconciliación autoritativa de IDs: recibe un lote de IDs locales previamente sincronizados
+     * y retorna únicamente los que ya NO existen en cPanel (captura bajas directas en SQL/phpMyAdmin).
+     */
+    public function verifyIds(Request $request): JsonResponse
+    {
+        if ($authError = $this->validateToken($request)) {
+            return $authError;
+        }
+
+        $table = (string) $request->input('table', '');
+        $ids = $request->input('ids', []);
+
+        if (!$this->isTableAllowed($table)) {
+            return response()->json([
+                'success' => false,
+                'message' => "La tabla '{$table}' no está permitida o no existe.",
+            ], 400);
+        }
+
+        if (!is_array($ids) || empty($ids)) {
+            return response()->json([
+                'success' => true,
+                'table' => $table,
+                'missing_ids' => [],
+            ]);
+        }
+
+        $ids = array_values(array_unique(array_slice($ids, 0, 500)));
+        $meta = $this->getTableMeta($table);
+        $pk = $meta['primary_key'] ?? $this->getPrimaryKey($table);
+
+        $existing = DB::table($table)
+            ->whereIn($pk, $ids)
+            ->pluck($pk)
+            ->map(static fn ($v) => (string) $v)
+            ->all();
+
+        $existingSet = array_flip($existing);
+        $missing = [];
+        foreach ($ids as $id) {
+            if (!isset($existingSet[(string) $id])) {
+                $missing[] = $id;
+            }
+        }
+
+        return response()->json([
+            'success' => true,
+            'table' => $table,
+            'missing_ids' => $missing,
         ]);
     }
 
@@ -496,6 +727,7 @@ class SyncController extends Controller
         $meta = $this->getTableMeta($table);
         $primaryKey = $meta['primary_key'] ?? $this->getPrimaryKey($table);
         $validColumns = $meta['columns'] ?? array_flip(Schema::getColumnListing($table));
+        $hasUpdatedAt = (bool) ($meta['has_updated_at'] ?? isset($validColumns['updated_at']));
 
         DB::beginTransaction();
         try {
@@ -507,17 +739,78 @@ class SyncController extends Controller
 
             // Sanitizar todas las filas
             $cleanRecords = [];
+            $incomingIds = [];
             foreach ($records as $row) {
                 $row = (array) $row;
                 $cleanRow = array_intersect_key($row, $validColumns);
                 if (!empty($cleanRow)) {
                     $cleanRecords[] = $cleanRow;
+                    if (isset($cleanRow[$primaryKey]) && $cleanRow[$primaryKey] !== '' && $cleanRow[$primaryKey] !== null) {
+                        $incomingIds[] = (string) $cleanRow[$primaryKey];
+                    }
                 }
+            }
+
+            $incomingIds = array_values(array_unique($incomingIds));
+            $rejectedDeletedIds = [];
+            $skippedStaleIds = [];
+
+            // ── BLINDAJE 1: ANTI-RESURRECCIÓN (Cloud-First) ─────────────────────
+            // Si un ID fue eliminado en cPanel (sync_deletions), rechazar el PUSH y avisar al local para que lo borre.
+            $deletedMap = [];
+            if (!empty($incomingIds) && Schema::hasTable('sync_deletions')) {
+                $tombstones = DB::table('sync_deletions')
+                    ->where('table_name', '=', $table, 'and')
+                    ->whereIn('record_id', $incomingIds)
+                    ->orderBy('deleted_at', 'desc')
+                    ->get(['record_id', 'deleted_at']);
+
+                foreach ($tombstones as $tomb) {
+                    $rid = (string) $tomb->record_id;
+                    if (!isset($deletedMap[$rid])) {
+                        $deletedMap[$rid] = (string) ($tomb->deleted_at ?? '');
+                    }
+                }
+            }
+
+            // ── BLINDAJE 2: TIMESTAMP GUARD (Proteger versión más reciente en cPanel) ──
+            $existingUpdatedMap = [];
+            if ($hasUpdatedAt && !empty($incomingIds)) {
+                $existingRows = DB::table($table)
+                    ->whereIn($primaryKey, $incomingIds)
+                    ->get([$primaryKey, 'updated_at']);
+
+                foreach ($existingRows as $exRow) {
+                    $existingUpdatedMap[(string) $exRow->{$primaryKey}] = (string) ($exRow->updated_at ?? '');
+                }
+            }
+
+            $filteredRecords = [];
+            foreach ($cleanRecords as $cleanRow) {
+                $rid = isset($cleanRow[$primaryKey]) ? (string) $cleanRow[$primaryKey] : '';
+
+                if ($rid !== '' && isset($deletedMap[$rid])) {
+                    $rejectedDeletedIds[] = $cleanRow[$primaryKey];
+                    continue;
+                }
+
+                if ($hasUpdatedAt && $rid !== '' && isset($existingUpdatedMap[$rid]) && $existingUpdatedMap[$rid] !== '') {
+                    $cloudTs = strtotime($existingUpdatedMap[$rid]);
+                    $incomingTs = !empty($cleanRow['updated_at']) ? strtotime((string) $cleanRow['updated_at']) : false;
+
+                    // Si la versión en cPanel es igual o más reciente que la que envía local, gana cPanel
+                    if ($cloudTs !== false && ($incomingTs === false || $cloudTs >= $incomingTs)) {
+                        $skippedStaleIds[] = $cleanRow[$primaryKey];
+                        continue;
+                    }
+                }
+
+                $filteredRecords[] = $cleanRow;
             }
 
             $processed = 0;
             // Procesamiento en micro-lotes de 100 con upsert de alta velocidad y fallback seguro
-            foreach (array_chunk($cleanRecords, 100) as $chunk) {
+            foreach (array_chunk($filteredRecords, 100) as $chunk) {
                 $chunkHandled = false;
 
                 try {
@@ -583,12 +876,19 @@ class SyncController extends Controller
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');
             DB::commit();
 
-            $this->logSync("[CPANEL-PUSH] Tabla '{$table}': recibidos y procesados {$processed} registros desde IP: {$request->ip()}");
+            $this->logSync(
+                "[CPANEL-PUSH] Tabla '{$table}': procesados={$processed}"
+                . (!empty($rejectedDeletedIds) ? (' rechazados_eliminados=' . count($rejectedDeletedIds)) : '')
+                . (!empty($skippedStaleIds) ? (' omitidos_viejos=' . count($skippedStaleIds)) : '')
+                . " desde IP: {$request->ip()}"
+            );
 
             return response()->json([
                 'success' => true,
                 'table' => $table,
                 'processed' => $processed,
+                'rejected_deleted_ids' => array_values(array_unique($rejectedDeletedIds)),
+                'skipped_stale_ids' => array_values(array_unique($skippedStaleIds)),
             ]);
         } catch (\Throwable $e) {
             try {

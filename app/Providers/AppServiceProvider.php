@@ -49,6 +49,9 @@ class AppServiceProvider extends ServiceProvider
             @ini_set('memory_limit', '512M');
         }
 
+        // Registrar rastreador global de eliminaciones para sincronización Cloud-First
+        \App\Services\SyncDeletionTracker::registerEloquentListeners();
+
         // Cargar todas las migraciones que estén dentro de subcarpetas en database/migrations/ (solo en consola)
         if ($this->app->runningInConsole()) {
             $mainPath = database_path('migrations');
