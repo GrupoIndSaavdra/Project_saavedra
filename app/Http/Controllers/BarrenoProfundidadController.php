@@ -12,66 +12,85 @@ class BarrenoProfundidadController extends Controller
     }
 
     /**
+     * Campos numéricos obligatorios para aceptar una captura de Barreno Profundidad.
+     *
+     * @var string[]
+     */
+    public const REQUIRED_NUMERIC_FIELDS = [
+        'broca1',
+        'tiempo1',
+        'broca2',
+        'tiempo2',
+        'broca3',
+        'tiempo3',
+        'entrada',
+        'salida',
+        'diametro_arrastre1',
+        'diametro_arrastre2',
+        'diametro_arrastre3',
+    ];
+
+    /**
      * @param  mixed  $request
      * @param  mixed  $cNominal
      * @param  mixed  $tolerance
-     * @param  int  $index
+     * @param  int|null  $index
      */
     public function storePiece($request, $cNominal, $tolerance, $index)
     {
+        $fields = [
+            'broca1',
+            'tiempo1',
+            'broca2',
+            'tiempo2',
+            'broca3',
+            'tiempo3',
+            'entrada',
+            'salida',
+            'diametro_arrastre1',
+            'diametro_arrastre2',
+            'diametro_arrastre3',
+            'observaciones',
+        ];
+
         if ($index !== null) {
             $pieceId = $request->piece[$index] ?? null;
             if (! $pieceId) {
-                return;
+                return false;
             }
             $piece = BarrenoProfundidad_pza::query()->find($pieceId);
-
-            // Crear arreglo de datos por índice
-            $fields = [
-                'broca1',
-                'tiempo1',
-                'broca2',
-                'tiempo2',
-                'broca3',
-                'tiempo3',
-                'entrada',
-                'salida',
-                'diametro_arrastre1',
-                'diametro_arrastre2',
-                'diametro_arrastre3',
-                'observaciones',
-            ];
+            if (! $piece) {
+                return false;
+            }
 
             $data = [];
             foreach ($fields as $field) {
                 $data[$field] = $request->$field[$index] ?? null;
             }
-            $piece->fill($data);
             $error = $request->error[$index] ?? 'Ninguno';
         } else {
             $pieceId = $request->piece;
             if (! $pieceId) {
-                return;
+                return false;
             }
             $piece = BarrenoProfundidad_pza::query()->find($pieceId);
-            //Guardar los datos de la pieza
-            $piece->fill($request->only([
-                'broca1',
-                'tiempo1',
-                'broca2',
-                'tiempo2',
-                'broca3',
-                'tiempo3',
-                'entrada',
-                'salida',
-                'diametro_arrastre1',
-                'diametro_arrastre2',
-                'diametro_arrastre3',
-                'observaciones',
-            ]));
+            if (! $piece) {
+                return false;
+            }
+
+            $data = $request->only($fields);
             $error = $request->error ?? 'Ninguno';
         }
 
+        // Blindaje backend: nunca guardar ni marcar estado=2 si falta alguna medida numérica obligatoria
+        foreach (self::REQUIRED_NUMERIC_FIELDS as $reqField) {
+            $val = $data[$reqField] ?? null;
+            if ($val === null || trim((string) $val) === '' || ! is_numeric($val)) {
+                return false;
+            }
+        }
+
+        $piece->fill($data);
         $piece->estado = 2;
 
         //Verificar si las medidas de la pieza estan correctas
@@ -87,6 +106,8 @@ class BarrenoProfundidadController extends Controller
             $piece->correcto = 1;
         }
         $piece->save();
+
+        return true;
     }
 
     /**
