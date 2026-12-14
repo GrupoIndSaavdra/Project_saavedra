@@ -919,33 +919,109 @@ class SaavedraSync extends Command
         $maxRows = (int) config('sync.reconcile_max_rows', 50000);
         $timeout = (int) config('sync.timeout', 90);
         $totalPurged = 0;
+        $recStart = microtime(true);
 
+        // Filtrar tablas candidatas (con timestamps y con checkpoint de PULL previo)
+        $candidateTables = [];
+        $localCounts = [];
         foreach ($tables as $table) {
             $meta = $this->localSchema[$table] ?? null;
-            if (!$meta) {
+            if (!$meta || (!$meta['has_updated_at'] && !$meta['has_created_at'])) {
                 continue;
             }
-
-            // Tablas sin timestamps (<= 3000 filas) ya se reconcilian automáticamente vía snapshot en syncPull
-            if (!$meta['has_updated_at'] && !$meta['has_created_at']) {
-                continue;
-            }
-
             $pullCp = $this->getCheckpoint('pull', $table);
             if ($pullCp === null || empty($pullCp->last_synced_at)) {
                 continue;
             }
-
             try {
-                $countLocal = DB::table($table)->count();
-                if ($countLocal === 0 || $countLocal > $maxRows) {
+                $cnt = (int) DB::table($table)->count();
+                if ($cnt > 0 && $cnt <= $maxRows) {
+                    $candidateTables[] = $table;
+                    $localCounts[$table] = $cnt;
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        if (empty($candidateTables)) {
+            return 0;
+        }
+
+        // Preflight ultrarrápido de COUNT(*) en bloque (60 tablas por petición -> ~2-3 requests totales)
+        // Solo inspeccionamos IDs en tablas donde localCount > cloudCount (posibles huérfanos borrados en cPanel)
+        $cloudCounts = null;
+        $fetchedCounts = [];
+        $countsSupported = true;
+        foreach (array_chunk($candidateTables, 60) as $tblChunk) {
+            $this->renderLiveLine('[REC ] Preflight row counts against cPanel (' . count($fetchedCounts) . '/' . count($candidateTables) . ' tables)...');
+            try {
+                $cRes = $this->httpClient($timeout)
+                    ->withHeaders([
+                        'X-Sync-Token' => $token,
+                        'Accept' => 'application/json',
+                    ])
+                    ->post("{$cloudUrl}/api/sync/table-counts", ['tables' => $tblChunk]);
+
+                if (in_array($cRes->status(), [404, 405], true)) {
+                    $countsSupported = false;
+                    break;
+                }
+                if ($cRes->successful() && $cRes->json('success') === true) {
+                    foreach ((array) $cRes->json('counts', []) as $tName => $cVal) {
+                        $fetchedCounts[(string) $tName] = (int) $cVal;
+                    }
+                } else {
+                    $countsSupported = false;
+                    break;
+                }
+            } catch (\Throwable $e) {
+                $countsSupported = false;
+                break;
+            }
+        }
+        $this->clearLiveLine();
+
+        if ($countsSupported) {
+            $cloudCounts = $fetchedCounts;
+        }
+
+        $tablesToInspect = [];
+        foreach ($candidateTables as $table) {
+            if ($cloudCounts !== null && isset($cloudCounts[$table])) {
+                // Si local NO tiene más filas que cPanel, no hay huérfanos que purgar -> saltar en 0ms
+                if ($localCounts[$table] <= $cloudCounts[$table]) {
                     continue;
                 }
+            }
+            $tablesToInspect[] = $table;
+        }
 
-                $pk = $meta['primary_key'];
-                $timeCol = $meta['has_updated_at'] ? 'updated_at' : 'created_at';
-                $cutoff = (string) $pullCp->last_synced_at;
+        $skippedFast = count($candidateTables) - count($tablesToInspect);
+        if (empty($tablesToInspect)) {
+            $recMs = (int) round((microtime(true) - $recStart) * 1000);
+            $this->line("<fg=green>[REC ]</> preflight_counts=CLEAN  checked=" . count($candidateTables) . "  skipped_fast={$skippedFast}  time={$recMs}ms");
+            return 0;
+        }
 
+        $totalInspect = count($tablesToInspect);
+        foreach ($tablesToInspect as $idx => $table) {
+            $meta = $this->localSchema[$table];
+            $pullCp = $this->getCheckpoint('pull', $table);
+            $pk = $meta['primary_key'];
+            $timeCol = $meta['has_updated_at'] ? 'updated_at' : 'created_at';
+            $cutoff = (string) $pullCp->last_synced_at;
+
+            $this->renderProgressLine(
+                'REC',
+                $table,
+                'Verifying orphan IDs',
+                $idx,
+                $totalInspect,
+                $recStart,
+                $idx + 1
+            );
+
+            try {
                 // Solo verificar IDs con timestamp <= último PULL (registros ya sincronizados con la nube)
                 $candidateIds = DB::table($table)
                     ->where($timeCol, '<=', $cutoff, 'and')
@@ -957,8 +1033,8 @@ class SaavedraSync extends Command
                     continue;
                 }
 
-                // Lotes de 250 IDs (~2-3 KB por petición, muy por debajo del límite de 15 KB de Nginx)
-                foreach (array_chunk($candidateIds, 250) as $idChunk) {
+                // Lotes de 400 IDs (~3-4 KB por petición, muy debajo del límite de 15 KB de Nginx)
+                foreach (array_chunk($candidateIds, 400) as $idChunk) {
                     $res = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl, $table, $idChunk) {
                         return $this->httpClient($timeout)
                             ->withHeaders([
@@ -972,7 +1048,7 @@ class SaavedraSync extends Command
                     }, "RECONCILE {$table}");
 
                     if (in_array($res->status(), [404, 405], true)) {
-                        // Endpoint aún no desplegado en cPanel: salir limpiamente sin repetir por tabla
+                        $this->clearLiveLine();
                         return $totalPurged;
                     }
 
@@ -1013,10 +1089,12 @@ class SaavedraSync extends Command
             }
         }
 
+        $this->clearLiveLine();
+        $recElapsed = $this->formatDuration(microtime(true) - $recStart);
+        $tag = $dryRun ? '<fg=yellow>[SIM ]</>' : '<fg=green>[REC ]</>';
+        $this->line("{$tag} op=RECONCILE_IDS inspected={$totalInspect} skipped_fast={$skippedFast} purged_orphan_local_rows={$totalPurged} elapsed={$recElapsed}");
         if ($totalPurged > 0) {
-            $tag = $dryRun ? '<fg=yellow>[SIM ]</>' : '<fg=green>[REC ]</>';
-            $this->line("{$tag} op=RECONCILE_IDS purged_orphan_local_rows={$totalPurged}");
-            $this->logSync("[RECONCILE-OK] purged={$totalPurged}");
+            $this->logSync("[RECONCILE-OK] inspected={$totalInspect} skipped={$skippedFast} purged={$totalPurged}");
         }
 
         return $totalPurged;
