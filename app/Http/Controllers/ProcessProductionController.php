@@ -65,10 +65,13 @@ class ProcessProductionController extends Controller
 
     /**
      * @param  mixed  $returnArray
+     * @return \Illuminate\Contracts\View\View|array<int|string, array<string, mixed>>|null
      */
     public function show($returnArray = null)
     {
         // ── OPTIMIZACIÓN: Cache en archivo de órdenes de trabajo activas por 5 minutos (driver file para no saturar MySQL) ──
+        /** @var array<int|string, array<string, mixed>>|null $workOrders */
+        $workOrders = null;
         try {
             $workOrders = Cache::store('file')->remember('process_production_work_orders_tree', 300, function () {
                 return $this->buildActiveWorkOrdersTree();
@@ -128,9 +131,12 @@ class ProcessProductionController extends Controller
     /**
      * Construye el árbol de órdenes de trabajo activas con sus clases y procesos.
      * Solo incluye las clases asignadas a cada OT (finalizada = 0) que tengan procesos activos o plantilla.
+     *
+     * @return array<int|string, array<string, mixed>>|null
      */
-    protected function buildActiveWorkOrdersTree()
+    protected function buildActiveWorkOrdersTree(): ?array
     {
+        /** @var array<int|string, mixed> $relations */
         $relations = [
             'moldura:id,nombre',
             'clases' => function ($q) {
@@ -142,6 +148,7 @@ class ProcessProductionController extends Controller
             $relations[] = 'clases.procesosCustom.proceso';
         }
 
+        /** @var Collection<int, Orden_trabajo> $wOrdersFounded */
         $wOrdersFounded = Orden_trabajo::query()
             ->whereHas('clases', function ($q) {
                 $q->where('finalizada', 0);
@@ -149,13 +156,16 @@ class ProcessProductionController extends Controller
             ->with($relations)
             ->get();
 
+        /** @var array<int|string, array<string, mixed>> $workOrdersTree */
         $workOrdersTree = [];
-        if (count($wOrdersFounded) > 0) {
+        if ($wOrdersFounded->isNotEmpty()) {
             foreach ($wOrdersFounded as $workOrder) {
+                /** @var Collection<int, Clase>|null $classes */
                 $classes = $workOrder->clases;
-                if ($classes && $classes->count() > 0) {
+                if ($classes && $classes->isNotEmpty()) {
                     foreach ($classes as $class) {
                         if ($class->finalizada == 0) {
+                            /** @var Procesos|null $processes */
                             $processes = $class->procesos;
                             if (! $processes) {
                                 $processes = new Procesos();
@@ -165,20 +175,24 @@ class ProcessProductionController extends Controller
 
                             $orderedProcesses = $this->setOrderedProcess($class, $processes);
                             if (! empty($orderedProcesses)) {
-                                if (! array_key_exists($workOrder->id, $workOrdersTree)) {
-                                    $workOrdersTree[$workOrder->id] = [];
-                                    $workOrdersTree[$workOrder->id]['moldura'] = $workOrder->moldura ? $workOrder->moldura->nombre : 'Moldura no encontrada';
+                                $woId = $workOrder->id;
+                                if (! array_key_exists($woId, $workOrdersTree)) {
+                                    /** @var Moldura|null $moldura */
+                                    $moldura = $workOrder->moldura;
+                                    $workOrdersTree[$woId] = [
+                                        'moldura' => $moldura ? (string) $moldura->nombre : 'Moldura no encontrada',
+                                    ];
                                 }
 
                                 // Mostrar siempre el nombre completo real de la clase al operador
                                 $classKey = trim((string) $class->nombre);
 
                                 // Resguardo adicional si por datos históricos repetidos ya existe la llave
-                                if (array_key_exists($classKey, $workOrdersTree[$workOrder->id])) {
+                                if (array_key_exists($classKey, $workOrdersTree[$woId])) {
                                     $classKey = $classKey . ' (#' . $class->id . ')';
                                 }
 
-                                $workOrdersTree[$workOrder->id][$classKey] = $orderedProcesses;
+                                $workOrdersTree[$woId][$classKey] = $orderedProcesses;
                             }
                         }
                     }
@@ -292,8 +306,9 @@ class ProcessProductionController extends Controller
     /**
      * @param  mixed  $class
      * @param  mixed  $processes
+     * @return array<int, string>
      */
-    public function setOrderedProcess($class, $processes = null)
+    public function setOrderedProcess($class, $processes = null): array
     {
         $orderedKeys = $this->resolveOrderedProcessKeys($class, $processes);
         if (empty($orderedKeys)) {
@@ -301,15 +316,16 @@ class ProcessProductionController extends Controller
         }
 
         $catalogMap = CatalogoProceso::getCachedAll()->keyBy('clave_columna');
+        /** @var array<int, string> $result */
         $result = [];
         foreach ($orderedKeys as $key) {
             $catProc = $catalogMap->get($key);
             if ($catProc) {
-                $result[] = $catProc->nombre_display;
+                $result[] = (string) $catProc->nombre_display;
             } else {
                 $converted = $this->processesController->convertProcessToString($key);
                 if ($converted) {
-                    $result[] = $converted;
+                    $result[] = (string) $converted;
                 }
             }
         }
@@ -318,28 +334,36 @@ class ProcessProductionController extends Controller
     }
 
     /**
-     * @param  mixed  $meta
-     * @param  mixed  $process
-     * @param  mixed  $edit
+     * @param  int|string  $meta
+     * @param  string  $process
+     * @param  int|string|bool  $edit
+     * @return \Illuminate\Contracts\View\View|\Illuminate\Http\RedirectResponse
      */
     public function showReportFormat($meta, $process, $edit)
     {
         $this->updateMeta($meta);
+        /** @var array<int|string, array<string, mixed>>|null $workOrders */
         $workOrders = $this->show(true);
 
-        $meta = Metas::query()->find($meta);
+        /** @var Metas|null $metaModel */
+        $metaModel = Metas::query()->find($meta);
+        if (! $metaModel) {
+            return redirect()->route('processProduction')->with('error', 'Meta no encontrada.');
+        }
 
-        $machine = Maquinas::query()->where('id_meta', $meta->id)->first();
+        /** @var Maquinas|null $machine */
+        $machine = Maquinas::query()->where('id_meta', $metaModel->id)->first();
         if (! $machine) {
             return redirect()->route('processProduction')->with('error', 'La máquina ha sido liberada. Por favor, crea una nueva meta para continuar registrando piezas.');
         }
 
-        $class = Clase::query()->find($meta->id_clase);
-        $edit = $edit != 0 ? $edit : false;
+        /** @var Clase $class */
+        $class = Clase::query()->find($metaModel->id_clase);
+        $isEdit = $edit != 0 ? $edit : false;
 
-        $arrayData = $this->prepareReportData($meta, $class, $edit);
-        $piecesData = $this->get_ArrayPieces($meta->proceso, $class, $meta);
-        $pieceToBeUsed = $this->get_pieceToBeUsed($meta->proceso, $piecesData['availableAssemblies'], $meta, $class);
+        $arrayData = $this->prepareReportData($metaModel, $class, $isEdit);
+        $piecesData = $this->get_ArrayPieces($metaModel->proceso, $class, $metaModel);
+        $pieceToBeUsed = $this->get_pieceToBeUsed($metaModel->proceso, $piecesData['availableAssemblies'], $metaModel, $class);
 
         return view('processes_views.processProduction_view', compact('arrayData', 'workOrders', 'pieceToBeUsed'));
     }
@@ -468,8 +492,9 @@ class ProcessProductionController extends Controller
      * @param  mixed  $availableAssemblies
      * @param  mixed  $meta
      * @param  mixed  $class
+     * @return mixed
      */
-    public function get_pieceToBeUsed($processName, $availableAssemblies, $meta, $class)
+    public function get_pieceToBeUsed($processName, $availableAssemblies, $meta, $class): mixed
     {
         // Obtener el proceso
         $processString = str_contains($processName, 'Operacion Equipo') ? $this->getSub_Process($processName, 0) : $processName;
@@ -2860,8 +2885,9 @@ class ProcessProductionController extends Controller
     /**
      * @param  mixed  $process
      * @param  mixed  $class
+     * @return class-string<\Illuminate\Database\Eloquent\Model>|null
      */
-    public function get_ModelProcess($process, $class = null)
+    public function get_ModelProcess($process, $class = null): ?string
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
 
@@ -2910,8 +2936,9 @@ class ProcessProductionController extends Controller
     /**
      * @param  mixed  $process
      * @param  mixed  $class
+     * @return array{0: class-string<\Illuminate\Database\Eloquent\Model>|null, 1: class-string<\Illuminate\Database\Eloquent\Model>|null}
      */
-    public function getModelProcessCNominal_Tolerance($process, $class = null)
+    public function getModelProcessCNominal_Tolerance($process, $class = null): array
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
 
@@ -2973,8 +3000,9 @@ class ProcessProductionController extends Controller
     /**
      * @param  mixed  $process
      * @param  mixed  $class
+     * @return class-string<\Illuminate\Database\Eloquent\Model>|null
      */
-    public function get_ModelProcessPieces($process, $class = null)
+    public function get_ModelProcessPieces($process, $class = null): ?string
     {
         $normalizedProcess = str_contains((string) $process, 'Operacion Equipo') ? 'Operacion Equipo' : (string) $process;
 
