@@ -180,4 +180,84 @@ class SyncTest extends TestCase
         $response->assertStatus(403);
         $response->assertJson(['success' => false]);
     }
+
+    /**
+     * Prueba que el endpoint público /api/health responda 200 OK sin token.
+     */
+    public function test_public_health_endpoint_returns_ok(): void
+    {
+        $response = $this->getJson('/api/health');
+        $response->assertStatus(200);
+        $response->assertJson(['ok' => true]);
+        $response->assertJsonStructure(['ok', 'node', 'ts']);
+    }
+
+    /**
+     * Prueba que el endpoint de tombstones (/api/sync/deletions) devuelva estructura válida.
+     */
+    public function test_deletions_endpoint_returns_valid_structure(): void
+    {
+        $token = config('sync.token');
+        $response = $this->withHeaders(['X-Sync-Token' => $token])->getJson('/api/sync/deletions?since_id=0&limit=10');
+
+        $response->assertStatus(200);
+        $response->assertJson(['success' => true]);
+        $response->assertJsonStructure(['success', 'deletions', 'count', 'has_more', 'next_id']);
+    }
+
+    /**
+     * Prueba que /api/sync/verify-ids detecte IDs eliminados/inexistentes como missing_ids.
+     */
+    public function test_verify_ids_detects_missing_ids(): void
+    {
+        $token = config('sync.token');
+        $response = $this->withHeaders(['X-Sync-Token' => $token])->postJson('/api/sync/verify-ids', [
+            'table' => 'users',
+            'ids' => [99999991, 99999992],
+        ]);
+
+        $response->assertStatus(200);
+        $response->assertJson([
+            'success' => true,
+            'table' => 'users',
+            'missing_ids' => [99999991, 99999992],
+        ]);
+    }
+
+    /**
+     * Prueba que el token de desarrollador tenga bloqueado /api/sync/push-deletions con 403.
+     */
+    public function test_dev_token_blocks_push_deletions_with_403(): void
+    {
+        config(['sync.dev_token' => 'dev_test_secret_token_12345']);
+
+        $response = $this->withHeaders(['X-Sync-Token' => 'dev_test_secret_token_12345'])->postJson('/api/sync/push-deletions', [
+            'deletions' => [],
+        ]);
+
+        $response->assertStatus(403);
+        $response->assertJson(['success' => false]);
+    }
+
+    /**
+     * Prueba que el servicio NodeHandoffService firme y consuma tokens SSO de uso único.
+     */
+    public function test_node_handoff_token_is_single_use(): void
+    {
+        $service = app(\App\Services\NodeHandoffService::class);
+        $fakeUser = new \App\Models\User();
+        $fakeUser->id = 12345;
+        $fakeUser->matricula = 'TEST_HANDOFF_999';
+
+        $token = $service->generateToken($fakeUser, 'local', 60);
+
+        // Primera validación exitosa
+        $payload = $service->consumeToken($token, 'local');
+        $this->assertNotNull($payload);
+        $this->assertSame('TEST_HANDOFF_999', $payload['mat']);
+
+        // Segunda validación con el mismo token debe fallar (anti-replay)
+        $replay = $service->consumeToken($token, 'local');
+        $this->assertNull($replay);
+    }
 }

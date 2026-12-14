@@ -62,6 +62,48 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | URL del Servidor Local (Planta Tecámac) y Políticas de Failover / Autoridad
+    |--------------------------------------------------------------------------
+    |
+    | local_url: URL normal en red local de planta. Solo se utiliza para
+    |            operadores en planta o como contingencia cuando no hay conexión
+    |            con la URL principal (cloud_url).
+    | authority_mode: 'cloud_primary' establece cPanel como fuente de verdad.
+    |                 Las bajas locales solo son válidas durante una ventana
+    |                 offline (sin conexión con cloud_url).
+    |
+    */
+    'local_url' => env('SYNC_LOCAL_URL', 'http://192.168.1.81/Project_saavedra/public'),
+    'authority_mode' => env('SYNC_AUTHORITY_MODE', 'cloud_primary'),
+    'failover_enabled' => (bool) env('SYNC_FAILOVER_ENABLED', true),
+    'failover_timeout_ms' => (int) env('SYNC_FAILOVER_TIMEOUT_MS', 2500),
+    'operator_local_redirect' => (bool) env('SYNC_OPERATOR_LOCAL_REDIRECT', true),
+    'admin_cloud_redirect' => (bool) env('SYNC_ADMIN_CLOUD_REDIRECT', true),
+    'operator_redirect_plants' => array_values(array_filter(array_map(
+        'trim',
+        explode(',', (string) env('SYNC_OPERATOR_REDIRECT_PLANTS', 'tecamac'))
+    ))),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Reconciliación Autoritativa de Eliminaciones y Papelera de Archivos
+    |--------------------------------------------------------------------------
+    |
+    | reconcile_interval_minutes: Cada cuántos minutos ejecutar verificación
+    |                             de IDs contra cPanel (captura bajas directas
+    |                             hechas en SQL/phpMyAdmin).
+    | trash_retention_days: Días que se conservan archivos locales movidos a
+    |                       papelera al obedecer bajas de cPanel.
+    |
+    */
+    'reconcile_interval_minutes' => (int) env('SYNC_RECONCILE_INTERVAL_MINUTES', 30),
+    'reconcile_max_rows' => (int) env('SYNC_RECONCILE_MAX_ROWS', 50000),
+    'trash_retention_days' => (int) env('SYNC_TRASH_RETENTION_DAYS', 7),
+    'files_trash_relative_dir' => 'DOCUMENTACION_GIS_TRASH',
+    'files_conflicts_relative_dir' => 'DOCUMENTACION_GIS_CONFLICTS',
+
+    /*
+    |--------------------------------------------------------------------------
     | Tamaño de Lote y Timeout
     |--------------------------------------------------------------------------
     |
@@ -122,6 +164,8 @@ return [
         'personal_access_tokens',
         'sessions',
         'sync_checkpoints',
+        'sync_deletions',
+        'sync_conflicts_log',
         'view_performance_logs',
 
         // Módulo de QR (inactivo temporalmente / comentado)

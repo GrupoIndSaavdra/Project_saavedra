@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Services\SyncDeletionTracker;
 use GuzzleHttp\Handler\CurlFactory;
 use GuzzleHttp\Handler\CurlHandler;
 use GuzzleHttp\HandlerStack;
@@ -23,6 +24,7 @@ class SaavedraSync extends Command
                             {--direction=both : Dirección de sincronización (push, pull, both)}
                             {--table= : Sincronizar únicamente esta tabla específica}
                             {--force : Ignorar fecha del checkpoint y sincronizar desde el inicio}
+                            {--reconcile : Forzar reconciliación autoritativa de IDs contra cPanel (captura bajas directas en SQL)}
                             {--no-files : Omitir sincronización de archivos físicos}
                             {--only-files : Sincronizar únicamente archivos físicos (sin BD)}
                             {--dry-run : Ejecutar en modo simulación sin guardar cambios}';
@@ -110,6 +112,7 @@ class SaavedraSync extends Command
 
         $singleTable = $this->option('table');
         $force = (bool) $this->option('force');
+        $forceReconcile = (bool) $this->option('reconcile');
         $dryRun = (bool) $this->option('dry-run');
         $noFiles = (bool) $this->option('no-files');
         $onlyFiles = (bool) $this->option('only-files');
@@ -159,15 +162,24 @@ class SaavedraSync extends Command
         $this->clearLiveLine();
 
         if (!$connected) {
-            $this->line("<fg=yellow>[WARN]</> endpoint_unreachable  rtt={$pingMs}ms  fallback=LOCAL_DB_STANDALONE");
-            $this->logSync("[NET-ERR] Handshake failed against {$cloudUrl} after {$pingMs}ms. Standalone mode active.", 'warning');
+            if (!$dryRun && !$isDevMode) {
+                SyncDeletionTracker::markOffline();
+            }
+            $this->line("<fg=yellow>[WARN]</> endpoint_unreachable  rtt={$pingMs}ms  fallback=LOCAL_DB_STANDALONE (offline_window=ACTIVE)");
+            $this->logSync("[NET-ERR] Handshake failed against {$cloudUrl} after {$pingMs}ms. Standalone offline window active.", 'warning');
             return self::SUCCESS;
         }
 
-        $this->line("<fg=green>[NET ]</> status=CONNECTED  rtt=<fg=green>{$pingMs}ms</>  transport=HTTP/1.1 Keep-Alive  encoding=gzip");
+        $wasOffline = SyncDeletionTracker::isOfflineWindowActive();
+        $this->line(
+            "<fg=green>[NET ]</> status=CONNECTED  rtt=<fg=green>{$pingMs}ms</>  transport=HTTP/1.1 Keep-Alive  encoding=gzip"
+            . ($wasOffline ? '  <fg=yellow>recovering_from=OFFLINE_WINDOW</>' : '')
+        );
 
         $totalPushed = 0;
         $totalPulled = 0;
+        $totalDeletedLocal = 0;
+        $totalDeletedCloudOffline = 0;
         $tablesPulledCount = 0;
         $tablesPushedCount = 0;
         $tablesCleanCount = 0;
@@ -200,6 +212,25 @@ class SaavedraSync extends Command
                 "<fg=green>[META]</> db_tables={$totalSchemaTables}  syncable=<fg=cyan>{$this->totalTablesCount}</>"
                 . "  excluded={$excludedCount} (ignore_tables)  checkpoints={$loadedCpCount}"
             );
+
+            // ── FASE 0: PUSH DE BAJAS LOCALES OCURRIDAS DURANTE VENTANA OFFLINE ─
+            if (!$isDevMode && in_array($direction, ['push', 'both'], true)) {
+                $totalDeletedCloudOffline = $this->pushOfflineDeletions($cloudUrl, $token, $dryRun);
+            }
+
+            // ── FASE 1: PULL DE TOMBSTONES (ELIMINACIONES DE CPANEL -> LOCAL) ───
+            if (in_array($direction, ['pull', 'both'], true)) {
+                $totalDeletedLocal += $this->pullCloudDeletions($cloudUrl, $token, $dryRun, $singleTable ? (string) $singleTable : null);
+            }
+
+            // ── FASE 2: RECONCILIACIÓN AUTORITATIVA DE IDs (BAJAS EN SQL/PHPMYADMIN) ─
+            if (in_array($direction, ['pull', 'both'], true) && $this->shouldRunReconcile($forceReconcile)) {
+                $reconciledDeletes = $this->reconcileLocalTablesAgainstCloud($validTables, $cloudUrl, $token, $dryRun);
+                $totalDeletedLocal += $reconciledDeletes;
+                if (!$dryRun) {
+                    SyncDeletionTracker::markReconciled();
+                }
+            }
 
             // PREFLIGHT REMOTO EN BLOQUE PARA PULL:
             $remoteChangedMap = null;
@@ -267,6 +298,10 @@ class SaavedraSync extends Command
         }
         $fsElapsed = microtime(true) - $fsStart;
 
+        if (!$dryRun && !$isDevMode) {
+            SyncDeletionTracker::markOnline(true);
+        }
+
         $elapsed = microtime(true) - $startTime;
         $elapsedFormatted = $this->formatDuration($elapsed);
         $dbElapsedFormatted = $this->formatDuration($dbElapsed);
@@ -286,6 +321,8 @@ class SaavedraSync extends Command
             $this->line(
                 '<fg=gray>[DB_ROWS]</> pull_upserted=<fg=green;options=bold>' . number_format($totalPulled) . '</>'
                 . '  push_committed=<fg=green;options=bold>' . number_format($totalPushed) . '</>'
+                . '  del_obeyed=<fg=yellow>' . number_format($totalDeletedLocal) . '</>'
+                . ($totalDeletedCloudOffline > 0 ? ('  del_offline_pushed=<fg=cyan>' . number_format($totalDeletedCloudOffline) . '</>') : '')
             );
         }
         if (!$noFiles && config('sync.sync_files_enabled', true)) {
@@ -662,6 +699,330 @@ class SaavedraSync extends Command
     }
 
     /**
+     * FASE 0: Envía a cPanel únicamente las bajas locales ocurridas durante una ventana OFFLINE.
+     */
+    protected function pushOfflineDeletions(string $cloudUrl, string $token, bool $dryRun): int
+    {
+        if (!isset($this->localSchema['sync_deletions']) && !Schema::hasTable('sync_deletions')) {
+            return 0;
+        }
+
+        $pending = DB::table('sync_deletions')
+            ->where('source_node', '=', 'local', 'and')
+            ->where('during_offline', '=', 1, 'and')
+            ->whereNull('synced_to_cloud_at')
+            ->orderBy('id', 'asc')
+            ->limit(500)
+            ->get(['id', 'table_name', 'record_id', 'deleted_at']);
+
+        if ($pending->isEmpty()) {
+            return 0;
+        }
+
+        $total = $pending->count();
+        if ($dryRun) {
+            $this->line("<fg=yellow>[SIM ]</> op=PUSH_DEL_OFFLINE pending={$total} (window=OFFLINE_RECOVERY)");
+            return $total;
+        }
+
+        $timeout = (int) config('sync.timeout', 90);
+        $appliedTotal = 0;
+
+        foreach ($pending->chunk(40) as $chunk) {
+            $payloadItems = [];
+            $localRowIds = [];
+            foreach ($chunk as $row) {
+                $localRowIds[] = (int) $row->id;
+                $payloadItems[] = [
+                    'table_name' => (string) $row->table_name,
+                    'record_id' => (string) $row->record_id,
+                    'deleted_at' => (string) ($row->deleted_at ?? now()->toDateTimeString()),
+                ];
+            }
+
+            try {
+                $response = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl, $payloadItems) {
+                    return $this->httpClient($timeout)
+                        ->withHeaders([
+                            'X-Sync-Token' => $token,
+                            'Accept' => 'application/json',
+                        ])
+                        ->post("{$cloudUrl}/api/sync/push-deletions", ['deletions' => $payloadItems]);
+                }, 'PUSH_DEL_OFFLINE');
+
+                if (in_array($response->status(), [404, 405], true)) {
+                    $this->line('<fg=yellow>[DEL ]</> endpoint=/api/sync/push-deletions status=404_NOT_DEPLOYED action=SKIP');
+                    return 0;
+                }
+
+                if ($response->successful() && $response->json('success') === true) {
+                    $appliedTotal += (int) $response->json('applied', count($payloadItems));
+                    DB::table('sync_deletions')
+                        ->whereIn('id', $localRowIds)
+                        ->update(['synced_to_cloud_at' => now()]);
+                }
+            } catch (\Throwable $e) {
+                $this->logSync('[PUSH-DEL-ERR] ' . $e->getMessage(), 'warning');
+                break;
+            }
+        }
+
+        if ($appliedTotal > 0) {
+            $this->line("<fg=cyan>[DEL ]</> op=PUSH_DEL_OFFLINE applied={$appliedTotal} (from offline window)");
+            $this->logSync("[PUSH-DEL-OK] applied={$appliedTotal}");
+        }
+
+        return $appliedTotal;
+    }
+
+    /**
+     * FASE 1: Descarga eliminaciones (tombstones) de cPanel y las ejecuta en la BD local.
+     */
+    protected function pullCloudDeletions(string $cloudUrl, string $token, bool $dryRun, ?string $onlyTable = null): int
+    {
+        $cp = $this->getCheckpoint('deletions', '_global_');
+        $sinceId = $cp ? (int) ($cp->last_synced_id ?? 0) : 0;
+        $timeout = (int) config('sync.timeout', 90);
+        $totalDeleted = 0;
+        $hasMore = false;
+
+        do {
+            try {
+                $response = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl, $sinceId) {
+                    return $this->httpClient($timeout)
+                        ->withHeaders([
+                            'X-Sync-Token' => $token,
+                            'Accept' => 'application/json',
+                        ])
+                        ->get("{$cloudUrl}/api/sync/deletions", [
+                            'since_id' => $sinceId,
+                            'limit' => 500,
+                        ]);
+                }, 'PULL_DELETIONS');
+
+                if (in_array($response->status(), [404, 405], true)) {
+                    // cPanel aún no tiene desplegado /api/sync/deletions: degradar limpiamente
+                    break;
+                }
+
+                if (!$response->successful() || $response->json('success') !== true) {
+                    break;
+                }
+
+                $deletions = (array) $response->json('deletions', []);
+                $hasMore = (bool) $response->json('has_more', false);
+                $nextId = (int) $response->json('next_id', $sinceId);
+
+                if (empty($deletions)) {
+                    break;
+                }
+
+                if ($dryRun) {
+                    $totalDeleted += count($deletions);
+                    $sinceId = $nextId;
+                    continue;
+                }
+
+                $grouped = [];
+                foreach ($deletions as $del) {
+                    $t = (string) ($del['table_name'] ?? '');
+                    $rid = (string) ($del['record_id'] ?? '');
+                    if ($t === '' || $rid === '') {
+                        continue;
+                    }
+                    if ($onlyTable !== null && $t !== $onlyTable) {
+                        continue;
+                    }
+                    if (!isset($this->localSchema[$t])) {
+                        continue;
+                    }
+                    $grouped[$t][] = $rid;
+                }
+
+                if (!empty($grouped)) {
+                    DB::beginTransaction();
+                    try {
+                        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+                        SyncDeletionTracker::withoutTracking(function () use ($grouped, &$totalDeleted): void {
+                            foreach ($grouped as $tbl => $ids) {
+                                $pk = $this->localSchema[$tbl]['primary_key'] ?? 'id';
+                                foreach (array_chunk(array_values(array_unique($ids)), 200) as $idChunk) {
+                                    $affected = DB::table($tbl)->whereIn($pk, $idChunk)->delete();
+                                    $totalDeleted += $affected;
+                                }
+                            }
+                        });
+                        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+                        DB::commit();
+                    } catch (\Throwable $dbEx) {
+                        try {
+                            DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+                        } catch (\Throwable $fkEx) {}
+                        try {
+                            DB::rollBack();
+                        } catch (\Throwable $rbEx) {}
+                        $this->logSync('[PULL-DEL-DB-ERR] ' . $dbEx->getMessage(), 'error');
+                        break;
+                    }
+                }
+
+                $sinceId = $nextId;
+                if ($onlyTable === null) {
+                    $this->updateCheckpoint('deletions', '_global_', now()->toDateTimeString(), $sinceId, count($deletions), 'success');
+                }
+            } catch (\Throwable $e) {
+                $this->logSync('[PULL-DEL-EXCP] ' . $e->getMessage(), 'warning');
+                break;
+            }
+        } while ($hasMore);
+
+        if ($totalDeleted > 0) {
+            $tag = $dryRun ? '<fg=yellow>[SIM ]</>' : '<fg=green>[DEL ]</>';
+            $this->line("{$tag} op=PULL_DELETIONS obeyed_from_cloud={$totalDeleted} next_id={$sinceId}");
+            $this->logSync("[PULL-DEL-OK] obeyed={$totalDeleted} next_id={$sinceId}");
+        }
+
+        return $totalDeleted;
+    }
+
+    /**
+     * Determina si toca correr la reconciliación autoritativa de IDs contra cPanel.
+     */
+    protected function shouldRunReconcile(bool $forceReconcile): bool
+    {
+        if ($forceReconcile) {
+            return true;
+        }
+
+        $intervalMins = (int) config('sync.reconcile_interval_minutes', 30);
+        if ($intervalMins <= 0) {
+            return false;
+        }
+
+        $state = SyncDeletionTracker::getState();
+        if (empty($state['last_reconcile_at'])) {
+            return true;
+        }
+
+        $lastTs = strtotime((string) $state['last_reconcile_at']);
+        return $lastTs === false || (time() - $lastTs) >= ($intervalMins * 60);
+    }
+
+    /**
+     * FASE 2: Reconciliación autoritativa de IDs (captura eliminaciones hechas directo en SQL/phpMyAdmin en cPanel).
+     * Solo verifica IDs locales que ya existían antes del último checkpoint de PULL para no tocar registros nuevos locales.
+     *
+     * @param  array<int, string>  $tables
+     */
+    protected function reconcileLocalTablesAgainstCloud(array $tables, string $cloudUrl, string $token, bool $dryRun): int
+    {
+        $maxRows = (int) config('sync.reconcile_max_rows', 50000);
+        $timeout = (int) config('sync.timeout', 90);
+        $totalPurged = 0;
+
+        foreach ($tables as $table) {
+            $meta = $this->localSchema[$table] ?? null;
+            if (!$meta) {
+                continue;
+            }
+
+            // Tablas sin timestamps (<= 3000 filas) ya se reconcilian automáticamente vía snapshot en syncPull
+            if (!$meta['has_updated_at'] && !$meta['has_created_at']) {
+                continue;
+            }
+
+            $pullCp = $this->getCheckpoint('pull', $table);
+            if ($pullCp === null || empty($pullCp->last_synced_at)) {
+                continue;
+            }
+
+            try {
+                $countLocal = DB::table($table)->count();
+                if ($countLocal === 0 || $countLocal > $maxRows) {
+                    continue;
+                }
+
+                $pk = $meta['primary_key'];
+                $timeCol = $meta['has_updated_at'] ? 'updated_at' : 'created_at';
+                $cutoff = (string) $pullCp->last_synced_at;
+
+                // Solo verificar IDs con timestamp <= último PULL (registros ya sincronizados con la nube)
+                $candidateIds = DB::table($table)
+                    ->where($timeCol, '<=', $cutoff, 'and')
+                    ->orderBy($pk, 'asc')
+                    ->pluck($pk)
+                    ->all();
+
+                if (empty($candidateIds)) {
+                    continue;
+                }
+
+                // Lotes de 250 IDs (~2-3 KB por petición, muy por debajo del límite de 15 KB de Nginx)
+                foreach (array_chunk($candidateIds, 250) as $idChunk) {
+                    $res = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl, $table, $idChunk) {
+                        return $this->httpClient($timeout)
+                            ->withHeaders([
+                                'X-Sync-Token' => $token,
+                                'Accept' => 'application/json',
+                            ])
+                            ->post("{$cloudUrl}/api/sync/verify-ids", [
+                                'table' => $table,
+                                'ids' => $idChunk,
+                            ]);
+                    }, "RECONCILE {$table}");
+
+                    if (in_array($res->status(), [404, 405], true)) {
+                        // Endpoint aún no desplegado en cPanel: salir limpiamente sin repetir por tabla
+                        return $totalPurged;
+                    }
+
+                    if (!$res->successful() || $res->json('success') !== true) {
+                        break;
+                    }
+
+                    $missingIds = (array) $res->json('missing_ids', []);
+                    if (empty($missingIds)) {
+                        continue;
+                    }
+
+                    if ($dryRun) {
+                        $totalPurged += count($missingIds);
+                        continue;
+                    }
+
+                    DB::beginTransaction();
+                    try {
+                        DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+                        SyncDeletionTracker::withoutTracking(function () use ($table, $pk, $missingIds, &$totalPurged): void {
+                            $deleted = DB::table($table)->whereIn($pk, $missingIds)->delete();
+                            $totalPurged += $deleted;
+                        });
+                        DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+                        DB::commit();
+                    } catch (\Throwable $dbEx) {
+                        try {
+                            DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+                        } catch (\Throwable $fkEx) {}
+                        try {
+                            DB::rollBack();
+                        } catch (\Throwable $rbEx) {}
+                    }
+                }
+            } catch (\Throwable $e) {
+                $this->logSync("[RECONCILE-WARN] table={$table} err=" . $e->getMessage(), 'warning');
+            }
+        }
+
+        if ($totalPurged > 0) {
+            $tag = $dryRun ? '<fg=yellow>[SIM ]</>' : '<fg=green>[REC ]</>';
+            $this->line("{$tag} op=RECONCILE_IDS purged_orphan_local_rows={$totalPurged}");
+            $this->logSync("[RECONCILE-OK] purged={$totalPurged}");
+        }
+
+        return $totalPurged;
+    }
+
+    /**
      * Comprueba si la nube está disponible en tiempo récord.
      */
     protected function checkConnectivity(string $cloudUrl, string $token): bool
@@ -705,6 +1066,8 @@ class SaavedraSync extends Command
             return [
                 'success' => $res2['success'],
                 'processed' => $res1['processed'] + $res2['processed'],
+                'rejected_deleted_ids' => array_merge($res1['rejected_deleted_ids'] ?? [], $res2['rejected_deleted_ids'] ?? []),
+                'skipped_stale_ids' => array_merge($res1['skipped_stale_ids'] ?? [], $res2['skipped_stale_ids'] ?? []),
                 'error' => $res2['error'] ?? null,
             ];
         }
@@ -722,6 +1085,8 @@ class SaavedraSync extends Command
             return [
                 'success' => true,
                 'processed' => (int) ($response->json('processed') ?? count($records)),
+                'rejected_deleted_ids' => (array) $response->json('rejected_deleted_ids', []),
+                'skipped_stale_ids' => (array) $response->json('skipped_stale_ids', []),
             ];
         }
 
@@ -729,6 +1094,8 @@ class SaavedraSync extends Command
         return [
             'success' => false,
             'processed' => 0,
+            'rejected_deleted_ids' => [],
+            'skipped_stale_ids' => [],
             'error' => $errorMsg,
         ];
     }
@@ -881,6 +1248,25 @@ class SaavedraSync extends Command
                 $batchResult = $this->postPushBatch($table, $records->toArray(), $cloudUrl, $token, $timeout);
 
                 if ($batchResult['success']) {
+                    // Si cPanel rechazó IDs por haber sido eliminados allá, obedecer y eliminarlos en local de inmediato
+                    $rejectedDeletedIds = $batchResult['rejected_deleted_ids'] ?? [];
+                    if (!empty($rejectedDeletedIds)) {
+                        try {
+                            SyncDeletionTracker::withoutTracking(function () use ($table, $primaryKey, $rejectedDeletedIds): void {
+                                DB::statement('SET FOREIGN_KEY_CHECKS=0;');
+                                DB::table($table)->whereIn($primaryKey, $rejectedDeletedIds)->delete();
+                                DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+                            });
+                            $this->logSync(
+                                "[PUSH-OBEY-DEL] table={$table} purged_local_ids=" . count($rejectedDeletedIds) . ' (rejected by cloud tombstones)'
+                            );
+                        } catch (\Throwable $delEx) {
+                            try {
+                                DB::statement('SET FOREIGN_KEY_CHECKS=1;');
+                            } catch (\Throwable $fkEx) {}
+                        }
+                    }
+
                     $lastRecord = $records->last();
 
                     if ($hasUpdatedAt && isset($lastRecord->updated_at)) {
@@ -1126,6 +1512,24 @@ class SaavedraSync extends Command
                         }
                     }
 
+                    // En tablas catálogo (snapshot completo de cPanel), purgar IDs locales que ya no existen en cPanel
+                    if ($isSnapshot) {
+                        $remoteIds = [];
+                        foreach ($cleanRecords as $cr) {
+                            if (isset($cr[$primaryKey])) {
+                                $remoteIds[] = $cr[$primaryKey];
+                            }
+                        }
+
+                        SyncDeletionTracker::withoutTracking(function () use ($table, $primaryKey, $remoteIds): void {
+                            if (!empty($remoteIds)) {
+                                DB::table($table)->whereNotIn($primaryKey, $remoteIds)->delete();
+                            } else {
+                                DB::table($table)->delete();
+                            }
+                        });
+                    }
+
                     DB::statement('SET FOREIGN_KEY_CHECKS=1;');
                     DB::commit();
 
@@ -1134,6 +1538,15 @@ class SaavedraSync extends Command
                     $lastId = $response->json('next_id');
 
                     $this->updateCheckpoint('pull', $table, $since, $lastId, $count, 'success');
+
+                    // Anti-Eco: si la tabla tiene timestamps y el checkpoint de push estaba vacío o detrás del punto recién bajado,
+                    // y NO hay una ventana offline activa, alinear el cursor de push para no re-subir lo que acaba de bajar de cPanel
+                    if (!$hasMore && !$isSnapshot && !empty($since) && !SyncDeletionTracker::isOfflineWindowActive()) {
+                        $pushCp = $this->getCheckpoint('push', $table);
+                        if ($pushCp === null || empty($pushCp->last_synced_at)) {
+                            $this->updateCheckpoint('push', $table, $since, $lastId, 0, 'success');
+                        }
+                    }
 
                     if ($isSnapshot && !empty($remoteSnapshotHash)) {
                         $this->snapshotHashes['pull'][$table] = (string) $remoteSnapshotHash;
@@ -1338,20 +1751,43 @@ class SaavedraSync extends Command
     }
 
     /**
-     * Sincroniza bidireccionalmente los archivos físicos de DOCUMENTACION_GIS con barra de progreso técnica.
+     * Sincroniza los archivos físicos de DOCUMENTACION_GIS usando 3-Way Manifest (baseline vs cPanel vs local).
+     * - Si un archivo existía en el baseline, sigue en local pero ya NO está en cPanel -> FUE ELIMINADO EN CPANEL:
+     *   se mueve a la papelera segura local (DOCUMENTACION_GIS_TRASH, retención 7 días) y JAMÁS se re-sube.
+     * - Si un archivo es nuevo en local (NO estaba en baseline ni en cPanel) -> PUSH a cPanel.
+     * - En conflicto (cambió en ambos lados) -> GANA CPANEL (Cloud-First) y respalda copia local en DOCUMENTACION_GIS_CONFLICTS.
      */
     protected function syncPhysicalFiles(string $cloudUrl, string $token, string $direction, bool $dryRun): array
     {
         $baseRelative = (string) config('sync.files_relative_dir', 'DOCUMENTACION_GIS');
         $baseDir = storage_path('app/' . $baseRelative);
+        $trashDir = storage_path('app/' . (string) config('sync.files_trash_relative_dir', 'DOCUMENTACION_GIS_TRASH'));
+        $conflictsDir = storage_path('app/' . (string) config('sync.files_conflicts_relative_dir', 'DOCUMENTACION_GIS_CONFLICTS'));
+        $baselinePath = storage_path('app/sync_files_baseline.json');
+
         if (!is_dir($baseDir)) {
             @mkdir($baseDir, 0755, true);
         }
 
         $pulled = 0;
         $pushed = 0;
+        $trashed = 0;
         $bytesMoved = 0;
         $timeout = (int) config('sync.timeout', 90);
+
+        // Cargar baseline previo (estado conocido en el último ciclo sincronizado)
+        $baselineFiles = [];
+        $hasBaseline = is_file($baselinePath);
+        if ($hasBaseline) {
+            $decoded = json_decode((string) @file_get_contents($baselinePath), true);
+            if (is_array($decoded)) {
+                $baselineFiles = $decoded;
+            }
+        }
+        $baselineByLower = [];
+        foreach ($baselineFiles as $bPath => $bInfo) {
+            $baselineByLower[mb_strtolower((string) $bPath)] = $bInfo;
+        }
 
         try {
             $this->renderLiveLine('[FS  ] GET /api/sync/files/manifest (fetching remote file index)...');
@@ -1375,7 +1811,7 @@ class SaavedraSync extends Command
             $localFiles = $this->getLocalFilesManifest($baseDir);
             $this->clearLiveLine();
 
-            // Mapas case-insensitive para evitar falsos positivos entre Linux (cPanel) y Windows (NTFS) por mayúsculas/minúsculas
+            // Mapas case-insensitive para evitar falsos positivos entre Linux (cPanel) y Windows (NTFS)
             $localByLower = [];
             foreach ($localFiles as $lPath => $lInfo) {
                 $localByLower[mb_strtolower($lPath)] = $lInfo;
@@ -1385,23 +1821,62 @@ class SaavedraSync extends Command
                 $cloudByLower[mb_strtolower($cPath)] = $cInfo;
             }
 
-            // Pre-calcular colas de descarga y subida para mostrar porcentaje real
             $pullQueue = [];
+            $pushQueue = [];
+            $trashQueue = [];
+            $conflictPaths = [];
+
+            // 1. Evaluar archivos presentes en cPanel (Autoridad Cloud-First)
             if (in_array($direction, ['pull', 'both'], true)) {
                 foreach ($cloudFiles as $path => $cloudInfo) {
-                    $localMatch = $localFiles[$path] ?? $localByLower[mb_strtolower($path)] ?? null;
-                    if ($localMatch === null || ($cloudInfo['mtime'] > $localMatch['mtime'] && $cloudInfo['size'] !== $localMatch['size'])) {
+                    $lower = mb_strtolower($path);
+                    $localMatch = $localFiles[$path] ?? $localByLower[$lower] ?? null;
+                    $baseMatch = $baselineFiles[$path] ?? $baselineByLower[$lower] ?? null;
+
+                    if ($localMatch === null) {
+                        // Nuevo en cPanel (o borrado localmente mientras cPanel lo tiene vivo -> gana cPanel)
                         $pullQueue[$path] = $cloudInfo;
+                    } else {
+                        $cloudChanged = ($baseMatch === null)
+                            || ((int) $cloudInfo['size'] !== (int) ($baseMatch['size'] ?? -1))
+                            || ((int) $cloudInfo['mtime'] > (int) ($baseMatch['mtime'] ?? 0));
+                        $localChanged = ($baseMatch !== null)
+                            && (((int) $localMatch['size'] !== (int) ($baseMatch['size'] ?? -1))
+                                || ((int) $localMatch['mtime'] > (int) ($baseMatch['mtime'] ?? 0)));
+
+                        if ($cloudChanged && $localChanged && ((int) $cloudInfo['size'] !== (int) $localMatch['size'] || (int) $cloudInfo['mtime'] !== (int) $localMatch['mtime'])) {
+                            // Conflicto: ambos lados modificaron el mismo archivo -> Gana cPanel, respaldamos copia local
+                            $conflictPaths[$path] = $localMatch['path'];
+                            $pullQueue[$path] = $cloudInfo;
+                        } elseif ((int) $cloudInfo['mtime'] > (int) $localMatch['mtime'] && (int) $cloudInfo['size'] !== (int) $localMatch['size']) {
+                            $pullQueue[$path] = $cloudInfo;
+                        }
                     }
                 }
             }
 
-            $pushQueue = [];
-            if (in_array($direction, ['push', 'both'], true)) {
-                foreach ($localFiles as $path => $localInfo) {
-                    $cloudMatch = $cloudFiles[$path] ?? $cloudByLower[mb_strtolower($path)] ?? null;
-                    if ($cloudMatch === null || ($localInfo['mtime'] > $cloudMatch['mtime'] && $localInfo['size'] !== $cloudMatch['size'])) {
+            // 2. Evaluar archivos presentes en Local (distinguir Nuevo en Local vs Eliminado en cPanel)
+            foreach ($localFiles as $path => $localInfo) {
+                $lower = mb_strtolower($path);
+                $cloudMatch = $cloudFiles[$path] ?? $cloudByLower[$lower] ?? null;
+                $baseMatch = $baselineFiles[$path] ?? $baselineByLower[$lower] ?? null;
+
+                if ($cloudMatch === null) {
+                    if ($hasBaseline && $baseMatch !== null) {
+                        // Estaba en baseline, sigue en local, pero YA NO está en cPanel -> ELIMINADO EN CPANEL
+                        if (in_array($direction, ['pull', 'both'], true)) {
+                            $trashQueue[$path] = $localInfo;
+                        }
+                    } elseif (in_array($direction, ['push', 'both'], true)) {
+                        // No existía en baseline ni en cPanel -> NUEVO EN LOCAL
                         $pushQueue[$path] = $localInfo;
+                    }
+                } elseif (in_array($direction, ['push', 'both'], true)) {
+                    // Existe en ambos: solo hacer PUSH si NO está en pullQueue y local es más reciente con tamaño distinto
+                    if (!isset($pullQueue[$path]) && !isset($pullQueue[$cloudMatch['path'] ?? $path])) {
+                        if ((int) $localInfo['mtime'] > (int) $cloudMatch['mtime'] && (int) $localInfo['size'] !== (int) $cloudMatch['size']) {
+                            $pushQueue[$path] = $localInfo;
+                        }
                     }
                 }
             }
@@ -1410,15 +1885,46 @@ class SaavedraSync extends Command
                 '<fg=green>[FS  ]</> root=' . $baseRelative
                 . '  cloud_files=' . number_format(count($cloudFiles))
                 . '  local_files=' . number_format(count($localFiles))
-                . '  pull_queue=' . count($pullQueue)
-                . '  push_queue=' . count($pushQueue)
+                . '  pull=' . count($pullQueue)
+                . '  push=' . count($pushQueue)
+                . '  trash_obey=' . count($trashQueue)
             );
 
-            if (empty($pullQueue) && empty($pushQueue)) {
-                return ['pulled' => 0, 'pushed' => 0, 'bytes' => 0];
+            // 2.5 TRASH: Obedecer eliminaciones de cPanel moviendo archivos locales a papelera segura (7 días)
+            if (!empty($trashQueue)) {
+                foreach ($trashQueue as $path => $localInfo) {
+                    if ($dryRun) {
+                        $trashed++;
+                        continue;
+                    }
+
+                    $srcPath = "{$baseDir}/{$path}";
+                    $dstTrash = "{$trashDir}/{$path}";
+                    if (is_file($srcPath)) {
+                        $dstTrashDir = dirname($dstTrash);
+                        if (!is_dir($dstTrashDir)) {
+                            @mkdir($dstTrashDir, 0755, true);
+                        }
+                        if (@rename($srcPath, $dstTrash)) {
+                            @touch($dstTrash);
+                            $trashed++;
+                            $relStorage = "{$baseRelative}/{$path}";
+                            if (str_starts_with($path, 'DIBUJOS_MAQUINADOS/')) {
+                                \App\Console\Commands\SyncMaquinadosDocs::syncSingleFile($relStorage, 'dibujo', 'delete');
+                            } elseif (str_starts_with($path, 'AYUDAS_MAQUINADOS/')) {
+                                \App\Console\Commands\SyncMaquinadosDocs::syncSingleFile($relStorage, 'ayuda', 'delete');
+                            }
+                        }
+                    }
+                }
+                if ($trashed > 0) {
+                    $tag = $dryRun ? '<fg=yellow>[SIM ]</>' : '<fg=yellow>[FS  ]</>';
+                    $this->line("{$tag} op=FS_TRASH_OBEY moved_to_trash={$trashed} (deleted on cloud)");
+                    $this->logSync("[FS-TRASH-OBEY] moved={$trashed}");
+                }
             }
 
-            // 3. PULL: Descargar cola de archivos nuevos/actualizados
+            // 3. PULL: Descargar cola de archivos nuevos/actualizados (respaldando conflictos locales si aplica)
             if (!empty($pullQueue)) {
                 $totalPullFiles = count($pullQueue);
                 $pullStart = microtime(true);
@@ -1433,6 +1939,20 @@ class SaavedraSync extends Command
                         $pulled++;
                         $bytesMoved += (int) ($cloudInfo['size'] ?? 0);
                         continue;
+                    }
+
+                    // Si hubo conflicto, respaldar la versión local antes de sobreescribir con la autoridad de cPanel
+                    if (isset($conflictPaths[$path])) {
+                        $localOrig = "{$baseDir}/" . $conflictPaths[$path];
+                        if (is_file($localOrig)) {
+                            $conflictDest = "{$conflictsDir}/" . date('Ymd_His') . '_' . $conflictPaths[$path];
+                            $cDir = dirname($conflictDest);
+                            if (!is_dir($cDir)) {
+                                @mkdir($cDir, 0755, true);
+                            }
+                            @copy($localOrig, $conflictDest);
+                            $this->logSync("[FS-CONFLICT] Cloud won for '{$path}'; local copy archived at '{$conflictDest}'", 'warning');
+                        }
                     }
 
                     $downRes = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl, $path) {
@@ -1475,7 +1995,7 @@ class SaavedraSync extends Command
                 );
             }
 
-            // 4. PUSH: Subir cola de archivos locales nuevos/actualizados
+            // 4. PUSH: Subir cola de archivos locales genuinamente nuevos o actualizados
             if (!empty($pushQueue)) {
                 $totalPushFiles = count($pushQueue);
                 $pushStart = microtime(true);
@@ -1520,13 +2040,47 @@ class SaavedraSync extends Command
                     . $this->formatDuration(microtime(true) - $pushStart)
                 );
             }
+
+            // 5. Actualizar baseline post-sincronización y purgar papelera vencida (> 7 días)
+            if (!$dryRun) {
+                $newBaseline = $this->getLocalFilesManifest($baseDir);
+                @file_put_contents($baselinePath, json_encode($newBaseline, JSON_PRETTY_PRINT), LOCK_EX);
+                $this->purgeExpiredTrashFiles($trashDir, (int) config('sync.trash_retention_days', 7));
+            }
         } catch (\Throwable $e) {
             $this->clearLiveLine();
             $this->line('<fg=red>[EXCP]</> op=FS_SYNC exception="' . $e->getMessage() . '"');
             $this->logSync('[FS-EXCP] exception=' . $e->getMessage(), 'error');
         }
 
-        return ['pulled' => $pulled, 'pushed' => $pushed, 'bytes' => $bytesMoved];
+        return ['pulled' => $pulled, 'pushed' => $pushed, 'trashed' => $trashed, 'bytes' => $bytesMoved];
+    }
+
+    /**
+     * Purga archivos de la papelera segura que excedan los días de retención configurados.
+     */
+    protected function purgeExpiredTrashFiles(string $trashDir, int $retentionDays): void
+    {
+        if ($retentionDays <= 0 || !is_dir($trashDir)) {
+            return;
+        }
+
+        $cutoff = time() - ($retentionDays * 86400);
+        try {
+            $iterator = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator($trashDir, \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::CHILD_FIRST
+            );
+
+            foreach ($iterator as $item) {
+                if ($item->isFile() && $item->getMTime() < $cutoff) {
+                    @unlink($item->getPathname());
+                } elseif ($item->isDir()) {
+                    @rmdir($item->getPathname());
+                }
+            }
+        } catch (\Throwable $e) {
+        }
     }
 
     /**

@@ -57,6 +57,7 @@ Route::get('/logout', [LogoutController::class, 'logout'])->name('logout');
 Route::controller(LoginController::class)->group(function () {
     Route::get('/login', 'show')->name('login');
     Route::post('/login', 'login')->name('loginUser');
+    Route::get('/auth/handoff', 'handoff')->name('auth.handoff');
 });
 
 //Grupo de rutas para el controlador de ver usuarios (Solo Master, Administrador y Sistemas)
