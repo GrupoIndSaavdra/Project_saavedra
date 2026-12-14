@@ -703,7 +703,9 @@ class WOController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Ocurrió un error al desactivar las OTs seleccionadas: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Ocurrió un error al desactivar las OTs seleccionadas: '.$e->getMessage()
+                    : 'Ocurrió un error al desactivar las OTs seleccionadas.',
             ], 500);
         }
     }
@@ -945,7 +947,9 @@ class WOController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Ocurrió un error al reactivar las OTs seleccionadas: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Ocurrió un error al reactivar las OTs seleccionadas: '.$e->getMessage()
+                    : 'Ocurrió un error al reactivar las OTs seleccionadas.',
             ], 500);
         }
     }
@@ -1278,7 +1282,9 @@ class WOController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Ocurrió un error al procesar el respaldo y eliminación de las OTs: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Ocurrió un error al procesar el respaldo y eliminación de las OTs: '.$e->getMessage()
+                    : 'Ocurrió un error al procesar el respaldo y eliminación de las OTs.',
             ], 500);
         }
     }

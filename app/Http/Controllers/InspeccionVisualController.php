@@ -850,7 +850,9 @@ class InspeccionVisualController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al eliminar el archivo PDF: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al eliminar el archivo PDF: '.$e->getMessage()
+                    : 'Error al eliminar el archivo PDF.',
             ], 500);
         }
     }

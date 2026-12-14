@@ -4044,7 +4044,9 @@ class AlmacenFundicionController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al enviar el correo: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al enviar el correo: '.$e->getMessage()
+                    : 'Error al enviar el correo electrónico. Consulta el registro de errores.',
             ], 500);
         }
     }
@@ -4740,7 +4742,12 @@ class AlmacenFundicionController extends Controller
         } catch (\Exception $e) {
             Log::error('Error en getPendingPreOrdenes: '.$e->getMessage());
 
-            return response()->json(['success' => false, 'message' => 'Error interno: '.$e->getMessage()]);
+            return response()->json([
+                'success' => false,
+                'message' => config('app.debug')
+                    ? 'Error interno: '.$e->getMessage()
+                    : 'Ocurrió un error interno al consultar las pre-órdenes pendientes.',
+            ]);
         }
     }
 

@@ -606,7 +606,9 @@ class SyncController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => "Error al aplicar registros en '{$table}': " . $e->getMessage(),
+                'message' => config('app.debug')
+                    ? "Error al aplicar registros en '{$table}': " . $e->getMessage()
+                    : "Error interno al aplicar registros en '{$table}'.",
             ], 500);
         }
     }
@@ -617,7 +619,16 @@ class SyncController extends Controller
     protected function getPrimaryKey(string $table): string
     {
         try {
-            $keys = DB::select("SHOW KEYS FROM `{$table}` WHERE Key_name = 'PRIMARY'");
+            $keys = DB::select(
+                "SELECT COLUMN_NAME AS Column_name
+                 FROM information_schema.KEY_COLUMN_USAGE
+                 WHERE TABLE_SCHEMA = DATABASE()
+                   AND TABLE_NAME = ?
+                   AND CONSTRAINT_NAME = 'PRIMARY'
+                 ORDER BY ORDINAL_POSITION ASC
+                 LIMIT 1",
+                [$table]
+            );
             if (!empty($keys) && isset($keys[0]->Column_name)) {
                 return $keys[0]->Column_name;
             }
@@ -812,7 +823,9 @@ class SyncController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al escribir el archivo en disco: ' . $e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al escribir el archivo en disco: ' . $e->getMessage()
+                    : 'Error interno al escribir el archivo en disco.',
             ], 500);
         }
     }

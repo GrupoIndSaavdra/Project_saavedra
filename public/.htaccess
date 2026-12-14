@@ -5,6 +5,28 @@
 
     RewriteEngine On
 
+    # Block direct access to sensitive dotfiles (preserving .well-known for AutoSSL/Let's Encrypt)
+    <FilesMatch "^\.(env|git|htaccess|htpasswd|user\.ini|editorconfig|cursorrules|hintrc)">
+        <IfModule mod_authz_core.c>
+            Require all denied
+        </IfModule>
+        <IfModule !mod_authz_core.c>
+            Order allow,deny
+            Deny from all
+        </IfModule>
+    </FilesMatch>
+
+    # Block direct access to dependency/config manifests if ever reachable
+    <FilesMatch "^(composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml)$">
+        <IfModule mod_authz_core.c>
+            Require all denied
+        </IfModule>
+        <IfModule !mod_authz_core.c>
+            Order allow,deny
+            Deny from all
+        </IfModule>
+    </FilesMatch>
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
