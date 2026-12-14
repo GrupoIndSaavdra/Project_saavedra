@@ -52,18 +52,33 @@ class Handler extends ExceptionHandler
             return parent::render($request, $e);
         }
 
+        // Redirecciones normales de sesión o validación no son errores 500
+        if ($e instanceof AuthenticationException || $e instanceof ValidationException) {
+            return parent::render($request, $e);
+        }
+
         $reference = $creatingUser ? (string) Str::uuid() : null;
 
         // 1. Siempre registrar el error detallado para auditoría en storage/logs/laravel.log
-        Log::error('Excepción interceptada por Handler: ' . $e->getMessage(), [
-            'url' => $request->fullUrl(),
-            'method' => $request->method(),
-            'user_id' => auth()->id() ?? 'invitado',
-            'ip' => $request->ip(),
-            'file' => $e->getFile() . ':' . $e->getLine(),
-            'trace' => substr($e->getTraceAsString(), 0, 1500),
-            'reference' => $reference,
-        ]);
+        try {
+            $userId = 'invitado';
+            try {
+                $userId = auth()->id() ?? 'invitado';
+            } catch (Throwable) {
+            }
+
+            Log::error('Excepción interceptada por Handler: ' . $e->getMessage(), [
+                'url' => $request->fullUrl(),
+                'method' => $request->method(),
+                'user_id' => $userId,
+                'ip' => $request->ip(),
+                'file' => $e->getFile() . ':' . $e->getLine(),
+                'trace' => substr($e->getTraceAsString(), 0, 1500),
+                'reference' => $reference,
+            ]);
+        } catch (Throwable) {
+            // Evitar que un fallo secundario de logging o permisos dispare otra excepción dentro del Handler
+        }
 
         if ($creatingUser && ! ($e instanceof HttpExceptionInterface) && ! ($e instanceof AuthenticationException)) {
             return $this->renderCreateUserError($request, $e, $reference);

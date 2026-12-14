@@ -23,30 +23,34 @@ class LogViewPerformance
      */
     public function terminate(Request $request, Response $response): void
     {
-        $path = $request->path();
-        if ($this->shouldIgnore($path)) {
-            return;
-        }
-
-        // Medir peticiones GET (vistas) o AJAX principales de carga de vistas
-        if (! $request->isMethod('GET') && ! $request->ajax()) {
-            return;
-        }
-
-        $startTime = defined('LARAVEL_START') ? LARAVEL_START : $request->server('REQUEST_TIME_FLOAT', microtime(true));
-        $durationMs = round((microtime(true) - $startTime) * 1000, 2);
-
-        $route = $request->route();
-        $routeName = $route ? $route->getName() : null;
-        $actionName = $route ? $route->getActionName() : null;
-
-        if ($actionName && is_string($actionName)) {
-            $actionName = class_basename($actionName);
-        }
-
-        $user = $request->user();
-
         try {
+            if ($response->getStatusCode() >= 500) {
+                return;
+            }
+
+            $path = $request->path();
+            if ($this->shouldIgnore($path)) {
+                return;
+            }
+
+            // Medir peticiones GET (vistas) o AJAX principales de carga de vistas
+            if (! $request->isMethod('GET') && ! $request->ajax()) {
+                return;
+            }
+
+            $startTime = defined('LARAVEL_START') ? LARAVEL_START : $request->server('REQUEST_TIME_FLOAT', microtime(true));
+            $durationMs = round((microtime(true) - $startTime) * 1000, 2);
+
+            $route = $request->route();
+            $routeName = $route ? $route->getName() : null;
+            $actionName = $route ? $route->getActionName() : null;
+
+            if ($actionName && is_string($actionName)) {
+                $actionName = class_basename($actionName);
+            }
+
+            $user = $request->user();
+
             ViewPerformanceLog::create([
                 'url' => '/' . ltrim($path, '/'),
                 'ruta' => $routeName,
