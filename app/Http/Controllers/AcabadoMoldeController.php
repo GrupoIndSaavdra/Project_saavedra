@@ -12,73 +12,92 @@ class AcabadoMoldeController extends Controller
     }
 
     /**
+     * Campos numéricos obligatorios para aceptar una captura de Acabado Molde.
+     *
+     * @var string[]
+     */
+    public const REQUIRED_NUMERIC_FIELDS = [
+        'diametro_mordaza',
+        'diametro_ceja',
+        'diametro_sufridera',
+        'altura_mordaza',
+        'altura_ceja',
+        'altura_sufridera',
+        'altura_total',
+        'diametro_conexion_fondo',
+        'diametro_llanta',
+        'diametro_caja_fondo',
+        'altura_conexion_fondo',
+        'profundidad_llanta',
+        'profundidad_caja_fondo',
+        'simetria',
+    ];
+
+    /**
      * @param  mixed  $request
      * @param  mixed  $cNominal
      * @param  mixed  $tolerance
-     * @param  int  $index
+     * @param  int|null  $index
      */
     public function storePiece($request, $cNominal, $tolerance, $index)
     {
+        $fields = [
+            'diametro_mordaza',
+            'diametro_ceja',
+            'diametro_sufridera',
+            'altura_mordaza',
+            'altura_ceja',
+            'altura_sufridera',
+            'gauge_ceja',
+            'altura_total',
+            'diametro_conexion_fondo',
+            'diametro_llanta',
+            'diametro_caja_fondo',
+            'altura_conexion_fondo',
+            'profundidad_llanta',
+            'profundidad_caja_fondo',
+            'simetria',
+            'observaciones',
+        ];
+
         if ($index !== null) {
             $pieceId = $request->piece[$index] ?? null;
             if (! $pieceId) {
-                return;
+                return false;
             }
             $piece = AcabadoMolde_pza::query()->find($pieceId);
-
-            // Crear arreglo de datos por índice
-            $fields = [
-                'diametro_mordaza',
-                'diametro_ceja',
-                'diametro_sufridera',
-                'altura_mordaza',
-                'altura_ceja',
-                'altura_sufridera',
-                'gauge_ceja',
-                'altura_total',
-                'diametro_conexion_fondo',
-                'diametro_llanta',
-                'diametro_caja_fondo',
-                'altura_conexion_fondo',
-                'profundidad_llanta',
-                'profundidad_caja_fondo',
-                'simetria',
-                'observaciones',
-            ];
+            if (! $piece) {
+                return false;
+            }
 
             $data = [];
             foreach ($fields as $field) {
                 $data[$field] = $request->$field[$index] ?? null;
             }
-            $piece->fill($data);
             $error = $request->error[$index] ?? 'Ninguno';
         } else {
             $pieceId = $request->piece;
             if (! $pieceId) {
-                return;
+                return false;
             }
             $piece = AcabadoMolde_pza::query()->find($pieceId);
-            //Guardar los datos de la pieza
-            $piece->fill($request->only([
-                'diametro_mordaza',
-                'diametro_ceja',
-                'diametro_sufridera',
-                'altura_mordaza',
-                'altura_ceja',
-                'altura_sufridera',
-                'gauge_ceja',
-                'altura_total',
-                'diametro_conexion_fondo',
-                'diametro_llanta',
-                'diametro_caja_fondo',
-                'altura_conexion_fondo',
-                'profundidad_llanta',
-                'profundidad_caja_fondo',
-                'simetria',
-                'observaciones',
-            ]));
+            if (! $piece) {
+                return false;
+            }
+
+            $data = $request->only($fields);
             $error = $request->error ?? 'Ninguno';
         }
+
+        // Blindaje backend: nunca guardar ni marcar estado=2 si falta alguna medida numérica obligatoria
+        foreach (self::REQUIRED_NUMERIC_FIELDS as $reqField) {
+            $val = $data[$reqField] ?? null;
+            if ($val === null || trim((string) $val) === '' || ! is_numeric($val)) {
+                return false;
+            }
+        }
+
+        $piece->fill($data);
         $piece->estado = 2;
 
         //Verificar si las medidas de la pieza estan correctas
@@ -94,6 +113,8 @@ class AcabadoMoldeController extends Controller
             $piece->correcto = 1;
         }
         $piece->save();
+
+        return true;
     }
 
     /**

@@ -781,6 +781,13 @@ class SaavedraSync extends Command
             $page++;
             $query = DB::table($table);
 
+            // Blindaje sync: en tablas *_pza con columna `estado`, solo subir piezas terminadas (estado = 2)
+            // para evitar replicar borradores en captura (estado = 1) con medidas NULL hacia el servidor.
+            $hasEstadoCol = $meta ? isset($meta['columns']['estado']) : Schema::hasColumn($table, 'estado');
+            if (str_ends_with($table, '_pza') && $hasEstadoCol) {
+                $query->where('estado', '=', 2, 'and');
+            }
+
             if ($hasUpdatedAt) {
                 if (!empty($lastSyncedAt)) {
                     $query->where(function ($q) use ($lastSyncedAt, $lastSyncedId, $primaryKey) {
