@@ -15,17 +15,20 @@ class CopiadoController extends Controller
      * @param  mixed  $request
      * @param  mixed  $cNominal
      * @param  mixed  $tolerance
-     * @param  int  $index
+     * @param  int|null  $index
      * @param  mixed  $arrayPieces
      */
-    public function storePiece($request, $cNominal, $tolerance, $index, $arrayPieces)
+    public function storePiece($request, $cNominal, $tolerance, $index, $arrayPieces): bool
     {
         if ($index !== null) {
             $pieceId = ($arrayPieces ? $arrayPieces[$index] : ($request->piece[$index] ?? null));
             if (! $pieceId) {
-                return;
+                return false;
             }
             $piece = Copiado_pza::query()->find($pieceId);
+            if (! $piece) {
+                return false;
+            }
 
             // Crear arreglo de datos por índice
             $fields = [
@@ -75,9 +78,12 @@ class CopiadoController extends Controller
         } else {
             $pieceId = $request->piece;
             if (! $pieceId) {
-                return;
+                return false;
             }
             $piece = Copiado_pza::query()->find($pieceId);
+            if (! $piece) {
+                return false;
+            }
             //Guardar los datos de la pieza
             $piece->fill($request->only([
                 'diametro1_cilindrado',
@@ -120,6 +126,8 @@ class CopiadoController extends Controller
         }
         $piece->estado = 2;
         $piece->save();
+
+        return true;
     }
 
     /**

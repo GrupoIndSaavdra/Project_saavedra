@@ -53,8 +53,9 @@ window.logUserAction = function (actionName, detailsStr = null, customData = {})
         _token: csrfToken
     };
 
-    fetch(window.baseUrl + "/system-logs", {
+    return fetch(window.baseUrl + "/system-logs", {
         method: "POST",
+        keepalive: true,
         headers: {
             "Content-Type": "application/json",
             "X-CSRF-TOKEN": csrfToken

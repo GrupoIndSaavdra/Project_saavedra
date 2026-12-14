@@ -214,14 +214,17 @@ function addEventToFinishReport() {
         }) : Promise.resolve({ isConfirmed: true }));
 
         if (confirmResult.isConfirmed) {
-            window.logUserAction("Terminar Reporte", "El usuario finalizó su turno");
             reporteTerminado = true; // ✅ permitir salir sin advertencia
-            if (window.arrayData) {
-                window.location.href =
-                    window.baseUrl + "/processProduction/finishReport/" + window.arrayData["meta"].id;
-            } else {
-                window.location.href = window.baseUrl + "/processProduction/finishReport/0";
+            if (typeof window.logUserAction === "function") {
+                await Promise.race([
+                    Promise.resolve(window.logUserAction("Terminar Reporte", "El usuario finalizó su turno")),
+                    new Promise(resolve => setTimeout(resolve, 350))
+                ]);
             }
+            const metaId = (window.arrayData && window.arrayData["meta"] && window.arrayData["meta"].id)
+                ? window.arrayData["meta"].id
+                : 0;
+            window.location.href = window.baseUrl + "/processProduction/finishReport/" + metaId;
         }
     });
 }
