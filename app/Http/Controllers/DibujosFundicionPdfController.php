@@ -765,7 +765,9 @@ class DibujosFundicionPdfController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error interno al crear la carpeta: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error interno al crear la carpeta: '.$e->getMessage()
+                    : 'Error interno al crear la carpeta.',
             ], 500);
         }
     }
@@ -872,9 +874,13 @@ class DibujosFundicionPdfController extends Controller
                 'message' => $msg,
             ]);
         } catch (\Exception $e) {
+            Log::error('Error en DibujosFundicionPdfController@sendEmailAlert: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Error al enviar el correo: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al enviar el correo: '.$e->getMessage()
+                    : 'Error al enviar el correo electrónico.',
             ], 500);
         }
     }

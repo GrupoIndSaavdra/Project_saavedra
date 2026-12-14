@@ -156,7 +156,13 @@ class LiberarQRPlantaController extends Controller
             return view('trackingSoldadura_views.recepcionPlanta', compact('bote', 'almacenistas', 'botesEnPlanta', 'currentUser'));
 
         } catch (\Exception $e) {
-            return back()->withErrors(['qr_content' => 'Error al procesar el QR: '.$e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Error al procesar el QR en LiberarQRPlantaController: '.$e->getMessage());
+
+            return back()->withErrors([
+                'qr_content' => config('app.debug')
+                    ? 'Error al procesar el QR: '.$e->getMessage()
+                    : 'Error al procesar el código QR. Verifica el formato e intenta nuevamente.',
+            ]);
         }
     }
 
@@ -260,7 +266,13 @@ class LiberarQRPlantaController extends Controller
             return view('trackingSoldadura_views.liberarQRPlanta', compact('bote', 'operadores', 'almacenistas', 'botesEnPlanta', 'botesDisponibles', 'currentUser'));
 
         } catch (\Exception $e) {
-            return back()->withErrors(['qr_content' => 'Error al procesar el QR: '.$e->getMessage()]);
+            \Illuminate\Support\Facades\Log::error('Error al procesar el QR en LiberarQRPlantaController: '.$e->getMessage());
+
+            return back()->withErrors([
+                'qr_content' => config('app.debug')
+                    ? 'Error al procesar el QR: '.$e->getMessage()
+                    : 'Error al procesar el código QR. Verifica el formato e intenta nuevamente.',
+            ]);
         }
     }
 

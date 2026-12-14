@@ -229,7 +229,9 @@ class ManualesPdfController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error interno al crear la carpeta: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error interno al crear la carpeta: '.$e->getMessage()
+                    : 'Error interno al crear la carpeta.',
             ], 500);
         }
     }

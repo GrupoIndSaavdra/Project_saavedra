@@ -2895,9 +2895,13 @@ class PzasGeneralesController extends Controller
             ]);
 
         } catch (\Exception $e) {
+            \Illuminate\Support\Facades\Log::error('Error al obtener información de Soldadura: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Error al obtener información de Soldadura: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al obtener información de Soldadura: '.$e->getMessage()
+                    : 'Error al obtener información de Soldadura.',
             ], 500);
         }
     }
@@ -3142,7 +3146,14 @@ class PzasGeneralesController extends Controller
             return $pdf->download($filename);
 
         } catch (\Exception $e) {
-            return back()->with('error', 'Error al generar el PDF: '.$e->getMessage());
+            \Illuminate\Support\Facades\Log::error('Error al generar PDF de Soldadura: '.$e->getMessage());
+
+            return back()->with(
+                'error',
+                config('app.debug')
+                    ? 'Error al generar el PDF: '.$e->getMessage()
+                    : 'Error al generar el PDF.'
+            );
         }
     }
 }

@@ -747,7 +747,9 @@ Route::middleware(['auth', 'throttle:60,1'])->group(function () {
             }
             return response($output, 200, ['Content-Type' => 'text/plain; charset=utf-8']);
         } catch (\Throwable $e) {
-            return response('Error: ' . $e->getMessage(), 500, ['Content-Type' => 'text/plain; charset=utf-8']);
+            \Illuminate\Support\Facades\Log::error('Error en server-maintenance: ' . $e->getMessage());
+            $msg = config('app.debug') ? 'Error: ' . $e->getMessage() : 'Error interno al ejecutar la tarea de mantenimiento.';
+            return response($msg, 500, ['Content-Type' => 'text/plain; charset=utf-8']);
         }
     })->name('server.maintenance');
 });

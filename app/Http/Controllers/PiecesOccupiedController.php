@@ -727,7 +727,9 @@ class PiecesOccupiedController extends Controller
 
             return response()->json([
                 'success' => false,
-                'message' => 'Error al consultar piezas ocupadas: ' . $e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al consultar piezas ocupadas: ' . $e->getMessage()
+                    : 'Error al consultar piezas ocupadas.',
                 'summary' => [
                     'total_occupied' => 0,
                     'total_orphans' => 0,

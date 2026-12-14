@@ -112,11 +112,13 @@ class SystemLogController extends Controller
                 $modelName = $this->getModelForProcess($request->proceso, $request->id_clase);
 
                 if ($modelName) {
-                    $machoPiece = $modelName::query()->where('n_pieza', $machoName)
-                        ->where('id_meta', $request->meta) // El JS envía el ID en el campo 'meta'
-                        ->orWhere(function ($q) use ($machoName, $request) {
-                            $q->where('n_pieza', $machoName)
-                                ->where('id_proceso', 'LIKE', '%'.$request->id_ot.'%');
+                    $machoPiece = $modelName::query()
+                        ->where('n_pieza', '=', $machoName, 'and')
+                        ->where(function ($q) use ($request) {
+                            $q->where('id_meta', '=', $request->meta, 'and');
+                            if ($request->filled('id_ot')) {
+                                $q->orWhere('id_proceso', 'LIKE', '%'.$request->id_ot.'%');
+                            }
                         })
                         ->orderBy('created_at', 'desc')
                         ->first();
@@ -681,9 +683,13 @@ class SystemLogController extends Controller
                 'output' => $output,
             ]);
         } catch (\Exception $e) {
+            Log::error('Error al ejecutar la depuración de logs: '.$e->getMessage());
+
             return response()->json([
                 'success' => false,
-                'message' => 'Error al ejecutar la depuración: '.$e->getMessage(),
+                'message' => config('app.debug')
+                    ? 'Error al ejecutar la depuración: '.$e->getMessage()
+                    : 'Error al ejecutar la depuración de logs.',
             ], 500);
         }
     }
