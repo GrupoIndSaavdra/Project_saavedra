@@ -417,7 +417,7 @@ class ProgramasCncController extends Controller
             'ot_id' => 'required|exists:orden_trabajo,id',
             'clase_id' => 'required|exists:clases,id',
             'proceso' => 'required|string|max:100',
-            'programa' => 'required|file',
+            'programa' => 'required|file|max:51200',
         ]);
 
         $file = $request->file('programa');
