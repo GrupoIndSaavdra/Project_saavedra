@@ -41,6 +41,60 @@ class AlmacenFundicionController extends Controller
      */
     private const PERFILES_PERMITIDOS = ['1', '2', '7', '10', '0'];
 
+    private const ALLOWED_DOC_EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'dwg', 'dxf', 'dwf', 'dwfx', 'dwt', 'dws', 'xlsx', 'xls', 'csv', 'txt'];
+
+    private const BLOCKED_MIMES = [
+        'text/x-php',
+        'application/x-httpd-php',
+        'application/x-php',
+        'text/html',
+        'application/xhtml+xml',
+        'image/svg+xml',
+        'application/javascript',
+        'text/javascript',
+        'application/x-msdownload',
+        'application/x-dosexec',
+        'application/x-executable',
+        'application/x-sh',
+        'application/x-shellscript',
+    ];
+
+    private function validateUploadedFile(\Illuminate\Http\UploadedFile $file, array $allowedExt = self::ALLOWED_DOC_EXT, int $maxMb = 25): ?string
+    {
+        if (! $file->isValid()) {
+            return 'Uno de los archivos adjuntos no se subió correctamente.';
+        }
+
+        if ($file->getSize() > $maxMb * 1024 * 1024) {
+            return "El archivo '{$file->getClientOriginalName()}' excede el límite permitido de {$maxMb} MB.";
+        }
+
+        $ext = strtolower(trim((string) $file->getClientOriginalExtension()));
+        if ($ext === '' || ! in_array($ext, $allowedExt, true)) {
+            return "Extensión no permitida ('.{$ext}'). Permitidos: ".implode(', ', $allowedExt).'.';
+        }
+
+        $mime = strtolower((string) ($file->getMimeType() ?: ''));
+        if ($mime !== '' && in_array($mime, self::BLOCKED_MIMES, true)) {
+            return "Tipo de archivo bloqueado por seguridad ('{$file->getClientOriginalName()}').";
+        }
+
+        if ($ext === 'pdf' && $mime !== '' && $mime !== 'application/pdf') {
+            return "El archivo '{$file->getClientOriginalName()}' no tiene un formato PDF válido.";
+        }
+
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && $mime !== '' && ! str_starts_with($mime, 'image/')) {
+            return "El archivo '{$file->getClientOriginalName()}' no es una imagen válida.";
+        }
+
+        $head = @file_get_contents($file->getRealPath(), false, null, 0, 256);
+        if ($head !== false && preg_match('/<\?(php|=)/i', $head)) {
+            return "Contenido no permitido detectado en '{$file->getClientOriginalName()}'.";
+        }
+
+        return null;
+    }
+
     // =========================================================================
     // GATE DE ACCESO
     // =========================================================================
@@ -1654,6 +1708,12 @@ class AlmacenFundicionController extends Controller
             $clasesParaGuardar = empty($clasesInvolucradas) ? ['GENERAL'] : $clasesInvolucradas;
 
             $filesUploaded = $request->file('archivos');
+            $filesUploaded = is_array($filesUploaded) ? $filesUploaded : [$filesUploaded];
+            foreach ($filesUploaded as $fileCheck) {
+                if ($err = $this->validateUploadedFile($fileCheck)) {
+                    return response()->json(['success' => false, 'message' => $err], 422);
+                }
+            }
             $multiFile = count($filesUploaded) > 1;
 
             foreach ($clasesParaGuardar as $claseParaGuardar) {
@@ -3696,6 +3756,11 @@ class AlmacenFundicionController extends Controller
         if ($request->hasFile('archivos_adicionales')) {
             $uploadedFiles = $request->file('archivos_adicionales');
             $filesArray = is_array($uploadedFiles) ? $uploadedFiles : [$uploadedFiles];
+            foreach ($filesArray as $fileCheck) {
+                if ($err = $this->validateUploadedFile($fileCheck)) {
+                    return response()->json(['success' => false, 'message' => $err], 422);
+                }
+            }
 
             $clasesNombres = [];
             foreach ($preOrdenes as $po) {
@@ -4244,6 +4309,17 @@ class AlmacenFundicionController extends Controller
         }
 
         $folderName = $this->sanitizePath($this->normalizeOTName($otRaw));
+        // Validar todos los archivos entrantes antes de guardar en disco
+        foreach ($request->allFiles() as $key => $fileOrArr) {
+            $items = is_array($fileOrArr) ? $fileOrArr : [$fileOrArr];
+            foreach ($items as $fCheck) {
+                if ($fCheck instanceof \Illuminate\Http\UploadedFile) {
+                    if ($err = $this->validateUploadedFile($fCheck)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
+            }
+        }
         $filesSaved = 0;
         $clasesSubidas = [];
         foreach ($request->allFiles() as $key => $file) {
@@ -4319,6 +4395,18 @@ class AlmacenFundicionController extends Controller
 
         if (empty($otRaw) || empty($fecha) || empty($clases)) {
             return response()->json(['success' => false, 'message' => 'Faltan datos obligatorios.']);
+        }
+
+        // Validar archivos adjuntos antes de guardar o duplicar OT
+        foreach ($request->allFiles() as $fileOrArr) {
+            $items = is_array($fileOrArr) ? $fileOrArr : [$fileOrArr];
+            foreach ($items as $fCheck) {
+                if ($fCheck instanceof \Illuminate\Http\UploadedFile) {
+                    if ($err = $this->validateUploadedFile($fCheck)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
+            }
         }
 
         // Marcar original como procesado
