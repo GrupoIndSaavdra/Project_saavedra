@@ -39,6 +39,77 @@ class CalidadFundicionController extends Controller
      */
     private const PERFILES_PERMITIDOS = ['1', '8', '10', '0'];
 
+    /**
+     * Directorio privado (fuera de public) para evidencias temporales antes de adjuntar a correo.
+     */
+    private const TEMP_EVIDENCIA_REL = 'app/temp_evidencia';
+
+    private const ALLOWED_IMAGE_EXT = ['jpg', 'jpeg', 'png', 'webp'];
+
+    private const ALLOWED_DOC_EXT = ['pdf', 'jpg', 'jpeg', 'png', 'webp', 'dwg', 'dxf', 'dwf', 'dwfx', 'dwt', 'dws', 'xlsx', 'xls', 'csv', 'txt'];
+
+    private const BLOCKED_MIMES = [
+        'text/x-php',
+        'application/x-httpd-php',
+        'application/x-php',
+        'text/html',
+        'application/xhtml+xml',
+        'image/svg+xml',
+        'application/javascript',
+        'text/javascript',
+        'application/x-msdownload',
+        'application/x-dosexec',
+        'application/x-executable',
+        'application/x-sh',
+        'application/x-shellscript',
+    ];
+
+    private function validateUploadedFile(\Illuminate\Http\UploadedFile $file, array $allowedExt, int $maxMb = 25): ?string
+    {
+        if (! $file->isValid()) {
+            return 'Uno de los archivos adjuntos no se subió correctamente.';
+        }
+
+        if ($file->getSize() > $maxMb * 1024 * 1024) {
+            return "El archivo '{$file->getClientOriginalName()}' excede el límite permitido de {$maxMb} MB.";
+        }
+
+        $ext = strtolower(trim((string) $file->getClientOriginalExtension()));
+        if ($ext === '' || ! in_array($ext, $allowedExt, true)) {
+            return "Extensión no permitida ('.{$ext}'). Permitidos: ".implode(', ', $allowedExt).'.';
+        }
+
+        $mime = strtolower((string) ($file->getMimeType() ?: ''));
+        if ($mime !== '' && in_array($mime, self::BLOCKED_MIMES, true)) {
+            return "Tipo de archivo bloqueado por seguridad ('{$file->getClientOriginalName()}').";
+        }
+
+        if ($ext === 'pdf' && $mime !== '' && $mime !== 'application/pdf') {
+            return "El archivo '{$file->getClientOriginalName()}' no tiene un formato PDF válido.";
+        }
+
+        if (in_array($ext, self::ALLOWED_IMAGE_EXT, true) && $mime !== '' && ! str_starts_with($mime, 'image/')) {
+            return "El archivo '{$file->getClientOriginalName()}' no es una imagen válida.";
+        }
+
+        $head = @file_get_contents($file->getRealPath(), false, null, 0, 256);
+        if ($head !== false && preg_match('/<\?(php|=)/i', $head)) {
+            return "Contenido no permitido detectado en '{$file->getClientOriginalName()}'.";
+        }
+
+        return null;
+    }
+
+    private function ensureTempEvidenciaDir(): string
+    {
+        $dir = storage_path(self::TEMP_EVIDENCIA_REL);
+        if (! is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+
+        return $dir;
+    }
+
     // =========================================================================
     // GATE DE ACCESO
     // =========================================================================
@@ -1801,6 +1872,22 @@ class CalidadFundicionController extends Controller
                 Storage::disk('local')->put($destClassPath.'/'.$pdfFilename, file_get_contents("{$pdfDir}/{$pdfFilename}"));
             }
 
+            // Validar archivos adjuntos antes de guardar
+            if ($request->hasFile('fotos')) {
+                foreach ($request->file('fotos') as $foto) {
+                    if ($err = $this->validateUploadedFile($foto, self::ALLOWED_IMAGE_EXT, 15)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
+            }
+            if ($request->hasFile('otros_archivos')) {
+                foreach ($request->file('otros_archivos') as $archivo) {
+                    if ($err = $this->validateUploadedFile($archivo, self::ALLOWED_DOC_EXT, 25)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
+            }
+
             // Guardar fotografías si se adjuntaron
             if ($request->hasFile('fotos')) {
                 foreach ($request->file('fotos') as $idx => $foto) {
@@ -1978,10 +2065,22 @@ class CalidadFundicionController extends Controller
             ->latest()
             ->first();
 
-        // 1. Guardar el PDF firmado
+        // 1. Validar y guardar el PDF firmado (solo PDF)
         $file = $request->file('pdf_firmado');
+        if ($err = $this->validateUploadedFile($file, ['pdf'], 25)) {
+            return response()->json(['success' => false, 'message' => $err], 422);
+        }
+        foreach (['evidencia_fotos_files' => self::ALLOWED_IMAGE_EXT, 'evidencia_otro_files' => self::ALLOWED_DOC_EXT, 'archivos_adicionales' => self::ALLOWED_DOC_EXT] as $field => $allowed) {
+            if ($request->hasFile($field)) {
+                foreach ($request->file($field) as $fItem) {
+                    if ($err = $this->validateUploadedFile($fItem, $allowed, 25)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
+            }
+        }
         $otSanitizada = preg_replace('/[\s]+/', '_', trim(preg_replace('/[^\w\s\-]/', '', $ot)));
-        $pdfFirmadoName = "Escaner_F-CCL-SCAR_{$otSanitizada}.".$file->getClientOriginalExtension();
+        $pdfFirmadoName = "Escaner_F-CCL-SCAR_{$otSanitizada}.pdf";
         $pdfDir = storage_path('app/public/liberaciones_pdf');
 
         if (! file_exists($pdfDir)) {
@@ -2194,11 +2293,13 @@ class CalidadFundicionController extends Controller
 
         $clases = array_map('trim', explode(',', $scar->tipo_modelo));
 
+        $tempEvidenciaDir = $this->ensureTempEvidenciaDir();
+
         if ($request->hasFile('evidencia_fotos_files')) {
             foreach ($request->file('evidencia_fotos_files') as $idx => $photoFile) {
                 if ($photoFile->isValid()) {
-                    $photoName = "evidencia_foto_{$idx}_{$otSanitizada}.".$photoFile->getClientOriginalExtension();
-                    $photoPath = $photoFile->move(storage_path('app/public/liberaciones_pdf/evidencia'), $photoName);
+                    $photoName = "evidencia_foto_{$idx}_{$otSanitizada}.".strtolower($photoFile->getClientOriginalExtension());
+                    $photoPath = $photoFile->move($tempEvidenciaDir, $photoName);
                     $attachments[] = [
                         'path' => $photoPath->getRealPath(),
                         'name' => $photoName,
@@ -2226,8 +2327,8 @@ class CalidadFundicionController extends Controller
         if ($request->hasFile('evidencia_otro_files')) {
             foreach ($request->file('evidencia_otro_files') as $idx => $otherFile) {
                 if ($otherFile->isValid()) {
-                    $otherName = "evidencia_otro_{$idx}_{$otSanitizada}.".$otherFile->getClientOriginalExtension();
-                    $otherPath = $otherFile->move(storage_path('app/public/liberaciones_pdf/evidencia'), $otherName);
+                    $otherName = "evidencia_otro_{$idx}_{$otSanitizada}.".strtolower($otherFile->getClientOriginalExtension());
+                    $otherPath = $otherFile->move($tempEvidenciaDir, $otherName);
                     $attachments[] = [
                         'path' => $otherPath->getRealPath(),
                         'name' => $otherName,
@@ -2255,8 +2356,8 @@ class CalidadFundicionController extends Controller
         if ($request->hasFile('archivos_adicionales')) {
             foreach ($request->file('archivos_adicionales') as $idx => $addFile) {
                 if ($addFile->isValid()) {
-                    $addName = "evidencia_adicional_{$idx}_{$otSanitizada}.".$addFile->getClientOriginalExtension();
-                    $addPath = $addFile->move(storage_path('app/public/liberaciones_pdf/evidencia'), $addName);
+                    $addName = "evidencia_adicional_{$idx}_{$otSanitizada}.".strtolower($addFile->getClientOriginalExtension());
+                    $addPath = $addFile->move($tempEvidenciaDir, $addName);
                     $attachments[] = [
                         'path' => $addPath->getRealPath(),
                         'name' => $addName,
@@ -2462,12 +2563,18 @@ class CalidadFundicionController extends Controller
         $attachmentsRechazados = [];
         $otSanitizada = str_replace(['/', '\\', ' ', ':'], '_', $ot);
 
-        // Archivos Adicionales (Subidos mediante el nuevo dropzone unificado)
+        // Validar y mover archivos adicionales a directorio privado temporal
+        $tempEvidenciaDir = $this->ensureTempEvidenciaDir();
         if ($request->hasFile('archivos_adicionales')) {
+            foreach ($request->file('archivos_adicionales') as $addFile) {
+                if ($err = $this->validateUploadedFile($addFile, self::ALLOWED_DOC_EXT, 25)) {
+                    return response()->json(['success' => false, 'message' => $err], 422);
+                }
+            }
             foreach ($request->file('archivos_adicionales') as $idx => $addFile) {
                 if ($addFile->isValid()) {
-                    $addName = "evidencia_adicional_{$idx}_{$otSanitizada}.".$addFile->getClientOriginalExtension();
-                    $addPath = $addFile->move(storage_path('app/public/liberaciones_pdf/evidencia'), $addName);
+                    $addName = "evidencia_adicional_{$idx}_{$otSanitizada}.".strtolower($addFile->getClientOriginalExtension());
+                    $addPath = $addFile->move($tempEvidenciaDir, $addName);
                     $fileItem = [
                         'path' => $addPath->getRealPath(),
                         'name' => $addName,
@@ -2859,6 +2966,11 @@ class CalidadFundicionController extends Controller
             }
             foreach ($filesFlat as $item) {
                 $extraFile = $item['file'];
+                if ($extraFile instanceof \Illuminate\Http\UploadedFile) {
+                    if ($err = $this->validateUploadedFile($extraFile, self::ALLOWED_DOC_EXT, 25)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
                 if ($extraFile && $extraFile->isValid()) {
                     $tipoName = $item['tipo'] ?: (explode(',', $tipoModelo)[0] ?? '');
                     $claseClean = strtoupper(trim(preg_replace('/^modelo\s+/i', '', strtolower($tipoName))));
@@ -2905,6 +3017,11 @@ class CalidadFundicionController extends Controller
             }
             foreach ($filesFlat as $item) {
                 $extraFile = $item['file'];
+                if ($extraFile instanceof \Illuminate\Http\UploadedFile) {
+                    if ($err = $this->validateUploadedFile($extraFile, self::ALLOWED_DOC_EXT, 25)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
                 if ($extraFile && $extraFile->isValid()) {
                     $tipoName = $item['tipo'] ?: (explode(',', $tipoModelo)[0] ?? '');
                     $claseClean = strtoupper(trim(preg_replace('/^modelo\s+/i', '', strtolower($tipoName))));
@@ -2951,6 +3068,11 @@ class CalidadFundicionController extends Controller
             }
             foreach ($filesFlat as $idx => $item) {
                 $extraFile = $item['file'];
+                if ($extraFile instanceof \Illuminate\Http\UploadedFile) {
+                    if ($err = $this->validateUploadedFile($extraFile, self::ALLOWED_DOC_EXT, 25)) {
+                        return response()->json(['success' => false, 'message' => $err], 422);
+                    }
+                }
                 if ($extraFile && $extraFile->isValid()) {
                     $num = $idx + 1;
                     $tipoName = $item['tipo'] ?: (explode(',', $tipoModelo)[0] ?? '');

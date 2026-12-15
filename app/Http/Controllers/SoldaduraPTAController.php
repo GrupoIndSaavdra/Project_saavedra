@@ -19,7 +19,27 @@ class SoldaduraPTAController extends Controller
 {
     public const PROGRAMAS_PTA_DIR = 'DOCUMENTACION_GIS/PROGRAMAS_SOLDADURA_PTA';
 
-    private const BLOCKED_EXTENSIONS = ['php', 'phtml', 'phar'];
+    private const ALLOWED_PROGRAM_EXTENSIONS = [
+        'nc', 'cnc', 'txt', 'csv', 'pdf',
+        'dwg', 'dxf', 'dwf', 'dwfx', 'dwt', 'dws',
+        'jpg', 'jpeg', 'png', 'webp', 'xlsx', 'xls',
+    ];
+
+    private const BLOCKED_MIMES = [
+        'text/x-php',
+        'application/x-httpd-php',
+        'application/x-php',
+        'text/html',
+        'application/xhtml+xml',
+        'image/svg+xml',
+        'application/javascript',
+        'text/javascript',
+        'application/x-msdownload',
+        'application/x-dosexec',
+        'application/x-executable',
+        'application/x-sh',
+        'application/x-shellscript',
+    ];
 
     /**
      * Tipos de sub-fila legacy (en orden de aparición en registros históricos).
@@ -508,9 +528,18 @@ class SoldaduraPTAController extends Controller
 
         try {
             $file = $request->file('programa');
-            $ext = strtolower((string) $file->getClientOriginalExtension());
-            if (in_array($ext, self::BLOCKED_EXTENSIONS, true)) {
-                return response()->json(['success' => false, 'message' => 'Tipo de archivo no permitido por seguridad.'], 422);
+            $ext = strtolower(trim((string) $file->getClientOriginalExtension()));
+            if ($ext === '' || ! in_array($ext, self::ALLOWED_PROGRAM_EXTENSIONS, true)) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Tipo de archivo no permitido. Extensiones válidas: '.implode(', ', self::ALLOWED_PROGRAM_EXTENSIONS).'.',
+                ], 422);
+            }
+
+            $mime = strtolower((string) ($file->getMimeType() ?: ''));
+            $head = @file_get_contents($file->getRealPath(), false, null, 0, 256);
+            if (($mime !== '' && in_array($mime, self::BLOCKED_MIMES, true)) || ($head !== false && preg_match('/<\?(php|=)/i', $head))) {
+                return response()->json(['success' => false, 'message' => 'Contenido de archivo no permitido por seguridad.'], 422);
             }
 
             $otModel = Orden_trabajo::query()->with('moldura')->findOrFail($request->input('ot_id'));
