@@ -228,8 +228,9 @@ function updateAdminUI() {
             if (bcrumb) bcrumb.innerHTML = label;
         }
         if (panelsWrapper) {
-            panelsWrapper.style.display = 'grid';
-            panelsWrapper.style.gridTemplateColumns = '1fr 1fr';
+            panelsWrapper.classList.add('is-ready');
+            panelsWrapper.style.removeProperty('display');
+            panelsWrapper.style.removeProperty('grid-template-columns');
         }
 
         // Función case-insensitive para verificar existencia en el servidor Linux
@@ -310,8 +311,9 @@ function updateAdminUI() {
             panelFiles.classList.add('hidden');
         }
         if (panelsWrapper) {
-            panelsWrapper.style.display = 'flex';
-            panelsWrapper.style.gridTemplateColumns = '1fr';
+            panelsWrapper.classList.remove('is-ready');
+            panelsWrapper.style.removeProperty('display');
+            panelsWrapper.style.removeProperty('grid-template-columns');
         }
         if (alertNotReady) { alertNotReady.removeAttribute('hidden'); alertNotReady.classList.toggle("hidden", false); }
         if (alertReadyExists) { alertReadyExists.removeAttribute('hidden'); alertReadyExists.classList.toggle("hidden", true); }

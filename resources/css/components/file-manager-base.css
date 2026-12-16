@@ -7,13 +7,14 @@
 .dibujos-header-left {
     display: flex;
     align-items: center;
-    gap: 1.1em;
+    gap: clamp(0.5rem, 1vw, 1.1rem);
     min-width: 0;
+    flex-wrap: wrap;
 }
 
 .dibujos-header-icon {
-    width: 48px;
-    height: 48px;
+    width: clamp(32px, 3vw, 48px);
+    height: clamp(32px, 3vw, 48px);
     object-fit: contain;
     filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.28));
     flex-shrink: 0;
@@ -25,15 +26,17 @@
 }
 
 .dibujos-header h1 {
-    font-size: 1.4em;
+    font-size: clamp(1.05rem, 1.5vw, 1.45rem);
     font-weight: 700;
-    letter-spacing: 1px;
+    letter-spacing: 0.8px;
     margin: 0;
+    line-height: 1.2;
 }
 
 .dibujos-header span {
-    font-size: 0.9em;
-    opacity: 0.8;
+    font-size: clamp(0.75rem, 0.9vw, 0.9rem);
+    opacity: 0.85;
+    word-break: break-word;
 }
 
 .dibujos-panel {
@@ -45,24 +48,28 @@
 
 .dibujos-dashboard-layout {
     display: grid;
-    grid-template-columns: 380px minmax(0, 1fr);
-    gap: 2em;
+    grid-template-columns: minmax(280px, clamp(295px, 21vw, 460px)) minmax(0, 1fr);
+    gap: clamp(1rem, 1.8vw, 1.75rem);
     align-items: start;
 }
 
 .dibujos-dashboard-sidebar {
     display: flex;
     flex-direction: column;
-    gap: 1.5em;
+    gap: 1.25rem;
     position: sticky;
-    top: 165px;
+    top: 155px;
     z-index: 10;
+    min-width: 0;
+    width: 100%;
 }
 
 .dibujos-dashboard-main {
     display: flex;
     flex-direction: column;
-    gap: 2em;
+    gap: clamp(1.25rem, 1.8vw, 2rem);
+    min-width: 0;
+    width: 100%;
 }
 
 .dibujos-dashboard-layout .dibujos-panel {
@@ -152,8 +159,10 @@
 
 .dibujos-table .td-actions {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 2em;
+    align-items: center;
+    gap: clamp(0.45rem, 0.8vw, 0.9rem);
 }
 
 .dibujos-files-panel {
@@ -170,13 +179,15 @@
 
 .dibujos-files-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-    gap: 1.6em;
-    margin-top: 1.2em;
-    max-height: 50vh;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    gap: clamp(0.9rem, 1.4vw, 1.4rem);
+    margin-top: 1rem;
+    max-height: 62vh;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 18px 20px 36px 26px !important;
+    padding: 12px 14px 24px 14px !important;
+    box-sizing: border-box;
+    width: 100%;
 }
 
 .dibujos-empty-state {
