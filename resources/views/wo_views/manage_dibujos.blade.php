@@ -158,20 +158,20 @@
             </div> {{-- Fin Columna Izquierda --}}
 
             {{-- Columna Derecha (Visualización) --}}
-            <div class="dibujos-dashboard-main d-flex d-flex-column" style="width: 100%; gap: 2em;">
+            <div class="dibujos-dashboard-main d-flex d-flex-column">
 
-                <div class="panels-wrapper" style="display: {{ $isReady ? 'grid' : 'flex' }}; grid-template-columns: {{ $isReady ? '1fr 1fr' : '1fr' }}; gap: 2em; align-items: start; width: 100%;">
+                <div class="panels-wrapper {{ $isReady ? 'is-ready' : '' }}">
                     {{-- Panel de archivos de la carpeta seleccionada --}}
                     @if($isReady)
-                        <div class="dibujos-files-panel active d-flex d-flex-column h-100" style="margin-bottom: 0;">
-                            <div class="d-flex d-justify-between d-align-center mb-1-5 border-bottom pb-0-5">
+                        <div class="dibujos-files-panel active d-flex d-flex-column h-100">
+                            <div class="dibujos-files-panel-header d-flex d-justify-between d-align-center flex-wrap gap-0-5 mb-1-5 border-bottom pb-0-5">
                                 <h2 class="m-0 pb-0 border-none">Archivos en: <span>{!! $folderPathLabel !!}</span></h2>
-                                <div class="dibujos-files-breadcrumb m-0 bg-none p-0 border-none shrink-0">
+                                <div class="dibujos-files-breadcrumb m-0 bg-none p-0 border-none">
                                     Carpeta activa: <strong>{!! $folderPathLabel !!}</strong>
                                 </div>
                             </div>
 
-                            <div id="archivos-grid" class="dibujos-files-grid flex-1 overflow-y-auto align-content-start" style="max-height: 50vh;">
+                            <div id="archivos-grid" class="dibujos-files-grid flex-1 overflow-y-auto align-content-start">
                                 <p class="d-text-subtle d-text-center d-w-100">Cargando archivos...</p>
                             </div>
                         </div>
@@ -180,10 +180,10 @@
                         {{-- Sección de Ayudas Manuales Eliminada por Requerimiento --}}
                     @endif
 
-                    <div class="dibujos-table-section d-flex d-flex-column h-100" style="margin-bottom: 0;">
-                        <div class="d-flex d-justify-between d-align-center gap-1 mb-1 flex-wrap">
+                    <div class="dibujos-table-section d-flex d-flex-column h-100">
+                        <div class="dibujos-table-header d-flex d-justify-between d-align-center gap-1 mb-1 flex-wrap">
                             <h2 class="m-0 p-0 border-none">Estructura Actual de Carpetas en el Servidor</h2>
-                            <div class="position-relative min-w-240 max-w-360 flex-1">
+                            <div class="dibujos-filter-wrap position-relative min-w-240 max-w-360 flex-1">
                                 <select id="filtro-tabla-estructura"
                                         class="custom-select">
                                     <option value="">— Mostrar Todos —</option>
@@ -197,7 +197,7 @@
                     <p>No hay carpetas creadas aun.</p>
                 </div>
             @else
-                <div class="dibujos-table-container" style="max-height: 50vh; overflow-y: auto;">
+                <div class="dibujos-table-container">
                     <table class="dibujos-table" id="tabla-estructura">
                         <thead>
                             <tr>
