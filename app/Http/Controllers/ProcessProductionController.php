@@ -27,6 +27,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -365,6 +366,10 @@ class ProcessProductionController extends Controller
         $piecesData = $this->get_ArrayPieces($metaModel->proceso, $class, $metaModel);
         $pieceToBeUsed = $this->get_pieceToBeUsed($metaModel->proceso, $piecesData['availableAssemblies'], $metaModel, $class);
 
+        if ($pieceToBeUsed instanceof \Illuminate\Http\RedirectResponse) {
+            return $pieceToBeUsed;
+        }
+
         return view('processes_views.processProduction_view', compact('arrayData', 'workOrders', 'pieceToBeUsed'));
     }
 
@@ -507,30 +512,43 @@ class ProcessProductionController extends Controller
             return 'NoPreviousPieces';
         }
         if ($process) { // Si no existe el proceso, no se puede obtener una pieza
-            //Verificar si hay piezas vacias asociadas a la meta del usuario
-            $pieceMeta = $modelPieces::query()->where('id_meta', $meta->id)->whereNot('estado', 2)->get();
-            if (count($pieceMeta) > 0) { // Si hay una pieza vacía asociada a la meta, se puede usar
+            // 1. Verificar si ya hay piezas activas/pendientes asociadas a la meta del operador
+            $pieceMeta = $modelPieces::query()
+                ->where('id_meta', '=', $meta->id, 'and')
+                ->where('estado', '!=', 2, 'and')
+                ->get();
+            if (count($pieceMeta) > 0) {
                 foreach ($pieceMeta as $pMeta) {
                     if ($this->verifiedRejectedPiece($pMeta, $class, $processName)) {
-                        $pMeta->estado = 1;
-                        $pMeta->save();
+                        if ((int) $pMeta->estado !== 1) {
+                            $pMeta->estado = 1;
+                            $pMeta->save();
+                        }
 
                         return $pMeta;
                     }
                 }
             }
-            //Verificar si hay alguna pieza que este en la misma maquina en la que se esta trabajando
-            $unoccupiedPiece = $modelPieces::query()->where('id_proceso', $process->id)->where('estado', 0)->get();
-            if (count($unoccupiedPiece) > 0) {
-                //Verificar que la pieza aun no este rechazada
+
+            // 2. Verificar de forma atómica si hay una mitad libre (estado = 0) disponible para cualquier máquina
+            $claimedUnoccupied = DB::transaction(function () use ($modelProcess, $modelPieces, $process, $class, $processName, $meta) {
+                // Serializar reservas de piezas sobre este proceso específico (OT + Clase)
+                $modelProcess::query()->where('id', '=', $process->id, 'and')->lockForUpdate()->first();
+
+                $unoccupiedPiece = $modelPieces::query()
+                    ->where('id_proceso', '=', $process->id, 'and')
+                    ->where('estado', '=', 0, 'and')
+                    ->lockForUpdate()
+                    ->get();
+
                 foreach ($unoccupiedPiece as $uPiece) {
                     if ($this->verifiedRejectedPiece($uPiece, $class, $processName)) {
                         $metaPiece = $uPiece->id_meta ? Metas::query()->find($uPiece->id_meta) : null;
                         $isSameMachine = $metaPiece && ($metaPiece->maquina == $meta->maquina);
-                        $isOrphan = ! $metaPiece || ! Maquinas::query()->where('id_meta', $metaPiece->id)->exists();
+                        $isOrphan = ! $metaPiece || ! Maquinas::query()->where('id_meta', '=', $metaPiece->id, 'and')->exists();
 
                         if ($isSameMachine || $isOrphan) {
-                            // Marcar la pieza como ocupada en la meta actual
+                            // Marcar la pieza como ocupada de forma exclusiva para la meta actual
                             $uPiece->estado = 1;
                             $uPiece->id_meta = $meta->id;
                             $uPiece->save();
@@ -539,47 +557,116 @@ class ProcessProductionController extends Controller
                         }
                     }
                 }
+
+                return null;
+            });
+
+            if ($claimedUnoccupied) {
+                return $claimedUnoccupied;
             }
 
-            //Si no hay piezas vacias asociadas a la meta, se crea una nueva pieza solamente si el proceso es "Cepillado"
+            // 3. Si no hay piezas asignadas ni mitades libres, asignar automáticamente el siguiente juego libre en Cepillado / Candado Op 1
             $isCandadoOpeEquipo = $processName === 'Operacion Equipo_1 operacion' && $this->isCandadoClass($class);
             if ($processString == 'Cepillado' || $isCandadoOpeEquipo) {
                 if (count($availableAssemblies) > 0) {
-                    $assembly = $availableAssemblies[0];
-                    $noAssembly = substr($assembly, 0, -1); // Extraer el numero de juego
-                    for ($i = 1; $i <= 2; $i++) {
-                        $pieceLetter = $i > 1 ? 'H' : 'M'; // Asociar la letra de la mitad de la pieza
+                    return DB::transaction(function () use ($modelProcess, $modelPieces, $process, $availableAssemblies, $meta, $class, $processName) {
+                        // Bloqueo pesimista sobre el proceso padre para serializar asignaciones concurrentes entre máquinas
+                        $modelProcess::query()->where('id', '=', $process->id, 'and')->lockForUpdate()->first();
 
-                        //Verificar que no exista la pieza que se quiere crear
-                        $existingPiece = $modelPieces::query()->where('id_proceso', $process->id)
-                            ->where('n_pieza', $noAssembly.$pieceLetter)
+                        // Re-verificar si en paralelo esta misma meta ya recibió una pieza activa
+                        $alreadyAssigned = $modelPieces::query()
+                            ->where('id_meta', '=', $meta->id, 'and')
+                            ->where('estado', '!=', 2, 'and')
                             ->first();
+                        if ($alreadyAssigned && $this->verifiedRejectedPiece($alreadyAssigned, $class, $processName)) {
+                            if ((int) $alreadyAssigned->estado !== 1) {
+                                $alreadyAssigned->estado = 1;
+                                $alreadyAssigned->save();
+                            }
 
-                        //Creación de piezas
-                        $newPiece = null;
-                        if (! $existingPiece) {
-                            $newPiece = new $modelPieces();
-                            $newPiece->id_pza = $noAssembly.$pieceLetter.$process->id;
-                            $newPiece->id_meta = $meta->id;
-                            $newPiece->id_proceso = $process->id;
-                            $newPiece->estado = 1;
-                            $newPiece->n_pieza = $noAssembly.$pieceLetter;
-                            $newPiece->n_juego = $assembly;
+                            return $alreadyAssigned;
+                        }
+
+                        // Buscar el primer juego completamente libre (sin M ni H creadas por otro operador)
+                        foreach ($availableAssemblies as $assembly) {
+                            $noAssembly = substr((string) $assembly, 0, -1); // Extraer el numero de juego
+                            $halfNames = [$noAssembly.'M', $noAssembly.'H'];
+
+                            $existingInGame = $modelPieces::query()
+                                ->where('id_proceso', '=', $process->id, 'and')
+                                ->whereIn('n_pieza', $halfNames, 'and', false)
+                                ->lockForUpdate()
+                                ->get();
+
+                            if ($existingInGame->isNotEmpty()) {
+                                // Si alguna mitad pertenece a otra meta o ya está terminada, saltar al siguiente juego libre
+                                $ownedByOtherOrDone = $existingInGame->contains(function ($row) use ($meta) {
+                                    return (int) $row->estado === 2 || ((int) $row->estado === 1 && (int) $row->id_meta !== (int) $meta->id);
+                                });
+                                if ($ownedByOtherOrDone) {
+                                    continue;
+                                }
+
+                                // Si existe una mitad de esta misma meta o en estado 0, reclamarla de forma segura
+                                $reusable = $existingInGame->first(function ($row) use ($meta) {
+                                    return (int) $row->estado === 0 || (int) $row->id_meta === (int) $meta->id;
+                                });
+                                if ($reusable) {
+                                    $reusable->id_meta = $meta->id;
+                                    $reusable->estado = 1;
+                                    $reusable->save();
+
+                                    return $reusable;
+                                }
+
+                                continue;
+                            }
+
+                            // Crear ambas mitades (M y H) atómicamente dentro de la misma transacción
+                            $pieceToBeUsed = null;
                             try {
-                                $newPiece->save();
+                                for ($i = 1; $i <= 2; $i++) {
+                                    $pieceLetter = $i > 1 ? 'H' : 'M';
+                                    $newPiece = new $modelPieces();
+                                    $newPiece->id_pza = $noAssembly.$pieceLetter.$process->id;
+                                    $newPiece->id_meta = $meta->id;
+                                    $newPiece->id_proceso = $process->id;
+                                    $newPiece->estado = 1;
+                                    $newPiece->n_pieza = $noAssembly.$pieceLetter;
+                                    $newPiece->n_juego = $assembly;
+                                    $newPiece->save();
+
+                                    if ($i === 1) {
+                                        $pieceToBeUsed = $newPiece;
+                                    }
+                                }
+
+                                return $pieceToBeUsed;
                             } catch (QueryException $ex) {
-                                if ($ex->errorInfo[1] == 1062) {
-                                    return back()->with('error', 'Este juego ya fue asignado.');
+                                if (isset($ex->errorInfo[1]) && (int) $ex->errorInfo[1] === 1062) {
+                                    // Colisión de última milésima: limpiar cualquier mitad parcial de esta meta y probar el siguiente juego
+                                    $modelPieces::query()
+                                        ->where('id_proceso', '=', $process->id, 'and')
+                                        ->where('id_meta', '=', $meta->id, 'and')
+                                        ->where('n_juego', '=', $assembly, 'and')
+                                        ->where('estado', '=', 1, 'and')
+                                        ->delete();
+                                    Log::warning('Colisión 1062 evitada en asignación automática de juego', [
+                                        'process' => $processName,
+                                        'id_proceso' => $process->id,
+                                        'assembly' => $assembly,
+                                        'meta_id' => $meta->id,
+                                        'user_matricula' => auth()->user()?->matricula,
+                                    ]);
+
+                                    continue;
                                 }
                                 throw $ex;
                             }
                         }
-                        if ($i == 1) {
-                            $pieceToBeUsed = ! $existingPiece ? $newPiece : $existingPiece;
-                        }
-                    }
 
-                    return $pieceToBeUsed;
+                        return null;
+                    });
                 } else {
                     return null;
                 }
@@ -843,31 +930,193 @@ class ProcessProductionController extends Controller
     {
         $this->mergeJsonIntoRequest($request);
         $meta = Metas::query()->find($request->input('meta'));
-        $machine = Maquinas::query()->where('id_meta', $meta->id)->first();
-        if ($machine) {
-            $validationError = $this->validateRequiredMeasurements($request, (string) $meta->proceso);
-            if ($validationError !== null) {
-                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
-                    ->with('error', $validationError);
+        if (! $meta) {
+            return redirect()->route('processProduction')->with('error', 'La meta no fue encontrada. Por favor, inicia un nuevo reporte.');
+        }
+
+        $user = auth()->user();
+        if ($user && in_array((string) $user->perfil, ['2', '9'], true) && (string) $meta->id_usuario !== (string) $user->matricula) {
+            return redirect()->route('processProduction')->with('error', 'No tienes permiso para registrar piezas en la meta de otro operador.');
+        }
+
+        $machine = Maquinas::query()->where('id_meta', '=', $meta->id, 'and')->first();
+        if (! $machine) {
+            return redirect()->route('processProduction')->with('error', 'La máquina ha sido liberada. Por favor, crea una nueva meta para continuar registrando piezas.');
+        }
+
+        $validationError = $this->validateRequiredMeasurements($request, (string) $meta->proceso);
+        if ($validationError !== null) {
+            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                ->with('error', $validationError);
+        }
+
+        $class = Clase::query()->find($meta->id_clase);
+        if (! $class) {
+            return redirect()->route('processProduction')->with('error', 'La clase asociada a la meta no existe.');
+        }
+
+        $processString = str_contains((string) $meta->proceso, 'Operacion Equipo')
+            ? $this->getSub_Process($meta->proceso, 0)
+            : (string) $meta->proceso;
+        $modelProcessPiece = $this->get_ModelProcessPieces($processString, $class);
+
+        DB::beginTransaction();
+        try {
+            // Re-verificar con bloqueo que la pieza a guardar pertenece a esta meta y no fue ya capturada por otro operador / doble envío
+            if ($modelProcessPiece && class_exists($modelProcessPiece)) {
+                if ((string) $request->input('process') === 'Soldadura PTA') {
+                    $pieceIds = array_values(array_filter((array) $request->input('piece_id', [])));
+                    if (! empty($pieceIds)) {
+                        $lockedRows = $modelProcessPiece::query()
+                            ->whereIn('id', $pieceIds, 'and', false)
+                            ->lockForUpdate()
+                            ->get();
+
+                        foreach ($lockedRows as $lockedRow) {
+                            if ((int) $lockedRow->id_meta !== (int) $meta->id) {
+                                DB::rollBack();
+                                $pieceLabel = $lockedRow->n_pieza ?: $lockedRow->n_juego;
+                                Log::warning('Bloqueo de sobrescritura PTA entre metas distintas', [
+                                    'piece_id' => $lockedRow->id,
+                                    'piece_label' => $pieceLabel,
+                                    'piece_meta_id' => $lockedRow->id_meta,
+                                    'request_meta_id' => $meta->id,
+                                    'user_matricula' => $user?->matricula,
+                                ]);
+
+                                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                                    ->with('error', "La pieza {$pieceLabel} pertenece a otro reporte/operador y no puede sobrescribirse.");
+                            }
+                        }
+                    }
+                } else {
+                    $pieceId = $request->input('piece');
+                    if ($pieceId) {
+                        $lockedPiece = $modelProcessPiece::query()
+                            ->where('id', '=', $pieceId, 'and')
+                            ->lockForUpdate()
+                            ->first();
+
+                        if (! $lockedPiece) {
+                            DB::rollBack();
+
+                            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                                ->with('error', 'La pieza ya no está disponible o fue liberada. Se actualizó tu vista.');
+                        }
+
+                        $pieceLabel = $lockedPiece->n_pieza ?: $lockedPiece->n_juego;
+
+                        if ((int) $lockedPiece->id_meta !== (int) $meta->id) {
+                            DB::rollBack();
+                            Log::warning('Bloqueo de sobrescritura de pieza entre metas distintas', [
+                                'process' => $meta->proceso,
+                                'piece_id' => $lockedPiece->id,
+                                'piece_label' => $pieceLabel,
+                                'piece_meta_id' => $lockedPiece->id_meta,
+                                'request_meta_id' => $meta->id,
+                                'user_matricula' => $user?->matricula,
+                            ]);
+
+                            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                                ->with('error', "La pieza {$pieceLabel} está asignada a otro reporte/operador y no puede sobrescribirse.");
+                        }
+
+                        if ((int) $lockedPiece->estado === 2) {
+                            DB::rollBack();
+                            Log::info('Evitado registro duplicado de pieza ya guardada (estado=2)', [
+                                'process' => $meta->proceso,
+                                'piece_id' => $lockedPiece->id,
+                                'piece_label' => $pieceLabel,
+                                'meta_id' => $meta->id,
+                                'user_matricula' => $user?->matricula,
+                            ]);
+
+                            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                                ->with('warning', "La pieza {$pieceLabel} ya había sido registrada. Se cargó la siguiente pieza disponible.");
+                        }
+                    }
+                }
             }
 
-            $user = auth()->user();
+            $saved = $this->savePiece($class, $meta->proceso, $request, $meta);
+            if ($saved === false) {
+                DB::rollBack();
+
+                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                    ->with('error', 'No se pudo guardar la pieza: faltan medidas obligatorias o no se localizó el registro.');
+            }
+
             if ($user && in_array((string) $user->perfil, ['2', '9'], true)) {
                 // REINICIAR CRONÓMETRO: Se registra actividad de producción (con 00 segs)
                 $user->update(['prod_start_at' => now()->setSeconds(0), 'prod_locked_type' => null]);
             }
 
-            $class = Clase::query()->find($meta->id_clase);
-            $saved = $this->savePiece($class, $meta->proceso, $request, $meta);
-            if ($saved === false) {
-                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
-                    ->with('error', 'No se pudo guardar la pieza: faltan medidas obligatorias o no se localizó el registro.');
-            }
+            DB::commit();
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error('Error al guardar pieza en producción', [
+                'meta_id' => $meta->id,
+                'proceso' => $meta->proceso,
+                'piece_id' => $request->input('piece'),
+                'user_matricula' => $user?->matricula,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
 
-            //Retornar pieza siguiente
-            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with('success', 'Pieza registrada correctamente.');
-        } else {
-            return redirect()->route('processProduction')->with('error', 'La máquina ha sido liberada. Por favor, crea una nueva meta para continuar registrando piezas.');
+            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])
+                ->with('error', 'Ocurrió un error al registrar la pieza. Por favor, verifica tu vista e intenta de nuevo.');
+        }
+
+        //Retornar pieza siguiente
+        return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with('success', 'Pieza registrada correctamente.');
+    }
+
+    /**
+     * Inserta o actualiza el registro en la tabla general `piezas` evitando duplicados por concurrencia.
+     */
+    protected function upsertGeneralPiece(Clase $class, Metas $meta, string $proceso, string $nPiece, string $error, ?string $observacionOperador = null): void
+    {
+        $applyFields = function (Pieza $record) use ($error, $observacionOperador): void {
+            $record->error = $error;
+            if ($observacionOperador !== null) {
+                $record->observacion_operador = $observacionOperador;
+            }
+            $record->save();
+        };
+
+        $pieceInPiezas = Pieza::query()
+            ->where('id_clase', '=', $class->id, 'and')
+            ->where('proceso', '=', $proceso, 'and')
+            ->where('n_pieza', '=', $nPiece, 'and')
+            ->lockForUpdate()
+            ->first();
+
+        if (! $pieceInPiezas) {
+            $pieceInPiezas = new Pieza();
+            $pieceInPiezas->id_ot = $class->id_ot;
+            $pieceInPiezas->id_clase = $class->id;
+            $pieceInPiezas->n_pieza = $nPiece;
+            $pieceInPiezas->id_operador = $meta->id_usuario;
+            $pieceInPiezas->maquina = $meta->maquina;
+            $pieceInPiezas->proceso = $proceso;
+        }
+
+        try {
+            $applyFields($pieceInPiezas);
+        } catch (QueryException $ex) {
+            if (isset($ex->errorInfo[1]) && (int) $ex->errorInfo[1] === 1062) {
+                $existing = Pieza::query()
+                    ->where('id_clase', '=', $class->id, 'and')
+                    ->where('proceso', '=', $proceso, 'and')
+                    ->where('n_pieza', '=', $nPiece, 'and')
+                    ->first();
+                if ($existing) {
+                    $applyFields($existing);
+
+                    return;
+                }
+            }
+            throw $ex;
         }
     }
 
@@ -968,29 +1217,13 @@ class ProcessProductionController extends Controller
             }
 
             foreach ($piecesToProcess as $n_piece => $data) {
-                $pieceInPiezas = Pieza::query()->where('id_clase', $class->id)
-                    ->where('proceso', 'Soldadura PTA')
-                    ->where('n_pieza', $n_piece)
-                    ->first();
-
-                if (! $pieceInPiezas) {
-                    $pieceInPiezas = new Pieza();
-                    $pieceInPiezas->id_ot = $class->id_ot;
-                    $pieceInPiezas->id_clase = $class->id;
-                    $pieceInPiezas->n_pieza = $n_piece;
-                    $pieceInPiezas->id_operador = $meta->id_usuario;
-                    $pieceInPiezas->maquina = $meta->maquina;
-                    $pieceInPiezas->proceso = 'Soldadura PTA';
-                }
-
                 $error = $data['hasFundicion'] ? 'Fundicion' : ($data['hasMal'] ? 'Maquinado' : 'Ninguno');
-                $pieceInPiezas->error = $error;
 
                 // Combinar observaciones de sub-filas y pasadas
                 $allObs = array_unique(array_merge($data['obs'], $data['p2_obs']));
-                $pieceInPiezas->observacion_operador = empty($allObs) ? '—' : implode(' | ', $allObs);
+                $obsCombinada = empty($allObs) ? '—' : implode(' | ', $allObs);
 
-                $pieceInPiezas->save();
+                $this->upsertGeneralPiece($class, $meta, 'Soldadura PTA', (string) $n_piece, $error, $obsCombinada);
             }
 
             return; // Termina la función ya que PTA fue procesado completamente
@@ -1004,17 +1237,6 @@ class ProcessProductionController extends Controller
         }
 
         $n_piece = $piece->n_pieza ? $piece->n_pieza : $piece->n_juego;
-        $pieceInPiezas = Pieza::query()->where('id_clase', $class->id)->where('proceso', $request->input('process'))->where('n_pieza', $n_piece)->first();
-        if (! $pieceInPiezas) {
-            $pieceInPiezas = new Pieza();
-            $pieceInPiezas->id_ot = $class->id_ot;
-            $pieceInPiezas->id_clase = $class->id;
-            $pieceInPiezas->n_pieza = $n_piece;
-            $pieceInPiezas->id_operador = $meta->id_usuario;
-            $pieceInPiezas->maquina = $meta->maquina;
-            $pieceInPiezas->proceso = $request->input('process');
-        }
-
         if ($request->input('process') == 'Copiado') {
             $hasMaquinado = $piece->error_cilindrado === 'Maquinado' || $piece->error_cavidades === 'Maquinado';
             $hasFundicion = $piece->error_cilindrado === 'Fundicion' || $piece->error_cavidades === 'Fundicion';
@@ -1029,12 +1251,8 @@ class ProcessProductionController extends Controller
         } else {
             $error = $piece->error;
         }
-        $pieceInPiezas->error = $error ?? 'Ninguno';
-        // Copiar observaciones del operador si existen
-        if (isset($piece->observaciones)) {
-            $pieceInPiezas->observacion_operador = $piece->observaciones;
-        }
-        $pieceInPiezas->save();
+        $observacionOperador = isset($piece->observaciones) ? (string) $piece->observaciones : null;
+        $this->upsertGeneralPiece($class, $meta, (string) $request->input('process'), (string) $n_piece, (string) ($error ?? 'Ninguno'), $observacionOperador);
     }
 
     public function selectAssembly(Request $request)
@@ -1091,59 +1309,65 @@ class ProcessProductionController extends Controller
                 $processAssembly[] = $processString;
             }
             if (in_array($processString, $processAssembly)) {
-                //Verificar que no exista la pieza que se quiere crear
-                $existingPiece = $modelPieces::query()->where('id_proceso', $process->id)
-                    ->where('n_juego', $request->input('selectedAssembly'))
-                    ->first();
+                [$param, $message] = DB::transaction(function () use ($modelProcess, $modelPieces, $process, $request, $meta, $class, $fullProcessName, $noAssembly) {
+                    $modelProcess::query()->where('id', '=', $process->id, 'and')->lockForUpdate()->first();
 
-                if (! $existingPiece || ($existingPiece && ($existingPiece->id_meta == $meta->id || $existingPiece->estado == 0))) {
-                    // Obtener el proceso anterior
-                    $previousProcess = $this->resolvePreviousProcessName($class, $fullProcessName);
-                    if ($previousProcess == 'Desbaste Exterior' || $previousProcess == 'Revision Laterales') {
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_LateralesOrDesbaste($fullProcessName, $previousProcess, $class);
-                    } elseif ($previousProcess == 'Soldadura PTA' || $previousProcess == 'Soldadura') {
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_Soldaduras($fullProcessName, $class);
-                    } elseif ($fullProcessName == 'Copiado' && $this->isCopiadoDualGatewayActive($class)) {
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_BarrenoCavidades($fullProcessName, $class);
-                    } else {
-                        [$availableAssemblies, $remainingPieces, $totalGood] = $this->get_RemainingPieces($fullProcessName, $previousProcess, $class);
-                    }
+                    // Verificar que no exista la pieza que se quiere crear
+                    $existingPiece = $modelPieces::query()
+                        ->where('id_proceso', '=', $process->id, 'and')
+                        ->where('n_juego', '=', $request->input('selectedAssembly'), 'and')
+                        ->lockForUpdate()
+                        ->first();
 
-                    if (! in_array($request->input('selectedAssembly'), $availableAssemblies) && ! ($existingPiece && $existingPiece->id_meta == $meta->id)) {
-                        $param = 'error';
-                        $message = 'El juego '.$noAssembly.' no está disponible. Por favor, elija otro juego de la lista.';
+                    $canClaimExisting = $existingPiece && (
+                        (int) $existingPiece->estado === 0
+                        || ((int) $existingPiece->id_meta === (int) $meta->id && (int) $existingPiece->estado !== 2)
+                    );
 
-                        return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with($param, $message);
-                    }
-
-                    // Creación o reactivación de piezas
-                    if ($existingPiece) {
-                        $existingPiece->id_meta = $meta->id;
-                        $existingPiece->estado = 1;
-                        $existingPiece->save();
-                    } else {
-                        $newPiece = new $modelPieces();
-                        $newPiece->id_pza = $request->input('selectedAssembly').$process->id;
-                        $newPiece->id_meta = $meta->id;
-                        $newPiece->id_proceso = $process->id;
-                        $newPiece->estado = 1;
-                        $newPiece->n_juego = $request->input('selectedAssembly');
-                        try {
-                            $newPiece->save();
-                        } catch (QueryException $ex) {
-                            if ($ex->errorInfo[1] == 1062) {
-                                return back()->with('error', 'Este juego ya fue asignado.');
-                            }
-                            throw $ex;
+                    if (! $existingPiece || $canClaimExisting) {
+                        // Obtener el proceso anterior
+                        $previousProcess = $this->resolvePreviousProcessName($class, $fullProcessName);
+                        if ($previousProcess == 'Desbaste Exterior' || $previousProcess == 'Revision Laterales') {
+                            [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_LateralesOrDesbaste($fullProcessName, $previousProcess, $class);
+                        } elseif ($previousProcess == 'Soldadura PTA' || $previousProcess == 'Soldadura') {
+                            [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_Soldaduras($fullProcessName, $class);
+                        } elseif ($fullProcessName == 'Copiado' && $this->isCopiadoDualGatewayActive($class)) {
+                            [$availableAssemblies, $remainingPieces, $totalGood] = $this->getRemainingPieces_BarrenoCavidades($fullProcessName, $class);
+                        } else {
+                            [$availableAssemblies, $remainingPieces, $totalGood] = $this->get_RemainingPieces($fullProcessName, $previousProcess, $class);
                         }
+
+                        if (! in_array($request->input('selectedAssembly'), $availableAssemblies) && ! ($existingPiece && (int) $existingPiece->id_meta === (int) $meta->id)) {
+                            return ['error', 'El juego '.$noAssembly.' no está disponible. Por favor, elija otro juego de la lista.'];
+                        }
+
+                        // Creación o reactivación de piezas
+                        if ($existingPiece) {
+                            $existingPiece->id_meta = $meta->id;
+                            $existingPiece->estado = 1;
+                            $existingPiece->save();
+                        } else {
+                            $newPiece = new $modelPieces();
+                            $newPiece->id_pza = $request->input('selectedAssembly').$process->id;
+                            $newPiece->id_meta = $meta->id;
+                            $newPiece->id_proceso = $process->id;
+                            $newPiece->estado = 1;
+                            $newPiece->n_juego = $request->input('selectedAssembly');
+                            try {
+                                $newPiece->save();
+                            } catch (QueryException $ex) {
+                                if (isset($ex->errorInfo[1]) && (int) $ex->errorInfo[1] === 1062) {
+                                    return ['error', 'Este juego ya fue asignado.'];
+                                }
+                                throw $ex;
+                            }
+                        }
+
+                        return ['success', 'Juego '.$noAssembly.' seleccionado correctamente'];
                     }
 
-                    $param = 'success';
-                    $message = 'Juego '.$noAssembly.' seleccionado correctamente';
-                } else {
-                    $param = 'error';
-                    $message = 'El juego '.$noAssembly.' ya está en uso. Por favor, elija otro juego.';
-                }
+                    return ['error', 'El juego '.$noAssembly.' ya está en uso. Por favor, elija otro juego.'];
+                });
             } else {
                 $esJuegoCompleto = false;
                 if ($processString === 'Soldadura PTA') {
@@ -1151,111 +1375,107 @@ class ProcessProductionController extends Controller
                 }
                 $maxMitades = $esJuegoCompleto ? 1 : 2;
 
-                for ($i = 1; $i <= $maxMitades; $i++) {
-                    $pieceLetter = $esJuegoCompleto ? 'J' : ($i > 1 ? 'H' : 'M'); // Asociar la letra de la mitad de la pieza
+                [$param, $message] = DB::transaction(function () use ($modelProcess, $modelPieces, $process, $processString, $class, $meta, $request, $noAssembly, $esJuegoCompleto, $maxMitades) {
+                    $modelProcess::query()->where('id', '=', $process->id, 'and')->lockForUpdate()->first();
 
-                    //Verificar que no exista la pieza que se quiere crear en el proceso actual
-                    $existingPiece = $modelPieces::query()->where('id_proceso', $process->id)
-                        ->where('n_pieza', $noAssembly.$pieceLetter)
-                        ->first();
+                    // Pre-verificar todas las mitades del juego antes de crear o reactivar ninguna
+                    $expectedLetters = $esJuegoCompleto ? ['J'] : ['M', 'H'];
+                    $existingMap = [];
+                    foreach ($expectedLetters as $letter) {
+                        $row = $modelPieces::query()
+                            ->where('id_proceso', '=', $process->id, 'and')
+                            ->where('n_pieza', '=', $noAssembly.$letter, 'and')
+                            ->lockForUpdate()
+                            ->first();
+                        if ($row) {
+                            $isBlocked = (int) $row->estado === 2
+                                || ((int) $row->estado === 1 && (int) $row->id_meta !== (int) $meta->id);
+                            if ($isBlocked) {
+                                return ['error', 'El juego '.$noAssembly.' ya está en uso. Por favor, elija otro juego.'];
+                            }
+                            $existingMap[$letter] = $row;
+                        }
+                    }
 
-                    if (! $existingPiece) {
-                        // Verificar si el proceso actual es Revision Laterales o Desbaste Exterior
-                        if ($processString == 'Revision Laterales' || $processString == 'Desbaste Exterior') {
-                            // Verificar si el juego ya esta maquinado o ocupado en el proceso intermedio
-                            $intermediateProcess = $processString == 'Revision Laterales' ? 'Desbaste Exterior' : 'Revision Laterales';
-                            $intermediateProcessId = str_replace(' ', '_', $intermediateProcess).'_'.$class->nombre.'_'.$class->id_ot;
-                            $intermediateProcessDB = $this->get_ModelProcess($intermediateProcess, $class)::query()->where('id_proceso', $intermediateProcessId)->first();
-                            if ($intermediateProcessDB) {
-                                $assembly = $this->get_ModelProcessPieces($intermediateProcess, $class)::query()->where('n_juego', $request->input('selectedAssembly'))->where('id_proceso', $intermediateProcessDB->id)->get();
-                                if ($assembly->isNotEmpty()) {
-                                    $status = 0;
-                                    $correct = 0;
-                                    $error = false;
-                                    foreach ($assembly as $piece) {
-                                        if ($piece->estado == 2) { // Si la pieza esta registrada y maquinada en el proceso intermedio
-                                            $releasedPiece = $this->verifyPiece(Pieza::query()->where('n_pieza', $piece->n_pieza)->where('proceso', $intermediateProcess)->where('id_clase', $class->id)->first());
-                                            if ($releasedPiece) {
-                                                $status += 1;
-                                                $correct += 1;
-                                            } else {
-                                                $error = true;
-                                            }
-                                        } elseif ($piece->estado == 0) {
-                                            // Si la pieza esta registrada pero no ocupada ni maquinada en el proceso intermedio
+                    // Verificar proceso intermedio una sola vez si falta crear alguna mitad en Laterales / Desbaste
+                    if (count($existingMap) < $maxMitades && ($processString == 'Revision Laterales' || $processString == 'Desbaste Exterior')) {
+                        $intermediateProcess = $processString == 'Revision Laterales' ? 'Desbaste Exterior' : 'Revision Laterales';
+                        $intermediateProcessId = str_replace(' ', '_', $intermediateProcess).'_'.$class->nombre.'_'.$class->id_ot;
+                        $intermediateProcessDB = $this->get_ModelProcess($intermediateProcess, $class)::query()->where('id_proceso', $intermediateProcessId)->first();
+                        if ($intermediateProcessDB) {
+                            $assembly = $this->get_ModelProcessPieces($intermediateProcess, $class)::query()->where('n_juego', $request->input('selectedAssembly'))->where('id_proceso', $intermediateProcessDB->id)->get();
+                            if ($assembly->isNotEmpty()) {
+                                $status = 0;
+                                $correct = 0;
+                                $error = false;
+                                foreach ($assembly as $piece) {
+                                    if ($piece->estado == 2) {
+                                        $releasedPiece = $this->verifyPiece(Pieza::query()->where('n_pieza', $piece->n_pieza)->where('proceso', $intermediateProcess)->where('id_clase', $class->id)->first());
+                                        if ($releasedPiece) {
                                             $status += 1;
-                                        }
-                                    }
-                                    // Verificar que esten bien las dos o que ninugna este ocupada
-                                    if (! ($status > 1 && ($correct == 0 || $correct > 1))) {
-                                        $param = 'error';
-                                        if ($error) {
-                                            $message = 'El juego '.$noAssembly.' esta incorrecto en el proceso '.$intermediateProcess.'. Por favor, elija otro juego.';
+                                            $correct += 1;
                                         } else {
-                                            $message = 'El juego '.$noAssembly.' ya está en uso en el proceso '.$intermediateProcess.'. Por favor, elija otro juego.';
+                                            $error = true;
                                         }
-
-                                        return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with($param, $message);
+                                    } elseif ($piece->estado == 0) {
+                                        $status += 1;
                                     }
+                                }
+                                if (! ($status > 1 && ($correct == 0 || $correct > 1))) {
+                                    if ($error) {
+                                        return ['error', 'El juego '.$noAssembly.' esta incorrecto en el proceso '.$intermediateProcess.'. Por favor, elija otro juego.'];
+                                    }
+
+                                    return ['error', 'El juego '.$noAssembly.' ya está en uso en el proceso '.$intermediateProcess.'. Por favor, elija otro juego.'];
                                 }
                             }
                         }
-                        // ── Creación de piezas ──
-                        if ($processString === 'Soldadura PTA') {
-                            // Nuevo esquema simplificado PTA: 1 registro por pieza (hereda programa activo del proceso)
-                            $newPiece = new $modelPieces();
-                            $newPiece->id_pza = $noAssembly.$pieceLetter.'_0_'.$process->id;
-                            $newPiece->id_meta = $meta->id;
-                            $newPiece->id_proceso = $process->id;
-                            $newPiece->estado = 1;
-                            $newPiece->n_pieza = $noAssembly.$pieceLetter;
-                            $newPiece->n_juego = $request->input('selectedAssembly');
-                            $newPiece->tipo_medida = 'D_Conexion_pico';
-                            $newPiece->programa_pta = $process->programa_pta ?? null;
+                    }
+
+                    foreach ($expectedLetters as $pieceLetter) {
+                        $existingPiece = $existingMap[$pieceLetter] ?? null;
+
+                        if (! $existingPiece) {
+                            if ($processString === 'Soldadura PTA') {
+                                $newPiece = new $modelPieces();
+                                $newPiece->id_pza = $noAssembly.$pieceLetter.'_0_'.$process->id;
+                                $newPiece->id_meta = $meta->id;
+                                $newPiece->id_proceso = $process->id;
+                                $newPiece->estado = 1;
+                                $newPiece->n_pieza = $noAssembly.$pieceLetter;
+                                $newPiece->n_juego = $request->input('selectedAssembly');
+                                $newPiece->tipo_medida = 'D_Conexion_pico';
+                                $newPiece->programa_pta = $process->programa_pta ?? null;
+                            } else {
+                                $newPiece = new $modelPieces();
+                                $newPiece->id_pza = $noAssembly.$pieceLetter.$process->id;
+                                $newPiece->id_meta = $meta->id;
+                                $newPiece->id_proceso = $process->id;
+                                $newPiece->estado = 1;
+                                $newPiece->n_pieza = $noAssembly.$pieceLetter;
+                                $newPiece->n_juego = $request->input('selectedAssembly');
+                            }
 
                             try {
                                 $newPiece->save();
                             } catch (QueryException $ex) {
-                                if ($ex->errorInfo[1] == 1062) {
-                                    return back()->with('error', 'Este juego ya fue asignado.');
+                                if (isset($ex->errorInfo[1]) && (int) $ex->errorInfo[1] === 1062) {
+                                    return ['error', 'Este juego ya fue asignado.'];
                                 }
                                 throw $ex;
                             }
                         } else {
-                            // Proceso normal: 1 registro por mitad
-                            $newPiece = new $modelPieces();
-                            $newPiece->id_pza = $noAssembly.$pieceLetter.$process->id;
-                            $newPiece->id_meta = $meta->id;
-                            $newPiece->id_proceso = $process->id;
-                            $newPiece->estado = 1;
-                            $newPiece->n_pieza = $noAssembly.$pieceLetter;
-                            $newPiece->n_juego = $request->input('selectedAssembly');
-                            try {
-                                $newPiece->save();
-                            } catch (QueryException $ex) {
-                                if ($ex->errorInfo[1] == 1062) {
-                                    return back()->with('error', 'Este juego ya fue asignado.');
-                                }
-                                throw $ex;
+                            $existingPiece->id_meta = $meta->id;
+                            $existingPiece->estado = 1;
+                            if ($processString === 'Soldadura PTA' && empty($existingPiece->programa_pta) && ! empty($process->programa_pta)) {
+                                $existingPiece->programa_pta = $process->programa_pta;
                             }
+                            $existingPiece->save();
                         }
-
-                        $param = 'success';
-                        $message = 'Juego '.$noAssembly.' seleccionado correctamente';
-                    } elseif ($existingPiece->estado == 0 || $existingPiece->id_meta == $meta->id) {
-                        $existingPiece->id_meta = $meta->id;
-                        $existingPiece->estado = 1;
-                        if ($processString === 'Soldadura PTA' && empty($existingPiece->programa_pta) && ! empty($process->programa_pta)) {
-                            $existingPiece->programa_pta = $process->programa_pta;
-                        }
-                        $existingPiece->save();
-                        $param = 'success';
-                        $message = 'Juego '.$noAssembly.' seleccionado correctamente';
-                    } else {
-                        $param = 'error';
-                        $message = 'El juego '.$noAssembly.' ya está en uso. Por favor, elija otro juego.';
                     }
-                }
+
+                    return ['success', 'Juego '.$noAssembly.' seleccionado correctamente'];
+                });
             }
         } else {
             $param = 'error';
@@ -1343,26 +1563,38 @@ class ProcessProductionController extends Controller
 
                 //Verificar si ya hay piezas registradas de esa meta
                 if ($this->verifyNumbersOfPieces($foundedMeta) == 0) {
-                    // Verificar si la maquina no esta siendo ocupada por otra meta
-                    /** @var Maquinas|null $machineOccupied */
-                    $machineOccupied = $this->isMachineOccupied($request->input('machine'), $foundedMeta->id);
-                    if (! $machineOccupied) {
-                        // Limpiar registros previos de máquina para esta meta
-                        Maquinas::query()->where('id_meta', $foundedMeta->id)->delete();
+                    \App\Http\Controllers\MachinesController::cleanupExpiredMachines();
+                    DB::beginTransaction();
+                    try {
+                        // Verificar si la maquina no esta siendo ocupada por otra meta (con bloqueo pesimista)
+                        /** @var Maquinas|null $machineOccupied */
+                        $machineOccupied = $this->isMachineOccupied($request->input('machine'), $foundedMeta->id, true);
+                        if ($machineOccupied) {
+                            DB::rollBack();
+                            $displayOccupiedName = str_replace('_', ' y ', (string) $machineOccupied->maquina);
+
+                            return redirect()->route('showReportFormat', ['meta' => $foundedMeta, 'process' => $foundedMeta->proceso, 'edit' => 0])->with('error', "La máquina {$displayOccupiedName} está ocupada en el proceso '{$machineOccupied->proceso}'. Por favor, elija otra máquina o pida a un supervisor desbloquearla.");
+                        }
+
+                        // Limpiar registros previos de máquina para esta meta de forma atómica dentro de la transacción
+                        Maquinas::query()->where('id_meta', '=', $foundedMeta->id, 'and')->delete();
                         if (! empty($foundedMeta->maquina) && $foundedMeta->maquina != $request->input('machine')) {
-                            Maquinas::query()->where('maquina', (string) $foundedMeta->maquina)->where('id_meta', $foundedMeta->id)->delete();
+                            Maquinas::query()->where('maquina', '=', (string) $foundedMeta->maquina, 'and')->where('id_meta', '=', $foundedMeta->id, 'and')->delete();
                         }
 
                         //Verificar si existe una meta creada con los datos ingresados
-                        $existingMeta = Metas::query()->where('id_ot', $workOrder)
-                            ->where('id_clase', $class->id)
-                            ->where('fecha', $date)
-                            ->where('h_inicio', $startTime)
-                            ->where('h_termino', $endTime)
-                            ->where('maquina', $request->input('machine'))
-                            ->where('proceso', $request->input('process'))
-                            ->where('id_usuario', auth()->user()->matricula)
+                        $existingMeta = Metas::query()->where('id_ot', '=', $workOrder, 'and')
+                            ->where('id_clase', '=', $class->id, 'and')
+                            ->where('fecha', '=', $date, 'and')
+                            ->where('h_inicio', '=', $startTime, 'and')
+                            ->where('h_termino', '=', $endTime, 'and')
+                            ->where('maquina', '=', $request->input('machine'), 'and')
+                            ->where('proceso', '=', $request->input('process'), 'and')
+                            ->where('id_usuario', '=', auth()->user()->matricula, 'and')
                             ->first();
+
+                        $shouldLogEdit = false;
+                        $newSnapshot = null;
 
                         if ($existingMeta && $existingMeta->id != $foundedMeta->id) { // Si existe la meta y es diferente a la anterior
                             // Si existe, borrar la meta
@@ -1387,30 +1619,42 @@ class ProcessProductionController extends Controller
                                 'h_termino' => substr((string) $foundedMeta->h_termino, 0, 5),
                                 'meta' => $foundedMeta->meta,
                             ];
-                            if ($oldSnapshot != $newSnapshot) {
-                                MetaModificationLog::safeRecord([
-                                    'meta_id' => $foundedMeta->id,
-                                    'action_type' => MetaModificationLog::ACTION_UPDATED,
-                                    'ot' => (string) $foundedMeta->id_ot,
-                                    'proceso' => (string) $foundedMeta->proceso,
-                                    'operator_matricula' => (string) $foundedMeta->id_usuario,
-                                    'modified_by_matricula' => (string) auth()->user()->matricula,
-                                    'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
-                                    'reason_category' => 'otro',
-                                    'reason_detail' => 'Edición directa desde vista de operador (autorizada con contraseña).',
-                                    'old_values' => $oldSnapshot,
-                                    'new_values' => $newSnapshot,
-                                    'source' => MetaModificationLog::SOURCE_OPERATOR_INLINE,
-                                ]);
-                            }
+                            $shouldLogEdit = ($oldSnapshot != $newSnapshot);
+                        }
+
+                        DB::commit();
+
+                        if ($shouldLogEdit && $newSnapshot !== null) {
+                            MetaModificationLog::safeRecord([
+                                'meta_id' => $foundedMeta->id,
+                                'action_type' => MetaModificationLog::ACTION_UPDATED,
+                                'ot' => (string) $foundedMeta->id_ot,
+                                'proceso' => (string) $foundedMeta->proceso,
+                                'operator_matricula' => (string) $foundedMeta->id_usuario,
+                                'modified_by_matricula' => (string) auth()->user()->matricula,
+                                'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
+                                'reason_category' => 'otro',
+                                'reason_detail' => 'Edición directa desde vista de operador (autorizada con contraseña).',
+                                'old_values' => $oldSnapshot,
+                                'new_values' => $newSnapshot,
+                                'source' => MetaModificationLog::SOURCE_OPERATOR_INLINE,
+                            ]);
                         }
 
                         // Se retorna al reporte con el mensaje de exito
                         return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $request->input('process'), 'edit' => 0])->with('success', $successMessage);
-                    }
+                    } catch (\Throwable $e) {
+                        DB::rollBack();
+                        Log::error('Error en editMeta al actualizar meta/máquina', [
+                            'meta_id' => $foundedMeta->id,
+                            'user_matricula' => auth()->user()?->matricula,
+                            'error' => $e->getMessage(),
+                            'trace' => $e->getTraceAsString(),
+                        ]);
 
-                    $displayOccupiedName = str_replace('_', ' y ', (string) $machineOccupied->maquina);
-                    return redirect()->route('showReportFormat', ['meta' => $foundedMeta, 'process' => $foundedMeta->proceso, 'edit' => 0])->with('error', "La máquina {$displayOccupiedName} está ocupada en el proceso '{$machineOccupied->proceso}'. Por favor, elija otra máquina o pida a un supervisor desbloquearla."); // Si la maquina esta ocupada retornar error con la meta antes creada
+                        return redirect()->route('showReportFormat', ['meta' => $foundedMeta, 'process' => $foundedMeta->proceso, 'edit' => 0])
+                            ->with('error', 'No se pudo actualizar la meta. Intenta de nuevo.');
+                    }
                 } else {
                     $foundedMeta->fecha = $date;
                     $foundedMeta->h_inicio = $startTime;
@@ -1475,26 +1719,42 @@ class ProcessProductionController extends Controller
         $otClasses = Clase::query()->where('id_ot', $request->input('workOrder'))->get();
         $class = $this->resolveClassFromCollection($otClasses, $targetClassInput);
         if ($class) {
-            // Verificar si la maquina no esta siendo ocupada
-            $machineOccupied = $this->isMachineOccupied($request->input('machine'));
-            if (! $machineOccupied) {
-                //Cambiar el formato de las horas ingresadas 00:00 a 00:00:00
-                $startTime = DateTime::createFromFormat('H:i', $request->input('startTime'));
-                $startTime = $startTime->format('H:i:s');
-                $endTime = DateTime::createFromFormat('H:i', $request->input('endTime'));
-                $endTime = $endTime->format('H:i:s');
-                $processString = $request->input('subprocess') ? $request->input('process').'_'.$request->input('subprocess') : $request->input('process');
+            // Limpiar máquinas vencidas antes de iniciar la transacción de asignación
+            \App\Http\Controllers\MachinesController::cleanupExpiredMachines();
+
+            //Cambiar el formato de las horas ingresadas 00:00 a 00:00:00
+            $startTime = DateTime::createFromFormat('H:i', $request->input('startTime'));
+            $startTime = $startTime->format('H:i:s');
+            $endTime = DateTime::createFromFormat('H:i', $request->input('endTime'));
+            $endTime = $endTime->format('H:i:s');
+            $processString = $request->input('subprocess') ? $request->input('process').'_'.$request->input('subprocess') : $request->input('process');
+
+            $machineOccupied = null;
+            $meta = null;
+            $successMessage = '';
+            $isNewMeta = false;
+
+            DB::beginTransaction();
+            try {
+                // Serializar asignación de máquina con bloqueo pesimista para evitar ocupación simultánea
+                $machineOccupied = $this->isMachineOccupied($request->input('machine'), null, true);
+                if ($machineOccupied) {
+                    DB::rollBack();
+                    $displayOccupiedName = str_replace('_', ' y ', (string) $machineOccupied->maquina);
+
+                    return redirect()->route('processProduction')->with('warning', "La máquina {$displayOccupiedName} está ocupada en el proceso '{$machineOccupied->proceso}'. Por favor, elija otra máquina o pida a un supervisor desbloquearla.");
+                }
 
                 // 1 Operador = Máximo 1 Máquina activa. Liberar cualquier máquina previa asignada a este operador
                 $prevUserMetaIds = Metas::query()
-                    ->where('id_usuario', auth()->user()->matricula)
+                    ->where('id_usuario', '=', auth()->user()->matricula, 'and')
                     ->pluck('id');
-                Maquinas::query()->whereIn('id_meta', $prevUserMetaIds)->delete();
+                Maquinas::query()->whereIn('id_meta', $prevUserMetaIds, 'and', false)->delete();
 
                 // Liberar piezas de cualquier meta previa vacía (resultado == 0) que el operador haya dejado abierta
                 $previousEmptyMetas = Metas::query()
-                    ->where('id_usuario', auth()->user()->matricula)
-                    ->where('resultado', 0)
+                    ->where('id_usuario', '=', auth()->user()->matricula, 'and')
+                    ->where('resultado', '=', 0, 'and')
                     ->get();
 
                 foreach ($previousEmptyMetas as $prevEmptyMeta) {
@@ -1503,90 +1763,93 @@ class ProcessProductionController extends Controller
                     if ($prevClass) {
                         $prevModelPieces = $this->get_ModelProcessPieces($prevProcess, $prevClass);
                         if (class_exists($prevModelPieces)) {
-                            $prevModelPieces::query()->where('id_meta', $prevEmptyMeta->id)->where('estado', 1)->delete();
+                            $prevModelPieces::query()
+                                ->where('id_meta', '=', $prevEmptyMeta->id, 'and')
+                                ->where('estado', '=', 1, 'and')
+                                ->delete();
                         }
                     }
                 }
 
-                $foundedMeta = Metas::query()->where('id_ot', $request->input('workOrder'))
-                    ->where('id_clase', $class->id)
-                    ->where('fecha', $date)
-                    ->where('h_inicio', $startTime)
-                    ->where('h_termino', $endTime)
-                    ->where('maquina', $request->input('machine'))
-                    ->where('proceso', $processString)
-                    ->where('id_usuario', auth()->user()->matricula)
+                $foundedMeta = Metas::query()->where('id_ot', '=', $request->input('workOrder'), 'and')
+                    ->where('id_clase', '=', $class->id, 'and')
+                    ->where('fecha', '=', $date, 'and')
+                    ->where('h_inicio', '=', $startTime, 'and')
+                    ->where('h_termino', '=', $endTime, 'and')
+                    ->where('maquina', '=', $request->input('machine'), 'and')
+                    ->where('proceso', '=', $processString, 'and')
+                    ->where('id_usuario', '=', auth()->user()->matricula, 'and')
                     ->first();
+
                 if ($foundedMeta) { // Si la máquina no existe, pero ya existe una meta con los mismos datos
                     $this->storeMachine($request, $foundedMeta); // Si la máquina no existe, se crea una nueva máquina ocupada asociada a la meta
                     $meta = $foundedMeta;
                     $successMessage = 'Se ha ingresado correctamente a la meta de '.auth()->user()->a_paterno.' '.auth()->user()->a_materno.' '.auth()->user()->nombre;
-
-                    SystemLog::create([
-                        'user_matricula' => auth()->user()->matricula,
-                        'action' => 'Ingreso a Meta Existente',
-                        'details' => $successMessage." (OT: {$request->input('workOrder')}, Clase: {$class->nombre}, Maquina: {$request->input('machine')})",
-                        'ot' => $request->input('workOrder'),
-                        'clase' => $class->nombre,
-                        'maquina' => $request->input('machine'),
-                        'proceso' => $processString,
-                        'h_inicio' => now()->format('H:i:s'),
-                        'h_termino' => now()->format('H:i:s'),
-                        'id_ot' => $request->input('workOrder'),
-                    ]);
                 } else { // Si la máquina no existe y tampoco una meta con esos datos, se crea una nueva meta y maquina
                     $meta = $this->storeMeta($request, $class, $startTime, $endTime, $date);
                     $meta = Metas::query()->find($meta->id);
                     $this->storeMachine($request, $meta); // Se crea una nueva máquina ocupada asociada a la meta
                     $successMessage = 'Se ha creado correctamente la meta';
-
-                    SystemLog::create([
-                        'user_matricula' => auth()->user()->matricula,
-                        'action' => 'Nueva Meta Creada',
-                        'details' => $successMessage." (OT: {$request->input('workOrder')}, Clase: {$class->nombre}, Maquina: {$request->input('machine')})",
-                        'ot' => $request->input('workOrder'),
-                        'clase' => $class->nombre,
-                        'maquina' => $request->input('machine'),
-                        'proceso' => $processString,
-                        'h_inicio' => now()->format('H:i:s'),
-                        'h_termino' => now()->format('H:i:s'),
-                        'id_ot' => $request->input('workOrder'),
-                    ]);
-
-                    // Si el reporte fue creado con fecha anterior bajo Ventana de Contingencia, registrar trazabilidad en auditoría
-                    if (! empty($dateValidation['is_backdated']) && ! empty($dateValidation['contingency'])) {
-                        $contingency = $dateValidation['contingency'];
-                        MetaModificationLog::safeRecord([
-                            'meta_id' => $meta->id,
-                            'action_type' => MetaModificationLog::ACTION_BACKDATED_CREATED,
-                            'ot' => (string) $meta->id_ot,
-                            'proceso' => (string) $meta->proceso,
-                            'operator_matricula' => (string) $meta->id_usuario,
-                            'modified_by_matricula' => (string) auth()->user()->matricula,
-                            'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
-                            'contingency_id' => $contingency->id,
-                            'reason_category' => 'contingencia',
-                            'reason_detail' => 'Reporte registrado con fecha anterior bajo contingencia autorizada por '.$contingency->enabled_by_name.': '.$contingency->reason,
-                            'old_values' => null,
-                            'new_values' => [
-                                'id_ot' => (string) $meta->id_ot,
-                                'proceso' => (string) $meta->proceso,
-                                'maquina' => (string) $meta->maquina,
-                                'fecha' => (string) $meta->fecha,
-                                'h_inicio' => substr((string) $meta->h_inicio, 0, 5),
-                                'h_termino' => substr((string) $meta->h_termino, 0, 5),
-                                'meta' => $meta->meta,
-                            ],
-                            'source' => MetaModificationLog::SOURCE_OPERATOR_CONTINGENCY,
-                        ]);
-                    }
+                    $isNewMeta = true;
                 }
 
-                return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $processString, 'edit' => 0])->with('success', $successMessage);
+                DB::commit();
+            } catch (\Throwable $e) {
+                DB::rollBack();
+                Log::error('Error en storeHeaderdata al asignar máquina/meta', [
+                    'work_order' => $request->input('workOrder'),
+                    'machine' => $request->input('machine'),
+                    'process' => $processString,
+                    'user_matricula' => auth()->user()?->matricula,
+                    'error' => $e->getMessage(),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+
+                return redirect()->route('processProduction')->with('error', 'No se pudo iniciar el reporte en la máquina seleccionada. Intenta de nuevo.');
             }
 
-            $displayOccupiedName = str_replace('_', ' y ', (string) $machineOccupied->maquina);
-            return redirect()->route('processProduction')->with('warning', "La máquina {$displayOccupiedName} está ocupada en el proceso '{$machineOccupied->proceso}'. Por favor, elija otra máquina o pida a un supervisor desbloquearla.");
+            SystemLog::create([
+                'user_matricula' => auth()->user()->matricula,
+                'action' => $isNewMeta ? 'Nueva Meta Creada' : 'Ingreso a Meta Existente',
+                'details' => $successMessage." (OT: {$request->input('workOrder')}, Clase: {$class->nombre}, Maquina: {$request->input('machine')})",
+                'ot' => $request->input('workOrder'),
+                'clase' => $class->nombre,
+                'maquina' => $request->input('machine'),
+                'proceso' => $processString,
+                'h_inicio' => now()->format('H:i:s'),
+                'h_termino' => now()->format('H:i:s'),
+                'id_ot' => $request->input('workOrder'),
+            ]);
+
+            // Si el reporte fue creado con fecha anterior bajo Ventana de Contingencia, registrar trazabilidad en auditoría
+            if ($isNewMeta && ! empty($dateValidation['is_backdated']) && ! empty($dateValidation['contingency'])) {
+                $contingency = $dateValidation['contingency'];
+                MetaModificationLog::safeRecord([
+                    'meta_id' => $meta->id,
+                    'action_type' => MetaModificationLog::ACTION_BACKDATED_CREATED,
+                    'ot' => (string) $meta->id_ot,
+                    'proceso' => (string) $meta->proceso,
+                    'operator_matricula' => (string) $meta->id_usuario,
+                    'modified_by_matricula' => (string) auth()->user()->matricula,
+                    'modified_by_name' => trim(auth()->user()->nombre.' '.auth()->user()->a_paterno.' '.auth()->user()->a_materno),
+                    'contingency_id' => $contingency->id,
+                    'reason_category' => 'contingencia',
+                    'reason_detail' => 'Reporte registrado con fecha anterior bajo contingencia autorizada por '.$contingency->enabled_by_name.': '.$contingency->reason,
+                    'old_values' => null,
+                    'new_values' => [
+                        'id_ot' => (string) $meta->id_ot,
+                        'proceso' => (string) $meta->proceso,
+                        'maquina' => (string) $meta->maquina,
+                        'fecha' => (string) $meta->fecha,
+                        'h_inicio' => substr((string) $meta->h_inicio, 0, 5),
+                        'h_termino' => substr((string) $meta->h_termino, 0, 5),
+                        'meta' => $meta->meta,
+                    ],
+                    'source' => MetaModificationLog::SOURCE_OPERATOR_CONTINGENCY,
+                ]);
+            }
+
+            return redirect()->route('showReportFormat', ['meta' => $meta, 'process' => $processString, 'edit' => 0])->with('success', $successMessage);
         }
 
         return redirect()->route('processProduction')->with('error', 'La clase ingresada no existe.'); // Si la clase no existe, retornar error
@@ -2141,16 +2404,6 @@ class ProcessProductionController extends Controller
 
                     //Actualizar la pieza en la tabla de Piezas (En donde se almacenan todas las piezas)
                     $n_piece = $piece->n_pieza ? $piece->n_pieza : $piece->n_juego; // Obtener el nombre de la pieza o del juego
-                    $pieceDB = Pieza::query()->where('n_pieza', $n_piece)->where('id_ot', $meta->id_ot)->where('id_clase', $class->id)->where('proceso', $meta->proceso)->first();
-                    if (! isset($pieceDB)) {
-                        $pieceDB = new Pieza();
-                        $pieceDB->id_ot = $class->id_ot;
-                        $pieceDB->id_clase = $class->id;
-                        $pieceDB->n_pieza = $n_piece;
-                        $pieceDB->id_operador = $meta->id_usuario;
-                        $pieceDB->maquina = $meta->maquina;
-                        $pieceDB->proceso = $meta->proceso;
-                    }
                     if ($meta->proceso == 'Copiado') {
                         $hasMaquinado = $piece->error_cilindrado === 'Maquinado' || $piece->error_cavidades === 'Maquinado';
                         $hasFundicion = $piece->error_cilindrado === 'Fundicion' || $piece->error_cavidades === 'Fundicion';
@@ -2165,8 +2418,7 @@ class ProcessProductionController extends Controller
                     } else {
                         $error = $piece->error;
                     }
-                    $pieceDB->error = $error;
-                    $pieceDB->save();
+                    $this->upsertGeneralPiece($class, $meta, (string) $meta->proceso, (string) $n_piece, (string) ($error ?? 'Ninguno'));
                 }
             }
         }
@@ -2863,15 +3115,20 @@ class ProcessProductionController extends Controller
         foreach ($occupiedPieces as $piece) {
             // Si la pieza está en estado 1 (ocupada/reservada), pero su meta ya no tiene máquina activa (es huérfana)
             if ($piece->estado == 1 && $piece->id_meta && ! in_array($piece->id_meta, $activeMachineMetaIds)) {
+                // Evitar eliminar reservas creadas hace segundos por otra transacción concurrente en curso
+                $isOlderThanGraceWindow = ! $piece->created_at || $piece->created_at->lt(now()->subSeconds(10));
+
                 // En procesos iniciales (ej. Cepillado) sin mediciones capturadas, eliminar el registro fantasma para liberar el juego
-                if ($processString === 'Cepillado' && empty($piece->radiof_mordaza) && empty($piece->radiof_mayor)) {
+                if ($processString === 'Cepillado' && $isOlderThanGraceWindow && empty($piece->radiof_mordaza) && empty($piece->radiof_mayor)) {
                     $piece->delete();
 
                     continue;
                 }
 
-                // Si la máquina ya fue liberada, no bloquear el juego a nuevos operadores
-                continue;
+                // Si la máquina ya fue liberada (fuera de ventana de gracia), no bloquear el juego a nuevos operadores
+                if ($isOlderThanGraceWindow) {
+                    continue;
+                }
             }
 
             if (! in_array($piece->n_juego, $occupiedAssemblies)) {
@@ -3912,12 +4169,15 @@ class ProcessProductionController extends Controller
      *
      * @param string|int|null $targetMachine
      * @param int|null $ignoreMetaId
+     * @param bool $lockForUpdate
      * @return Maquinas|null
      */
-    public function isMachineOccupied($targetMachine, $ignoreMetaId = null)
+    public function isMachineOccupied($targetMachine, $ignoreMetaId = null, bool $lockForUpdate = false)
     {
-        // 1. Limpiar automáticamente máquinas ocupadas de turnos vencidos antes de evaluar
-        \App\Http\Controllers\MachinesController::cleanupExpiredMachines();
+        // 1. Limpiar automáticamente máquinas ocupadas de turnos vencidos antes de evaluar (evitar fuera de lock)
+        if (! $lockForUpdate) {
+            \App\Http\Controllers\MachinesController::cleanupExpiredMachines();
+        }
 
         $target = trim((string) $targetMachine);
         if ($target === '') {
@@ -3947,9 +4207,12 @@ class ProcessProductionController extends Controller
             $conflicting = array_merge($conflicting, (array) $pairedMap[$normalizedTarget]);
         }
 
-        $query = Maquinas::query()->whereIn('maquina', array_unique($conflicting));
+        $query = Maquinas::query()->whereIn('maquina', array_unique($conflicting), 'and', false);
         if ($ignoreMetaId) {
-            $query->where('id_meta', '!=', $ignoreMetaId);
+            $query->where('id_meta', '!=', $ignoreMetaId, 'and');
+        }
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
         }
 
         return $query->first();
