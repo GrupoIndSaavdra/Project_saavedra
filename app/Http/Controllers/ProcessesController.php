@@ -62,12 +62,12 @@ class ProcessesController extends Controller
     public function show_cNominalsView()
     {
         $workOrders = [];
-        // Cache ligero de 60 segundos con soporte de ?refresh=1 para recarga inmediata
+        // Cache de 5 minutos con soporte de ?refresh=1 para recarga inmediata
         try {
             if (request()->has('refresh')) {
                 Cache::store('file')->forget('processes_cnominals_work_orders_tree');
             }
-            $workOrders = Cache::store('file')->remember('processes_cnominals_work_orders_tree', 60, function () {
+            $workOrders = Cache::store('file')->remember('processes_cnominals_work_orders_tree', 300, function () {
                 return $this->buildCNominalsTree();
             });
         } catch (\Throwable $e) {
@@ -93,12 +93,16 @@ class ProcessesController extends Controller
      */
     protected function buildCNominalsTree()
     {
-        $wOrdersFounded = Orden_trabajo::all();
+        $wOrdersFounded = Orden_trabajo::query()->select('id', 'id_moldura')->get();
         $workOrdersTree = [];
 
-        // Optimización: Precargar catalogos en memoria
-        $todasClases = Clase::all()->groupBy('id_ot');
-        $todasMolduras = Moldura::all()->keyBy('id');
+        // Optimización: Precargar solo columnas necesarias en memoria (excluye clases eliminadas 3 en BD)
+        $todasClases = Clase::query()
+            ->select('id', 'id_ot', 'nombre', 'finalizada')
+            ->where('finalizada', '!=', 3, 'and')
+            ->get()
+            ->groupBy('id_ot');
+        $todasMolduras = Moldura::query()->select('id', 'nombre')->get()->keyBy('id');
         $todosProcesos = Procesos::all()->keyBy('id_clase');
 
         if (count($wOrdersFounded) > 0) {
