@@ -2859,7 +2859,11 @@ class WOController extends Controller
      */
     public function getPtaCardData(string $otId, string $claseId)
     {
-        $data = PtaResultsController::buildCardData($otId, (int) $claseId);
+        $cacheKey = "wo_pta_card:{$otId}:{$claseId}";
+        $data = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 20, function () use ($otId, $claseId) {
+            return PtaResultsController::buildCardData($otId, (int) $claseId);
+        });
+
         if ($data === null) {
             return response()->json(['error' => 'No PTA data'], 200);
         }
@@ -2872,13 +2876,17 @@ class WOController extends Controller
      * GET /piecesInProgress/fundicionChecklist/{otId}
      *
      * Retorna 404 si la OT no tiene flujo de fundición activo.
-     * Usado por el polling de 30s del componente FundicionChecklistCard en el frontend.
+     * Usado por el polling del componente FundicionChecklistCard en el frontend.
      *
      * @param  string  $otId  Número de OT (ej. "6748" o "6748_R1")
      */
     public function getFundicionChecklist(string $otId, ?string $className = null)
     {
-        $data = $this->buildFundicionChecklistForOt($otId, $className);
+        $cacheKey = 'wo_fundicion_checklist:'.$otId.':'.($className ?? 'all');
+        $data = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 30, function () use ($otId, $className) {
+            return $this->buildFundicionChecklistForOt($otId, $className);
+        });
+
         if ($data === null) {
             return response()->json(['error' => 'No fundicion data'], 200);
         }
@@ -2893,21 +2901,36 @@ class WOController extends Controller
     public function getTermicoChecklist(string $otId)
     {
         $otIdClean = explode('_', $otId)[0];
-        $ot = Orden_trabajo::with('clases')->find($otIdClean);
-        if (! $ot) {
-            return response()->json([]);
-        }
+        $cacheKey = "wo_termico_checklist:{$otIdClean}";
 
-        $termicoData = [];
-        foreach ($ot->clases as $clase) {
-            if ($clase->finalizada == 0) {
-                $tratadas = TratamientoTermico::where('id_clase', '=', $clase->id, 'and')->sum('cantidad');
-                $termicoData[$clase->nombre] = [
-                    'tratadas' => (int) $tratadas,
+        $termicoData = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 30, function () use ($otIdClean) {
+            $ot = Orden_trabajo::with('clases')->find($otIdClean);
+            if (! $ot) {
+                return [];
+            }
+
+            $activeClases = $ot->clases->filter(fn ($c) => $c->finalizada == 0);
+            if ($activeClases->isEmpty()) {
+                return [];
+            }
+
+            // Una sola consulta agregada en lugar de N+1
+            $tratadasPorClase = TratamientoTermico::query()
+                ->selectRaw('id_clase, SUM(cantidad) as total')
+                ->whereIn('id_clase', $activeClases->pluck('id')->all())
+                ->groupBy('id_clase')
+                ->pluck('total', 'id_clase');
+
+            $result = [];
+            foreach ($activeClases as $clase) {
+                $result[$clase->nombre] = [
+                    'tratadas' => (int) ($tratadasPorClase[$clase->id] ?? 0),
                     'pieces' => (int) $clase->piezas,
                 ];
             }
-        }
+
+            return $result;
+        });
 
         return response()->json($termicoData);
     }
@@ -2943,217 +2966,233 @@ class WOController extends Controller
     public function getPlaneacionChecklist(string $otId)
     {
         $otIdClean = explode('_', $otId)[0];
-        $ot = Orden_trabajo::with('clases')->find($otIdClean);
-        if (! $ot) {
-            return response()->json([]);
-        }
+        $cacheKey = "wo_planeacion_checklist:{$otIdClean}";
 
-        $baseOtStr = 'OT '.$ot->id.($ot->moldura ? ' - '.$ot->moldura->nombre : '');
-
-        $baseOtClean = str_replace(['—', '–', "\xc2\xa0"], '-', $baseOtStr);
-        $baseOtClean = mb_strtoupper($baseOtClean, 'UTF-8');
-        $baseOtClean = preg_replace('/\s+/', ' ', $baseOtClean);
-        $baseOtClean = trim(preg_replace('/[\/\\\\]/', '', preg_replace('/\.\.+/', '', $baseOtClean)));
-
-        $dibujosDir = 'DOCUMENTACION_GIS/DIBUJOS_MAQUINADOS/'.$baseOtClean;
-        $oldDibujosDir = 'DIBUJOS_GIS/'.$baseOtClean;
-
-        $checklist = [];
-
-        foreach ($ot->clases as $clase) {
-            if ($clase->finalizada) {
-                continue;
+        $checklist = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 45, function () use ($otIdClean) {
+            $ot = Orden_trabajo::with(['moldura', 'clases'])->find($otIdClean);
+            if (! $ot) {
+                return [];
             }
 
-            $claseNameClean = trim(preg_replace('/[\/\\\\]/', '', preg_replace('/\.\.+/', '', $clase->nombre)));
-
-            // Calculate active processes exactly as they will be rendered in UI
-            $procesosActivosParaCotas = 0;
-            $procesosTotalesAsignados = 0;
-            $cotasGuardadas = 0;
-
-            $procesosFounded = Procesos::query()->where('id_clase', $clase->id)->first();
-            $processesInOrder = [];
-            $baseType = $clase->getBaseType();
-            switch ($baseType) {
-                case 'Bombillo':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
-                    break;
-                case 'Molde':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
-                    break;
-                case 'Corona':
-                    $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
-                    break;
-                case 'Obturador':
-                case 'Fondo':
-                    $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
-                    break;
-                case 'Candado Obturador':
-                    $processesInOrder = ['operacionEquipo'];
-                    break;
-                case 'Plato':
-                    $processesInOrder = ['barreno_maniobra', 'operacionEquipo'];
-                    break;
-                case 'Embudo':
-                    $processesInOrder = ['operacionEquipo', 'embudoCM'];
-                    break;
-                case 'Cabeza de Soplo':
-                    $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
-                    break;
-                default:
-                    $processesInOrder = $clase->getCatalogNativeProcessColumns();
-                    break;
+            $activeClases = $ot->clases->filter(fn ($c) => ! $c->finalizada);
+            if ($activeClases->isEmpty()) {
+                return [];
             }
 
-            $soldaduraBand = false;
-            if ($procesosFounded) {
-                $anyActive = false;
-                foreach ($processesInOrder as $p) {
-                    if ($procesosFounded[$p] != 0) {
-                        $anyActive = true;
+            // Precarga en bloque: 1 query para Procesos + 1 query agregada para SystemLog (elimina 15-50 queries N+1)
+            $procesosByClase = Procesos::query()
+                ->whereIn('id_clase', $activeClases->pluck('id')->all())
+                ->get()
+                ->keyBy('id_clase');
+
+            $cotaLogs = SystemLog::query()
+                ->selectRaw('clase, proceso, MIN(created_at) as first_created_at')
+                ->where('id_ot', '=', $ot->id, 'and')
+                ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
+                ->where('proceso', '!=', 'none', 'and')
+                ->whereIn('clase', $activeClases->pluck('nombre')->all())
+                ->groupBy('clase', 'proceso')
+                ->get();
+
+            $cotasMap = [];
+            $primeraCotaPorClase = [];
+            foreach ($cotaLogs as $row) {
+                $cotasMap[$row->clase][$row->proceso] = true;
+                if ($row->first_created_at) {
+                    $ts = Carbon::parse($row->first_created_at);
+                    if (! isset($primeraCotaPorClase[$row->clase]) || $ts->lt($primeraCotaPorClase[$row->clase])) {
+                        $primeraCotaPorClase[$row->clase] = $ts;
+                    }
+                }
+            }
+
+            $baseOtStr = 'OT '.$ot->id.($ot->moldura ? ' - '.$ot->moldura->nombre : '');
+
+            $baseOtClean = str_replace(['—', '–', "\xc2\xa0"], '-', $baseOtStr);
+            $baseOtClean = mb_strtoupper($baseOtClean, 'UTF-8');
+            $baseOtClean = preg_replace('/\s+/', ' ', $baseOtClean);
+            $baseOtClean = trim(preg_replace('/[\/\\\\]/', '', preg_replace('/\.\.+/', '', $baseOtClean)));
+
+            $dibujosDir = 'DOCUMENTACION_GIS/DIBUJOS_MAQUINADOS/'.$baseOtClean;
+            $oldDibujosDir = 'DIBUJOS_GIS/'.$baseOtClean;
+
+            $result = [];
+
+            foreach ($activeClases as $clase) {
+                $claseNameClean = trim(preg_replace('/[\/\\\\]/', '', preg_replace('/\.\.+/', '', $clase->nombre)));
+
+                $procesosActivosParaCotas = 0;
+                $procesosTotalesAsignados = 0;
+                $cotasGuardadas = 0;
+
+                $procesosFounded = $procesosByClase->get($clase->id);
+                $processesInOrder = [];
+                $baseType = $clase->getBaseType();
+                switch ($baseType) {
+                    case 'Bombillo':
+                        $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
                         break;
-                    }
+                    case 'Molde':
+                        $processesInOrder = ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'];
+                        break;
+                    case 'Corona':
+                        $processesInOrder = ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'];
+                        break;
+                    case 'Obturador':
+                    case 'Fondo':
+                        $processesInOrder = ['operacionEquipo', 'soldadura', 'soldaduraPTA'];
+                        break;
+                    case 'Candado Obturador':
+                        $processesInOrder = ['operacionEquipo'];
+                        break;
+                    case 'Plato':
+                        $processesInOrder = ['barreno_maniobra', 'operacionEquipo'];
+                        break;
+                    case 'Embudo':
+                        $processesInOrder = ['operacionEquipo', 'embudoCM'];
+                        break;
+                    case 'Cabeza de Soplo':
+                        $processesInOrder = ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'];
+                        break;
+                    default:
+                        $processesInOrder = $clase->getCatalogNativeProcessColumns();
+                        break;
                 }
 
-                foreach ($processesInOrder as $process) {
-                    $isActive = $anyActive ? ($procesosFounded[$process] != 0) : true;
-                    if ($isActive) {
-                        if (str_contains($process, 'soldadura') && $soldaduraBand) {
-                            continue;
+                $soldaduraBand = false;
+                if ($procesosFounded) {
+                    $anyActive = false;
+                    foreach ($processesInOrder as $p) {
+                        if ($procesosFounded[$p] != 0) {
+                            $anyActive = true;
+                            break;
                         }
-                        $soldaduraBand = str_contains($process, 'soldadura') ? true : false;
-                        $field = $process == 'operacionEquipo' ? ['1 operacion', '2 operacion'] : [$process];
+                    }
 
-                        foreach ($field as $processField) {
-                            $procesosTotalesAsignados++;
+                    foreach ($processesInOrder as $process) {
+                        $isActive = $anyActive ? ($procesosFounded[$process] != 0) : true;
+                        if ($isActive) {
+                            if (str_contains($process, 'soldadura') && $soldaduraBand) {
+                                continue;
+                            }
+                            $soldaduraBand = str_contains($process, 'soldadura') ? true : false;
+                            $field = $process == 'operacionEquipo' ? ['1 operacion', '2 operacion'] : [$process];
 
-                            $processName = '';
-                            if (count($field) > 1) {
-                                $processName = 'Operacion Equipo_'.$processField;
-                            } else {
-                                if (str_contains($processField, 'soldadura')) {
-                                    $processName = 'Soldadura y Soldadura PTA';
+                            foreach ($field as $processField) {
+                                $procesosTotalesAsignados++;
+
+                                $processName = '';
+                                if (count($field) > 1) {
+                                    $processName = 'Operacion Equipo_'.$processField;
                                 } else {
-                                    $processName = $this->nombreProceso($processField);
+                                    if (str_contains($processField, 'soldadura')) {
+                                        $processName = 'Soldadura y Soldadura PTA';
+                                    } else {
+                                        $processName = $this->nombreProceso($processField);
+                                    }
                                 }
-                            }
 
-                            if (! in_array($processName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'])) {
-                                $procesosActivosParaCotas++;
+                                if (! in_array($processName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'])) {
+                                    $procesosActivosParaCotas++;
 
-                                $searchProcess = explode('_', $processName)[0];
-                                $hasCota = SystemLog::query()->where('id_ot', '=', $ot->id, 'and')
-                                    ->where('clase', '=', $clase->nombre, 'and')
-                                    ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-                                    ->where('proceso', '=', $searchProcess, 'and')
-                                    ->exists();
-                                if ($hasCota) {
-                                    $cotasGuardadas++;
+                                    $searchProcess = explode('_', $processName)[0];
+                                    if (! empty($cotasMap[$clase->nombre][$searchProcess])) {
+                                        $cotasGuardadas++;
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            // 1. Dibujos de maquinados subidos
-            $dibujosSubidosCount = 0;
-            $newPath = $dibujosDir.'/'.$claseNameClean;
-            $oldPath = $oldDibujosDir.'/'.$claseNameClean;
 
-            if (Storage::disk('local')->exists($newPath)) {
-                $files = Storage::disk('local')->files($newPath);
-                $dibujosSubidosCount = count(array_filter($files, fn ($f) => strtolower(pathinfo($f, PATHINFO_EXTENSION)) === 'pdf'));
-            }
-            if ($dibujosSubidosCount === 0 && Storage::disk('local')->exists($oldPath)) {
-                $files = Storage::disk('local')->files($oldPath);
-                $dibujosSubidosCount = count(array_filter($files, fn ($f) => strtolower(pathinfo($f, PATHINFO_EXTENSION)) === 'pdf'));
-            }
-            $hasDibujos = $dibujosSubidosCount > 0;
+                // 1. Dibujos de maquinados subidos
+                $dibujosSubidosCount = 0;
+                $files = [];
+                $newPath = $dibujosDir.'/'.$claseNameClean;
+                $oldPath = $oldDibujosDir.'/'.$claseNameClean;
 
-            // Obtener fecha del primer dibujo subido
-            $fechaPrimerDibujo = null;
-            if ($dibujosSubidosCount > 0 && isset($files) && is_array($files)) {
-                $earliestTime = null;
-                foreach ($files as $f) {
-                    if (strtolower(pathinfo($f, PATHINFO_EXTENSION)) === 'pdf') {
-                        $mtime = Storage::disk('local')->lastModified($f);
-                        if ($earliestTime === null || $mtime < $earliestTime) {
-                            $earliestTime = $mtime;
+                if (Storage::disk('local')->exists($newPath)) {
+                    $files = Storage::disk('local')->files($newPath);
+                    $dibujosSubidosCount = count(array_filter($files, fn ($f) => strtolower(pathinfo($f, PATHINFO_EXTENSION)) === 'pdf'));
+                }
+                if ($dibujosSubidosCount === 0 && Storage::disk('local')->exists($oldPath)) {
+                    $files = Storage::disk('local')->files($oldPath);
+                    $dibujosSubidosCount = count(array_filter($files, fn ($f) => strtolower(pathinfo($f, PATHINFO_EXTENSION)) === 'pdf'));
+                }
+                $hasDibujos = $dibujosSubidosCount > 0;
+
+                // Obtener fecha del primer dibujo subido
+                $fechaPrimerDibujo = null;
+                if ($dibujosSubidosCount > 0 && is_array($files)) {
+                    $earliestTime = null;
+                    foreach ($files as $f) {
+                        if (strtolower(pathinfo($f, PATHINFO_EXTENSION)) === 'pdf') {
+                            $mtime = Storage::disk('local')->lastModified($f);
+                            if ($earliestTime === null || $mtime < $earliestTime) {
+                                $earliestTime = $mtime;
+                            }
                         }
                     }
+                    if ($earliestTime) {
+                        $fechaPrimerDibujo = Carbon::createFromTimestamp($earliestTime);
+                    }
                 }
-                if ($earliestTime) {
-                    $fechaPrimerDibujo = Carbon::createFromTimestamp($earliestTime);
+
+                // Obtener fecha de la primera cota registrada (ya precargada en memoria)
+                $fechaPrimeraCota = $cotasGuardadas > 0 ? ($primeraCotaPorClase[$clase->nombre] ?? null) : null;
+
+                $cotasVaPrimero = false;
+                if ($fechaPrimeraCota && $fechaPrimerDibujo) {
+                    $cotasVaPrimero = $fechaPrimeraCota->lt($fechaPrimerDibujo);
+                } elseif ($fechaPrimeraCota && ! $fechaPrimerDibujo) {
+                    $cotasVaPrimero = true;
                 }
-            }
 
-            // Obtener fecha de la primera cota registrada
-            $fechaPrimeraCota = null;
-            if ($cotasGuardadas > 0) {
-                $logCota = SystemLog::query()->where('id_ot', '=', $ot->id, 'and')
-                    ->where('clase', '=', $clase->nombre, 'and')
-                    ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-                    ->where('proceso', '!=', 'none', 'and')
-                    ->orderBy('created_at', 'asc')
-                    ->first();
-                if ($logCota) {
-                    $fechaPrimeraCota = $logCota->created_at;
-                }
-            }
+                // 2. Cotas finalizadas
+                $hasCotas = $procesosActivosParaCotas > 0 ? ($cotasGuardadas >= $procesosActivosParaCotas) : true;
+                $hasProceso = $procesosTotalesAsignados > 0;
 
-            $cotasVaPrimero = false;
-            if ($fechaPrimeraCota && $fechaPrimerDibujo) {
-                $cotasVaPrimero = $fechaPrimeraCota->lt($fechaPrimerDibujo);
-            } elseif ($fechaPrimeraCota && ! $fechaPrimerDibujo) {
-                $cotasVaPrimero = true;
-            }
+                $pasos = [];
+                $pasos['fase1'] = [
+                    'label' => "Procesos de Producción ({$procesosTotalesAsignados})",
+                    'estado' => $hasProceso ? 'completado' : 'pendiente',
+                ];
 
-            // 2. Cotas finalizadas
-            $hasCotas = $procesosActivosParaCotas > 0 ? ($cotasGuardadas >= $procesosActivosParaCotas) : true;
+                $pasoDibujos = [
+                    'label' => $dibujosSubidosCount > 0 ? "Dibujos de maquinados subidos ({$dibujosSubidosCount})" : 'Dibujos de maquinados subidos',
+                ];
 
-            $hasProceso = $procesosTotalesAsignados > 0 ? true : false;
-            // Armar el estado del checklist
-            $pasos = [];
+                $pasoCotas = [
+                    'label' => $procesosActivosParaCotas > 0 ? "Cotas de OT/Clase subidas (Admin) ({$cotasGuardadas}/{$procesosActivosParaCotas})" : 'Cotas de OT/Clase subidas (Admin) (N/A)',
+                ];
 
-            // Paso 1
-            $pasos['fase1'] = [
-                'label' => "Procesos de Producción ({$procesosTotalesAsignados})",
-                'estado' => $hasProceso ? 'completado' : 'pendiente',
-            ];
+                if ($cotasVaPrimero) {
+                    if ($procesosActivosParaCotas == 0) {
+                        $pasoCotas['estado'] = 'no_aplica';
+                    } else {
+                        $pasoCotas['estado'] = $hasCotas ? 'completado' : ($hasProceso ? 'pendiente' : 'inactivo');
+                    }
+                    $pasoDibujos['estado'] = $hasDibujos ? 'completado' : (($hasCotas || $cotasGuardadas > 0 || $procesosActivosParaCotas == 0) ? 'pendiente' : 'inactivo');
 
-            $pasoDibujos = [
-                'label' => $dibujosSubidosCount > 0 ? "Dibujos de maquinados subidos ({$dibujosSubidosCount})" : 'Dibujos de maquinados subidos',
-            ];
-
-            $pasoCotas = [
-                'label' => $procesosActivosParaCotas > 0 ? "Cotas de OT/Clase subidas (Admin) ({$cotasGuardadas}/{$procesosActivosParaCotas})" : 'Cotas de OT/Clase subidas (Admin) (N/A)',
-            ];
-
-            if ($cotasVaPrimero) {
-                if ($procesosActivosParaCotas == 0) {
-                    $pasoCotas['estado'] = 'no_aplica';
+                    $pasos['fase2'] = $pasoCotas;
+                    $pasos['fase3'] = $pasoDibujos;
                 } else {
-                    $pasoCotas['estado'] = $hasCotas ? 'completado' : ($hasProceso ? 'pendiente' : 'inactivo');
-                }
-                $pasoDibujos['estado'] = $hasDibujos ? 'completado' : (($hasCotas || $cotasGuardadas > 0 || $procesosActivosParaCotas == 0) ? 'pendiente' : 'inactivo');
+                    $pasoDibujos['estado'] = $hasDibujos ? 'completado' : ($hasProceso ? 'pendiente' : 'inactivo');
+                    if ($procesosActivosParaCotas == 0) {
+                        $pasoCotas['estado'] = 'no_aplica';
+                    } else {
+                        $pasoCotas['estado'] = $hasCotas ? 'completado' : ($hasDibujos ? 'pendiente' : 'inactivo');
+                    }
 
-                $pasos['fase2'] = $pasoCotas;
-                $pasos['fase3'] = $pasoDibujos;
-            } else {
-                $pasoDibujos['estado'] = $hasDibujos ? 'completado' : ($hasProceso ? 'pendiente' : 'inactivo');
-                if ($procesosActivosParaCotas == 0) {
-                    $pasoCotas['estado'] = 'no_aplica';
-                } else {
-                    $pasoCotas['estado'] = $hasCotas ? 'completado' : ($hasDibujos ? 'pendiente' : 'inactivo');
+                    $pasos['fase2'] = $pasoDibujos;
+                    $pasos['fase3'] = $pasoCotas;
                 }
 
-                $pasos['fase2'] = $pasoDibujos;
-                $pasos['fase3'] = $pasoCotas;
+                $result[$clase->id] = $pasos;
             }
 
-            $checklist[$clase->id] = $pasos;
-        }
+            return $result;
+        });
 
         return response()->json($checklist);
     }

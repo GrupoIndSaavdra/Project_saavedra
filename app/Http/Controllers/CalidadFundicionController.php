@@ -147,18 +147,22 @@ class CalidadFundicionController extends Controller
         $hasta = $request->query('hasta', '');
         $estado = $request->query('estado', 'activa');
 
-        // Métricas globales rápidas para las tarjetas de estadísticas (O(1) sobre índices)
-        $totalCount = FundicionHistory::query()
-            ->whereNotNull('alert_sent_at', 'and')
-            ->count();
-        $activasCount = FundicionHistory::query()
-            ->whereNotNull('alert_sent_at', 'and')
-            ->where('status', '=', 'activa', 'and')
-            ->count();
-        $inactivasCount = FundicionHistory::query()
-            ->whereNotNull('alert_sent_at', 'and')
-            ->where('status', '=', 'inactiva', 'and')
-            ->count();
+        // Métricas globales consolidadas en 1 sola consulta + caché de 60s
+        $stats = \Illuminate\Support\Facades\Cache::store('file')->remember('fundicion_history_stats', 60, function () {
+            $row = FundicionHistory::query()
+                ->whereNotNull('alert_sent_at', 'and')
+                ->selectRaw("COUNT(*) as total, SUM(CASE WHEN status = 'activa' THEN 1 ELSE 0 END) as activas, SUM(CASE WHEN status = 'inactiva' THEN 1 ELSE 0 END) as inactivas")
+                ->first();
+
+            return [
+                'total' => (int) ($row->total ?? 0),
+                'activas' => (int) ($row->activas ?? 0),
+                'inactivas' => (int) ($row->inactivas ?? 0),
+            ];
+        });
+        $totalCount = $stats['total'];
+        $activasCount = $stats['activas'];
+        $inactivasCount = $stats['inactivas'];
 
         // Consulta base determinista ordenada por ID descendente para cursor pagination
         $query = FundicionHistory::query()
@@ -170,12 +174,12 @@ class CalidadFundicionController extends Controller
             $query->where('ot', '=', $busquedaOt, 'and');
         }
 
-        // Filtro: rango de fechas por fecha de alerta enviada
+        // Filtro: rango de fechas indexable (evita whereDate que anula índices)
         if ($desde !== '') {
-            $query->whereDate('alert_sent_at', '>=', $desde);
+            $query->where('alert_sent_at', '>=', $desde.' 00:00:00', 'and');
         }
         if ($hasta !== '') {
-            $query->whereDate('alert_sent_at', '<=', $hasta);
+            $query->where('alert_sent_at', '<=', $hasta.' 23:59:59', 'and');
         }
 
         // Filtro por estado
@@ -187,11 +191,14 @@ class CalidadFundicionController extends Controller
         $perPage = 25;
         $registros = $query->cursorPaginate($perPage)->withQueryString();
 
-        // Obtener lista única de OTs para el dropdown (solo los que están en Almacén)
-        $listaOts = FundicionHistory::query()
-            ->whereNotNull('alert_sent_at', 'and')
-            ->orderBy('ot', 'asc')
-            ->pluck('ot');
+        // Lista única de OTs para el dropdown cacheada 120s
+        $listaOts = \Illuminate\Support\Facades\Cache::store('file')->remember('fundicion_history_lista_ots', 120, function () {
+            return FundicionHistory::query()
+                ->whereNotNull('alert_sent_at', 'and')
+                ->distinct()
+                ->orderBy('ot', 'asc')
+                ->pluck('ot');
+        });
 
         return view('calidad.calidad_fundicion', compact(
             'registros',

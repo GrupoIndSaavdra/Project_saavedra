@@ -45,6 +45,18 @@ class LogViewPerformance
             $routeName = $route ? $route->getName() : null;
             $actionName = $route ? $route->getActionName() : null;
 
+            // Para endpoints de polling de alta frecuencia, registrar solo si superan 500ms
+            // para evitar llenar la tabla con decenas de miles de pings rápidos.
+            $pollingRoutes = [
+                'planeacionChecklistData',
+                'termicoChecklistData',
+                'fundicionChecklistData',
+                'ptaCardData',
+            ];
+            if ($routeName && in_array($routeName, $pollingRoutes, true) && $durationMs < 500) {
+                return;
+            }
+
             if ($actionName && is_string($actionName)) {
                 $actionName = class_basename($actionName);
             }
