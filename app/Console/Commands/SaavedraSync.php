@@ -1903,6 +1903,9 @@ class SaavedraSync extends Command
             $pushQueue = [];
             $trashQueue = [];
             $conflictPaths = [];
+            $conflictArchivedCount = 0;
+            $conflictArchiveCap = 50;
+            $conflictCapWarned = false;
 
             // 1. Evaluar archivos presentes en cPanel (Autoridad Cloud-First)
             if (in_array($direction, ['pull', 'both'], true)) {
@@ -1922,8 +1925,8 @@ class SaavedraSync extends Command
                             && (((int) $localMatch['size'] !== (int) ($baseMatch['size'] ?? -1))
                                 || ((int) $localMatch['mtime'] > (int) ($baseMatch['mtime'] ?? 0)));
 
-                        if ($cloudChanged && $localChanged && ((int) $cloudInfo['size'] !== (int) $localMatch['size'] || (int) $cloudInfo['mtime'] !== (int) $localMatch['mtime'])) {
-                            // Conflicto: ambos lados modificaron el mismo archivo -> Gana cPanel, respaldamos copia local
+                        if ($cloudChanged && $localChanged && (int) $cloudInfo['size'] !== (int) $localMatch['size']) {
+                            // Conflicto real (tamaño distinto en ambos lados) -> Gana cPanel, respaldamos copia local
                             $conflictPaths[$path] = $localMatch['path'];
                             $pullQueue[$path] = $cloudInfo;
                         } elseif ((int) $cloudInfo['mtime'] > (int) $localMatch['mtime'] && (int) $cloudInfo['size'] !== (int) $localMatch['size']) {
@@ -2019,17 +2022,23 @@ class SaavedraSync extends Command
                         continue;
                     }
 
-                    // Si hubo conflicto, respaldar la versión local antes de sobreescribir con la autoridad de cPanel
+                    // Si hubo conflicto, respaldar la versión local antes de sobreescribir (con circuit breaker de máx. 50 por corrida)
                     if (isset($conflictPaths[$path])) {
-                        $localOrig = "{$baseDir}/" . $conflictPaths[$path];
-                        if (is_file($localOrig)) {
-                            $conflictDest = "{$conflictsDir}/" . date('Ymd_His') . '_' . $conflictPaths[$path];
-                            $cDir = dirname($conflictDest);
-                            if (!is_dir($cDir)) {
-                                @mkdir($cDir, 0755, true);
+                        if ($conflictArchivedCount < $conflictArchiveCap) {
+                            $localOrig = "{$baseDir}/" . $conflictPaths[$path];
+                            if (is_file($localOrig)) {
+                                $conflictDest = "{$conflictsDir}/" . date('Ymd_His') . '_' . $conflictPaths[$path];
+                                $cDir = dirname($conflictDest);
+                                if (!is_dir($cDir)) {
+                                    @mkdir($cDir, 0755, true);
+                                }
+                                @copy($localOrig, $conflictDest);
+                                $conflictArchivedCount++;
+                                $this->logSync("[FS-CONFLICT] Cloud won for '{$path}'; local copy archived at '{$conflictDest}'", 'warning');
                             }
-                            @copy($localOrig, $conflictDest);
-                            $this->logSync("[FS-CONFLICT] Cloud won for '{$path}'; local copy archived at '{$conflictDest}'", 'warning');
+                        } elseif (!$conflictCapWarned) {
+                            $conflictCapWarned = true;
+                            $this->logSync("[FS-CONFLICT-CAP] Se alcanzó el límite de {$conflictArchiveCap} respaldos de conflicto en esta corrida; omitiendo respaldos adicionales para proteger el disco.", 'error');
                         }
                     }
 
@@ -2144,11 +2153,12 @@ class SaavedraSync extends Command
                 );
             }
 
-            // 5. Actualizar baseline post-sincronización y purgar papelera vencida (> 7 días)
+            // 5. Actualizar baseline post-sincronización y purgar papelera/conflictos vencidos (> 7 días)
             if (!$dryRun) {
                 $newBaseline = $this->getLocalFilesManifest($baseDir);
                 @file_put_contents($baselinePath, json_encode($newBaseline, JSON_PRETTY_PRINT), LOCK_EX);
                 $this->purgeExpiredTrashFiles($trashDir, (int) config('sync.trash_retention_days', 7));
+                $this->purgeExpiredTrashFiles($conflictsDir, (int) config('sync.conflicts_retention_days', 7));
             }
         } catch (\Throwable $e) {
             $this->clearLiveLine();

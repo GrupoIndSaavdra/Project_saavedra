@@ -1018,6 +1018,25 @@ class DibujosFundicionPdfController extends Controller
      * Copia los archivos del directorio de trabajo al directorio protegido de Almacén.
      * También sincroniza las ayudas visuales vinculadas.
      */
+    /**
+     * Copia un archivo en el disco local únicamente si el destino no existe
+     * o si su tamaño/contenido (MD5) difiere del origen. Preserva el mtime
+     * cuando el archivo es idéntico para evitar I/O innecesario y falsos conflictos en saavedra:sync.
+     */
+    private static function copyIfChanged(string $srcRelPath, string $dstRelPath): void
+    {
+        $disk = Storage::disk('local');
+        if ($disk->exists($dstRelPath)) {
+            $srcFull = $disk->path($srcRelPath);
+            $dstFull = $disk->path($dstRelPath);
+            if (is_file($srcFull) && is_file($dstFull) && @filesize($srcFull) === @filesize($dstFull) && @md5_file($srcFull) === @md5_file($dstFull)) {
+                return;
+            }
+            $disk->delete($dstRelPath);
+        }
+        $disk->copy($srcRelPath, $dstRelPath);
+    }
+
     public static function copyToAlmacen(string $otName, bool $resetFlags = false, ?array $onlyClasses = null): void
     {
         $otName = self::normalizeOTName($otName);
@@ -1193,11 +1212,8 @@ class DibujosFundicionPdfController extends Controller
                 if (! Storage::disk('local')->exists($parentDir)) {
                     Storage::disk('local')->makeDirectory($parentDir);
                 }
-                // Copia completa e independiente: sobreescribir siempre
-                if (Storage::disk('local')->exists($dstPath)) {
-                    Storage::disk('local')->delete($dstPath);
-                }
-                Storage::disk('local')->copy($srcDir.'/'.$sfRel, $dstPath);
+                // Copia inteligente: solo sobreescribir si no existe o cambió (evita renovar mtime y falsos conflictos en sync)
+                self::copyIfChanged($srcDir.'/'.$sfRel, $dstPath);
             }
         }
 
@@ -1271,13 +1287,10 @@ class DibujosFundicionPdfController extends Controller
                     }
                 }
 
-                // Copiar todas (sobreescribir siempre)
+                // Copiar solo si no existe o cambió (evita renovar mtime cada 5 min)
                 foreach ($masterFiles as $name => $srcPath) {
                     $targetAyudaPath = $claseDstDir.'/'.$name;
-                    if (Storage::disk('local')->exists($targetAyudaPath)) {
-                        Storage::disk('local')->delete($targetAyudaPath);
-                    }
-                    Storage::disk('local')->copy($srcPath, $targetAyudaPath);
+                    self::copyIfChanged($srcPath, $targetAyudaPath);
                 }
             }
         }
@@ -1500,11 +1513,8 @@ class DibujosFundicionPdfController extends Controller
                     Storage::disk('local')->makeDirectory($targetDirPath);
                 }
 
-                // Copia completa e independiente hacia Calidad: sobreescribir siempre
-                if (Storage::disk('local')->exists($targetPath)) {
-                    Storage::disk('local')->delete($targetPath);
-                }
-                Storage::disk('local')->copy($srcFile, $targetPath);
+                // Copia inteligente hacia Calidad: solo sobreescribir si no existe o cambió
+                self::copyIfChanged($srcFile, $targetPath);
             }
 
             // Eliminar archivos huérfanos en Calidad (dibujos y ayudas visuales) que ya no están en Almacén
