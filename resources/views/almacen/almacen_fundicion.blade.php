@@ -2,8 +2,15 @@
 
 @section('head')
     @php
-        $perfil = Auth::user()->perfil;
-        $deptName = in_array($perfil, [1, 2, 3, 6]) ? 'Administración' : ($perfil == 4 ? 'Calidad' : 'Almacén');
+        $perfil = (string) (Auth::user()->perfil ?? '');
+        $deptName = match ($perfil) {
+            '1' => 'Master',
+            '2' => 'Administración',
+            '7' => 'Almacén',
+            '8' => 'Calidad',
+            '10', '0' => 'Sistemas',
+            default => 'Almacén',
+        };
     @endphp
     <title>Almacén — Dibujos de Fundición | GIS</title>
     <meta name="description"
@@ -16,9 +23,16 @@
 @section('content')
     <div class="alm-wrapper">
         @php
-            $perfil = Auth::user()->perfil;
-            $deptName = in_array($perfil, [1, 2, 3, 6]) ? 'Administración' : ($perfil == 4 ? 'Calidad' : 'Almacén');
-            $deptIcon = $perfil == 4 ? 'Color_Icons/Generales/Quality.png' : 'Color_Icons/Generales/almacen.png';
+            $perfil = (string) (Auth::user()->perfil ?? '');
+            $deptName = match ($perfil) {
+                '1' => 'Master',
+                '2' => 'Administración',
+                '7' => 'Almacén',
+                '8' => 'Calidad',
+                '10', '0' => 'Sistemas',
+                default => 'Almacén',
+            };
+            $deptIcon = $perfil === '8' ? 'Color_Icons/Generales/Quality.png' : 'Color_Icons/Generales/almacen.png';
         @endphp
 
         <div class="alm-header">
