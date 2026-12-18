@@ -529,6 +529,11 @@ function createInputs() {
                 triggerShift.innerHTML = getShiftTriggerHtml(hiddenStart.value, hiddenEnd.value);
             }
         }
+        // Re-evaluar si existe un reporte incompleto del operador en la nueva fecha seleccionada
+        lastAutofilledMetaKey = null;
+        if (typeof window.tryAutofillIncompleteMetaByDate === "function") {
+            window.tryAutofillIncompleteMetaByDate("date");
+        }
     });
 
     dateGroup.appendChild(hiddenDate);
@@ -739,6 +744,168 @@ function createBtnSubmit_editMeta() {
  */
 
 
+let lastAutofilledMetaKey = null;
+
+function isMachineOccupiedByOther(machineVal) {
+    if (!machineVal) return false;
+    const occupied = Array.isArray(window.occupiedMachines) ? window.occupiedMachines : [];
+    const myMatricula = String(window.currentOperatorMatricula || "").trim();
+    const norm = String(machineVal).trim().replace(/\s+y\s+/g, "_");
+    const pairedConflicts = {
+        "1": ["1", "1_2"], "2": ["2", "1_2"], "1_2": ["1", "2", "1_2"],
+        "5": ["5", "5_6"], "6": ["6", "5_6"], "5_6": ["5", "6", "5_6"],
+        "25": ["25", "25_26"], "26": ["26", "25_26"], "25_26": ["25", "26", "25_26"],
+        "27": ["27", "27_28"], "28": ["28", "27_28"], "27_28": ["27", "28", "27_28"]
+    };
+    const conflictSet = new Set(pairedConflicts[norm] || [norm]);
+
+    return occupied.some(item => {
+        const occNorm = String(item.maquina || item.machine || "").trim().replace(/\s+y\s+/g, "_");
+        if (!conflictSet.has(occNorm)) return false;
+        const occMatricula = String(item.operator_matricula || "").trim();
+        return !myMatricula || !occMatricula || occMatricula !== myMatricula;
+    });
+}
+
+function setSelectValueIfExists(selectEl, targetVal) {
+    if (!selectEl || !targetVal) return false;
+    const targetStr = String(targetVal);
+    for (let i = 0; i < selectEl.options.length; i++) {
+        if (selectEl.options[i].value === targetStr) {
+            selectEl.value = targetStr;
+            selectEl.title = selectEl.options[i].textContent || targetStr;
+            selectEl.classList.add("cnom-select-white");
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Detecta por fecha si lo que el operador está seleccionando coincide con un reporte
+ * incompleto suyo del mismo día y auto-rellena los campos pendientes para que lo retome.
+ */
+function tryAutofillIncompleteMetaByDate(triggerSource = "process") {
+    const metas = Array.isArray(window.operatorRecentMetas) ? window.operatorRecentMetas : [];
+    if (metas.length === 0) return;
+
+    const hiddenDate = document.getElementById("date");
+    const selectWO = document.querySelector(".workOrder");
+    const selectClass = document.querySelector(".class");
+    const selectProcess = document.querySelector(".process");
+    if (!hiddenDate || !hiddenDate.value || !selectWO || !selectWO.value) return;
+
+    const chosenDate = String(hiddenDate.value).trim();
+    const chosenWO = String(selectWO.value).trim();
+    const chosenClass = selectClass && !selectClass.disabled ? String(selectClass.value || "").trim() : "";
+    const chosenProcess = selectProcess && !selectProcess.disabled ? String(selectProcess.value || "").trim() : "";
+    const selectSub = document.querySelector(".subprocess");
+    const chosenSub = selectSub && !selectSub.disabled ? String(selectSub.value || "").trim() : "";
+
+    let candidates = metas.filter(m => String(m.date) === chosenDate && String(m.workOrder) === chosenWO);
+    if (candidates.length === 0) return;
+
+    if (chosenClass) {
+        candidates = candidates.filter(m => String(m.class) === chosenClass || String(m.class_raw) === chosenClass);
+    }
+    if (chosenProcess) {
+        candidates = candidates.filter(m => String(m.process) === chosenProcess);
+    }
+    if (chosenSub) {
+        candidates = candidates.filter(m => String(m.subprocess || "") === chosenSub);
+    }
+
+    // Solo auto-rellenar cuando hay una coincidencia inequívoca para esa fecha y selección
+    if (candidates.length !== 1) return;
+
+    const match = candidates[0];
+    const matchKey = `${match.id}|${chosenDate}|${triggerSource}`;
+
+    // Si disparó desde OT y aún no había clase elegida, auto-seleccionar Clase -> Proceso -> Subproceso
+    if (!chosenClass && match.class && window.workOrders?.[chosenWO]) {
+        modifySelects(window.workOrders[chosenWO], selectClass, "Clase");
+        const classApplied = setSelectValueIfExists(selectClass, match.class) || setSelectValueIfExists(selectClass, match.class_raw);
+        if (classApplied && selectClass.value && window.workOrders[chosenWO][selectClass.value]) {
+            const procs = window.workOrders[chosenWO][selectClass.value];
+            if (Array.isArray(procs) && procs.length > 0) {
+                modifySelects(procs, selectProcess, "Proceso");
+            }
+        }
+    }
+
+    const currentClassVal = selectClass && !selectClass.disabled ? String(selectClass.value || "").trim() : "";
+    if (!chosenProcess && currentClassVal && match.process && selectProcess && !selectProcess.disabled) {
+        if (setSelectValueIfExists(selectProcess, match.process)) {
+            if ((match.process === "Operacion Equipo" || match.process === "Candado Obturador") && match.subprocess) {
+                let subEl = document.querySelector(".subprocess");
+                if (!subEl) {
+                    subEl = createSelects("Subproceso", "subprocess");
+                    modifySelects(["1 operacion", "2 operacion"], subEl, "Subproceso");
+                    subEl.addEventListener("change", () => tryAutofillIncompleteMetaByDate("subprocess"));
+                }
+                setSelectValueIfExists(subEl, match.subprocess);
+            }
+        }
+    } else if (chosenProcess && (chosenProcess === "Operacion Equipo" || chosenProcess === "Candado Obturador") && !chosenSub && match.subprocess) {
+        const subEl = document.querySelector(".subprocess");
+        if (subEl) {
+            setSelectValueIfExists(subEl, match.subprocess);
+        }
+    }
+
+    // Auto-rellenar Turno (h_inicio / h_termino)
+    const hiddenStart = document.getElementById("startTime");
+    const hiddenEnd = document.getElementById("endTime");
+    const triggerShift = document.getElementById("display_shift_time");
+    let filledSomething = false;
+
+    if (hiddenStart && hiddenEnd && match.startTime && match.endTime) {
+        if (hiddenStart.value !== match.startTime || hiddenEnd.value !== match.endTime) {
+            hiddenStart.value = match.startTime;
+            hiddenEnd.value = match.endTime;
+            if (triggerShift) {
+                triggerShift.innerHTML = getShiftTriggerHtml(match.startTime, match.endTime);
+                triggerShift.classList.remove("is-empty");
+            }
+            hiddenStart.dispatchEvent(new Event("input", { bubbles: true }));
+            filledSomething = true;
+        }
+    }
+
+    // Auto-rellenar Máquina (solo si no está ocupada por OTRO operador)
+    const hiddenMachine = document.getElementById("machine");
+    const triggerMachine = document.getElementById("display_machine");
+    let machineSkippedOccupied = false;
+
+    if (hiddenMachine && match.machine) {
+        if (!isMachineOccupiedByOther(match.machine)) {
+            if (hiddenMachine.value !== match.machine) {
+                hiddenMachine.value = match.machine;
+                if (triggerMachine) {
+                    triggerMachine.innerHTML = getMachineTriggerHtml(match.machine);
+                    triggerMachine.classList.remove("is-empty");
+                }
+                filledSomething = true;
+            }
+        } else {
+            machineSkippedOccupied = true;
+        }
+    }
+
+    validateProductionForm();
+
+    if ((filledSomething || !chosenClass || !chosenProcess) && lastAutofilledMetaKey !== `${match.id}|${chosenDate}`) {
+        lastAutofilledMetaKey = `${match.id}|${chosenDate}`;
+        const avance = match.meta > 0 ? `${match.resultado} / ${match.meta}` : `${match.resultado} pzas`;
+        const msg = machineSkippedOccupied
+            ? `Se detectó tu reporte incompleto de hoy (${avance}). El turno se autorrellenó; elige otra máquina porque la ${String(match.machine).replace("_", " y ")} está ocupada.`
+            : `Se detectó tu reporte incompleto de hoy (${avance}). Se autorrellenaron los datos para que puedas continuarlo.`;
+        if (typeof window.gisToast === "function") {
+            window.gisToast(msg, "info");
+        }
+    }
+}
+
 function insertSelects() {
     let form_grid = document.querySelector(".form-grid");
     if (window.workOrders != null) {
@@ -748,11 +915,13 @@ function insertSelects() {
         let selectProcesses = createSelects("Proceso", "process");
 
         selectWO.addEventListener("change", function () {
+            lastAutofilledMetaKey = null;
             let selectedValue = selectWO.value;
             if (selectedValue) {
                 // "Selección de OT" eliminado: es telemetría de bajo valor
                 let classes = window.workOrders[selectedValue];
                 modifySelects(classes, document.querySelector(".class"), "Clase");
+                tryAutofillIncompleteMetaByDate("workOrder");
             }
             validateProductionForm();
         });
@@ -764,6 +933,7 @@ function insertSelects() {
                 let processes = window.workOrders[selectWO.value][selectedClass];
                 if (processes.length > 0) {
                     modifySelects(processes, document.querySelector(".process"), "Proceso");
+                    tryAutofillIncompleteMetaByDate("class");
                 }
             }
             validateProductionForm();
@@ -778,7 +948,10 @@ function insertSelects() {
             if (selectedProcess && (selectedProcess === "Operacion Equipo" || selectedProcess === "Candado Obturador")) {
                 let selectSubprocesses = createSelects("Subproceso", "subprocess");
                 modifySelects(["1 operacion", "2 operacion"], selectSubprocesses, "Subproceso");
+                selectSubprocesses.addEventListener("change", () => tryAutofillIncompleteMetaByDate("subprocess"));
+                tryAutofillIncompleteMetaByDate("process");
             } else if (selectedProcess) {
+                tryAutofillIncompleteMetaByDate("process");
                 validateProductionForm();
             } else {
                 validateProductionForm();
@@ -891,6 +1064,7 @@ window.createInputsWithValue = createInputsWithValue;
 window.createBtnSubmit_editMeta = createBtnSubmit_editMeta;
 window.insertSelects = insertSelects;
 window.createInputPassword = createInputPassword;
+window.tryAutofillIncompleteMetaByDate = tryAutofillIncompleteMetaByDate;
 
 export {
     createSelects,

@@ -85,7 +85,144 @@ class ProcessProductionController extends Controller
             return $workOrders; // Si se solicita un array, se retorna el array de órdenes de trabajo
         }
 
-        return view('processes_views.processProduction_view', compact('workOrders'));
+        $operatorRecentMetas = $this->getOperatorIncompleteMetasByDate($workOrders);
+
+        return view('processes_views.processProduction_view', compact('workOrders', 'operatorRecentMetas'));
+    }
+
+    /**
+     * Determina si una meta aún no se registró completa (avance < meta, resultado en 0 o piezas pendientes en estado 0/1).
+     */
+    protected function isMetaIncomplete(Metas $meta, ?Clase $class = null): bool
+    {
+        $resultado = (float) ($meta->resultado ?? 0);
+        $targetMeta = (float) ($meta->meta ?? 0);
+
+        if ($resultado <= 0) {
+            return true;
+        }
+
+        if ($targetMeta > 0 && $resultado < $targetMeta) {
+            return true;
+        }
+
+        // Verificar también si dejó alguna pieza a medias (estado 0 o 1) en su tabla del proceso
+        $rawProceso = (string) ($meta->proceso ?? '');
+        $processString = str_contains($rawProceso, 'Operacion Equipo') ? $this->getSub_Process($rawProceso, 0) : $rawProceso;
+        $claseObj = $class ?? ($meta->id_clase ? Clase::query()->find($meta->id_clase) : null);
+        $modelPieces = $this->get_ModelProcessPieces($processString, $claseObj);
+
+        if ($modelPieces && class_exists($modelPieces)) {
+            $hasPendingPieces = $modelPieces::query()
+                ->where('id_meta', '=', $meta->id, 'and')
+                ->whereIn('estado', [0, 1], 'and', false)
+                ->exists();
+            if ($hasPendingPieces) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Obtiene los reportes (metas) incompletos recientes del operador logueado dentro de sus fechas permitidas,
+     * para permitir auto-relleno y reanudación automática por fecha en el formulario de producción.
+     *
+     * @param  array<int|string, array<string, mixed>>|null  $workOrders
+     * @return array<int, array<string, mixed>>
+     */
+    public function getOperatorIncompleteMetasByDate(?array $workOrders = null): array
+    {
+        $user = auth()->user();
+        if (! $user || empty($user->matricula)) {
+            return [];
+        }
+
+        $policy = ProductionDateContingency::getOperatorDatePolicy((string) $user->matricula);
+        $minDate = $policy['min_date'] ?? now()->subDay()->format('Y-m-d');
+        $maxDate = $policy['max_date'] ?? now()->format('Y-m-d');
+
+        // Asegurar al menos hoy y ayer (turno nocturno) dentro de la consulta
+        $yesterday = now()->subDay()->format('Y-m-d');
+        if ($minDate > $yesterday) {
+            $minDate = $yesterday;
+        }
+
+        $metas = Metas::query()
+            ->where('id_usuario', '=', (string) $user->matricula, 'and')
+            ->where('fecha', '>=', $minDate, 'and')
+            ->where('fecha', '<=', $maxDate, 'and')
+            ->orderByDesc('fecha')
+            ->orderByDesc('id')
+            ->limit(25)
+            ->get();
+
+        if ($metas->isEmpty()) {
+            return [];
+        }
+
+        $classIds = $metas->pluck('id_clase')->filter()->unique()->values()->all();
+        $classesById = Clase::query()
+            ->whereIn('id', $classIds, 'and', false)
+            ->where('finalizada', '=', 0, 'and')
+            ->get()
+            ->keyBy('id');
+
+        $result = [];
+        $seenKeys = [];
+
+        foreach ($metas as $meta) {
+            $class = $classesById->get($meta->id_clase);
+            if (! $class) {
+                continue;
+            }
+
+            if (! $this->isMetaIncomplete($meta, $class)) {
+                continue;
+            }
+
+            $rawProceso = (string) ($meta->proceso ?? '');
+            $processName = (string) $this->getSub_Process($rawProceso, 0);
+            $subprocessName = $this->getSub_Process($rawProceso, 1);
+
+            // Resolver la llave exacta de clase usada en el árbol $workOrders para hacer match directo en el <select>
+            $classKey = trim((string) $class->nombre);
+            $woKey = (string) $meta->id_ot;
+            if (is_array($workOrders) && isset($workOrders[$woKey])) {
+                if (! array_key_exists($classKey, $workOrders[$woKey])) {
+                    $altKey = $classKey . ' (#' . $class->id . ')';
+                    if (array_key_exists($altKey, $workOrders[$woKey])) {
+                        $classKey = $altKey;
+                    }
+                }
+            }
+
+            // Mantener solo la meta incompleta más reciente por (fecha + OT + clase + proceso)
+            $dedupKey = "{$meta->fecha}|{$woKey}|{$class->id}|{$rawProceso}";
+            if (isset($seenKeys[$dedupKey])) {
+                continue;
+            }
+            $seenKeys[$dedupKey] = true;
+
+            $result[] = [
+                'id' => (int) $meta->id,
+                'workOrder' => $woKey,
+                'class' => $classKey,
+                'class_raw' => trim((string) $class->nombre),
+                'process' => $processName,
+                'subprocess' => $subprocessName ? (string) $subprocessName : '',
+                'full_process' => $rawProceso,
+                'date' => (string) $meta->fecha,
+                'startTime' => substr((string) $meta->h_inicio, 0, 5),
+                'endTime' => substr((string) $meta->h_termino, 0, 5),
+                'machine' => (string) ($meta->maquina ?? ''),
+                'resultado' => round((float) ($meta->resultado ?? 0), 2),
+                'meta' => round((float) ($meta->meta ?? 0), 2),
+            ];
+        }
+
+        return $result;
     }
 
     /**
@@ -1737,11 +1874,19 @@ class ProcessProductionController extends Controller
             $meta = null;
             $successMessage = '';
             $isNewMeta = false;
+            $resumedByDate = false;
 
             DB::beginTransaction();
             try {
-                // Serializar asignación de máquina con bloqueo pesimista para evitar ocupación simultánea
-                $machineOccupied = $this->isMachineOccupied($request->input('machine'), null, true);
+                // 1 Operador = Máximo 1 Máquina activa. Obtener metas del operador actual para ignorar
+                // únicamente sus propias ocupaciones previas, pero bloquear SIEMPRE cualquier máquina (individual o pareada) ocupada por OTRO operador
+                $prevUserMetaIds = Metas::query()
+                    ->where('id_usuario', '=', auth()->user()->matricula, 'and')
+                    ->pluck('id')
+                    ->all();
+
+                // Serializar asignación de máquina con bloqueo pesimista verificando conflictos con otros operadores
+                $machineOccupied = $this->isMachineOccupied($request->input('machine'), $prevUserMetaIds, true);
                 if ($machineOccupied) {
                     DB::rollBack();
                     $displayOccupiedName = str_replace('_', ' y ', (string) $machineOccupied->maquina);
@@ -1749,17 +1894,52 @@ class ProcessProductionController extends Controller
                     return redirect()->route('processProduction')->with('warning', "La máquina {$displayOccupiedName} está ocupada en el proceso '{$machineOccupied->proceso}'. Por favor, elija otra máquina o pida a un supervisor desbloquearla.");
                 }
 
-                // 1 Operador = Máximo 1 Máquina activa. Liberar cualquier máquina previa asignada a este operador
-                $prevUserMetaIds = Metas::query()
+                // Nivel 1: Coincidencia exacta (misma OT, clase, fecha, horario, máquina, proceso y operador)
+                $foundedMeta = Metas::query()->where('id_ot', '=', $request->input('workOrder'), 'and')
+                    ->where('id_clase', '=', $class->id, 'and')
+                    ->where('fecha', '=', $date, 'and')
+                    ->where('h_inicio', '=', $startTime, 'and')
+                    ->where('h_termino', '=', $endTime, 'and')
+                    ->where('maquina', '=', $request->input('machine'), 'and')
+                    ->where('proceso', '=', $processString, 'and')
                     ->where('id_usuario', '=', auth()->user()->matricula, 'and')
-                    ->pluck('id');
-                Maquinas::query()->whereIn('id_meta', $prevUserMetaIds, 'and', false)->delete();
+                    ->first();
 
-                // Liberar piezas de cualquier meta previa vacía (resultado == 0) que el operador haya dejado abierta
-                $previousEmptyMetas = Metas::query()
+                // Nivel 2: Detección inteligente por fecha (si el mismo día el operador ya llevaba un reporte INCOMPLETO
+                // de la misma OT, clase, proceso y máquina, aunque haya variado el horario, retomarlo automáticamente)
+                if (! $foundedMeta) {
+                    $sameDayCandidates = Metas::query()
+                        ->where('id_ot', '=', $request->input('workOrder'), 'and')
+                        ->where('id_clase', '=', $class->id, 'and')
+                        ->where('fecha', '=', $date, 'and')
+                        ->where('maquina', '=', $request->input('machine'), 'and')
+                        ->where('proceso', '=', $processString, 'and')
+                        ->where('id_usuario', '=', auth()->user()->matricula, 'and')
+                        ->orderByDesc('id')
+                        ->get();
+
+                    foreach ($sameDayCandidates as $candidateMeta) {
+                        if ($this->isMetaIncomplete($candidateMeta, $class)) {
+                            $foundedMeta = $candidateMeta;
+                            $resumedByDate = true;
+                            break;
+                        }
+                    }
+                }
+
+                // Liberar cualquier máquina previa asignada a este operador antes de asignar la actual
+                if (! empty($prevUserMetaIds)) {
+                    Maquinas::query()->whereIn('id_meta', $prevUserMetaIds, 'and', false)->delete();
+                }
+
+                // Liberar piezas de metas previas vacías (resultado == 0) EXCEPTO la meta que se está retomando ahora
+                $previousEmptyMetasQuery = Metas::query()
                     ->where('id_usuario', '=', auth()->user()->matricula, 'and')
-                    ->where('resultado', '=', 0, 'and')
-                    ->get();
+                    ->where('resultado', '=', 0, 'and');
+                if ($foundedMeta) {
+                    $previousEmptyMetasQuery->where('id', '!=', $foundedMeta->id, 'and');
+                }
+                $previousEmptyMetas = $previousEmptyMetasQuery->get();
 
                 foreach ($previousEmptyMetas as $prevEmptyMeta) {
                     $prevProcess = str_contains($prevEmptyMeta->proceso, 'Operacion Equipo') ? $this->getSub_Process($prevEmptyMeta->proceso, 0) : $prevEmptyMeta->proceso;
@@ -1775,21 +1955,13 @@ class ProcessProductionController extends Controller
                     }
                 }
 
-                $foundedMeta = Metas::query()->where('id_ot', '=', $request->input('workOrder'), 'and')
-                    ->where('id_clase', '=', $class->id, 'and')
-                    ->where('fecha', '=', $date, 'and')
-                    ->where('h_inicio', '=', $startTime, 'and')
-                    ->where('h_termino', '=', $endTime, 'and')
-                    ->where('maquina', '=', $request->input('machine'), 'and')
-                    ->where('proceso', '=', $processString, 'and')
-                    ->where('id_usuario', '=', auth()->user()->matricula, 'and')
-                    ->first();
-
-                if ($foundedMeta) { // Si la máquina no existe, pero ya existe una meta con los mismos datos
-                    $this->storeMachine($request, $foundedMeta); // Si la máquina no existe, se crea una nueva máquina ocupada asociada a la meta
+                if ($foundedMeta) { // Se encontró una meta exacta o un reporte incompleto del mismo día
+                    $this->storeMachine($request, $foundedMeta); // Asociar la máquina a la meta retomada
                     $meta = $foundedMeta;
-                    $successMessage = 'Se ha ingresado correctamente a la meta de ' . auth()->user()->a_paterno . ' ' . auth()->user()->a_materno . ' ' . auth()->user()->nombre;
-                } else { // Si la máquina no existe y tampoco una meta con esos datos, se crea una nueva meta y maquina
+                    $successMessage = $resumedByDate
+                        ? 'Se detectó tu reporte incompleto del día (' . Carbon::parse($date)->format('d/m/Y') . ') y se retomó automáticamente con tu avance.'
+                        : 'Se ha ingresado correctamente a la meta de ' . auth()->user()->a_paterno . ' ' . auth()->user()->a_materno . ' ' . auth()->user()->nombre;
+                } else { // Si no existe meta exacta ni incompleta del mismo día, se crea una nueva meta y máquina
                     $meta = $this->storeMeta($request, $class, $startTime, $endTime, $date);
                     $meta = Metas::query()->find($meta->id);
                     $this->storeMachine($request, $meta); // Se crea una nueva máquina ocupada asociada a la meta
@@ -4228,7 +4400,11 @@ class ProcessProductionController extends Controller
         }
 
         $query = Maquinas::query()->whereIn('maquina', array_unique($conflicting), 'and', false);
-        if ($ignoreMetaId) {
+        if (is_array($ignoreMetaId)) {
+            if (! empty($ignoreMetaId)) {
+                $query->whereNotIn('id_meta', $ignoreMetaId, 'and', false);
+            }
+        } elseif ($ignoreMetaId) {
             $query->where('id_meta', '!=', $ignoreMetaId, 'and');
         }
         if ($lockForUpdate) {

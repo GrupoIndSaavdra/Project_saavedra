@@ -238,6 +238,152 @@ function createTable() {
     if (window.arrayData && window.arrayData["history"]) {
         createHistoricalTable(window.arrayData["history"]);
     }
+
+    // Borrador automático por fecha para recuperación de medidas si la pieza no se terminó de registrar
+    initPieceDraftRecovery(form);
+}
+
+/**
+ * Autoguarda en localStorage (ligado a la fecha del reporte, meta y pieza activa) las medidas
+ * que el operador está capturando. Si la pantalla se recarga o falla antes de guardarse completa,
+ * autorrellena automáticamente los campos del mismo día. Limpia borradores de piezas ya guardadas o días pasados.
+ */
+function initPieceDraftRecovery(form) {
+    if (!form || !window.arrayData || !window.arrayData.meta) return;
+
+    const reportDate = String(window.arrayData.date || "").trim();
+    const metaId = String(window.arrayData.meta.id || "").trim();
+    const isEditMode = window.arrayData.edit == 2;
+    if (!reportDate || !metaId) return;
+
+    const DRAFT_PREFIX = "prod_piece_draft_";
+
+    // 1. Limpiar borradores de fechas anteriores y de piezas que YA quedaron guardadas (estado=2) en esta meta
+    try {
+        const savedPieceIds = new Set(
+            (Array.isArray(window.arrayData.machinedPiecesInMeta) ? window.arrayData.machinedPiecesInMeta : [])
+                .map(item => String(item?.piece?.id || ""))
+                .filter(Boolean)
+        );
+        const keysToRemove = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const key = localStorage.key(i);
+            if (!key || !key.startsWith(DRAFT_PREFIX)) continue;
+
+            // Formato: prod_piece_draft_{YYYY-MM-DD}_{metaId}_{pieceId}
+            const rest = key.slice(DRAFT_PREFIX.length);
+            const parts = rest.split("_");
+            const draftDate = parts[0] || "";
+            const draftMetaId = parts[1] || "";
+            const draftPieceId = parts[2] || "";
+
+            if (draftDate !== reportDate) {
+                keysToRemove.push(key);
+            } else if (draftMetaId === metaId && savedPieceIds.has(draftPieceId)) {
+                keysToRemove.push(key);
+            }
+        }
+        keysToRemove.forEach(k => localStorage.removeItem(k));
+    } catch (_) {
+        // Ignorar errores de acceso a localStorage (modo privado / cuota)
+    }
+
+    // 2. Solo activar recuperación/guardado de borrador cuando hay una pieza activa pendiente de guardar
+    if (isEditMode || !window.pieceToBeUsed || window.pieceToBeUsed === "NoPreviousPieces" || !window.pieceToBeUsed.id) {
+        return;
+    }
+
+    const pieceId = String(window.pieceToBeUsed.id);
+    const draftKey = `${DRAFT_PREFIX}${reportDate}_${metaId}_${pieceId}`;
+
+    const getEditableFields = () => {
+        const nodes = form.querySelectorAll(".scrollable-table input, .scrollable-table select, .scrollable-table textarea");
+        return Array.from(nodes).filter(el => {
+            if (!el.name || el.disabled || el.readOnly) return false;
+            if (el.tagName === "INPUT" && (el.type === "hidden" || el.type === "submit" || el.type === "button")) {
+                return false;
+            }
+            return true;
+        });
+    };
+
+    // 3. Si existe un borrador del mismo día para esta pieza incompleta, autorrellenar automáticamente
+    try {
+        const rawDraft = localStorage.getItem(draftKey);
+        if (rawDraft) {
+            const parsed = JSON.parse(rawDraft);
+            if (parsed && parsed.date === reportDate && parsed.values && typeof parsed.values === "object") {
+                const fields = getEditableFields();
+                let restoredCount = 0;
+                const nameCounter = {};
+
+                fields.forEach(el => {
+                    const idx = nameCounter[el.name] || 0;
+                    nameCounter[el.name] = idx + 1;
+                    const fieldKey = `${el.name}#${idx}`;
+
+                    if (Object.prototype.hasOwnProperty.call(parsed.values, fieldKey)) {
+                        const savedVal = parsed.values[fieldKey];
+                        if (savedVal !== null && savedVal !== undefined && String(savedVal).trim() !== "") {
+                            if (el.type === "checkbox" || el.type === "radio") {
+                                el.checked = Boolean(savedVal);
+                            } else if (el.value === "" || el.value === null) {
+                                el.value = String(savedVal);
+                            } else {
+                                el.value = String(savedVal);
+                            }
+                            restoredCount++;
+                        }
+                    }
+                });
+
+                if (restoredCount > 0 && typeof window.gisToast === "function") {
+                    const pieceLabel = window.pieceToBeUsed.n_pieza || window.pieceToBeUsed.n_juego || "";
+                    window.gisToast(`Se autorrellenaron los datos pendientes de la pieza ${pieceLabel} de hoy.`, "info");
+                }
+            }
+        }
+    } catch (_) {
+        // Ignorar borrador corrupto
+    }
+
+    // 4. Persistir borrador automáticamente conforme el operador captura las medidas
+    const saveDraft = () => {
+        try {
+            const fields = getEditableFields();
+            const values = {};
+            const nameCounter = {};
+            let hasAnyValue = false;
+
+            fields.forEach(el => {
+                const idx = nameCounter[el.name] || 0;
+                nameCounter[el.name] = idx + 1;
+                const fieldKey = `${el.name}#${idx}`;
+                const val = (el.type === "checkbox" || el.type === "radio") ? el.checked : el.value;
+                if (val !== "" && val !== null && val !== undefined && val !== false) {
+                    values[fieldKey] = val;
+                    hasAnyValue = true;
+                }
+            });
+
+            if (hasAnyValue) {
+                localStorage.setItem(draftKey, JSON.stringify({
+                    date: reportDate,
+                    metaId,
+                    pieceId,
+                    updatedAt: Date.now(),
+                    values
+                }));
+            } else {
+                localStorage.removeItem(draftKey);
+            }
+        } catch (_) {
+            // Ignorar si localStorage no está disponible
+        }
+    };
+
+    form.addEventListener("input", saveDraft);
+    form.addEventListener("change", saveDraft);
 }
 function createForm(route) {
     //Creacion del formulario
