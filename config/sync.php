@@ -99,6 +99,7 @@ return [
     'reconcile_interval_minutes' => (int) env('SYNC_RECONCILE_INTERVAL_MINUTES', 30),
     'reconcile_max_rows' => (int) env('SYNC_RECONCILE_MAX_ROWS', 50000),
     'trash_retention_days' => (int) env('SYNC_TRASH_RETENTION_DAYS', 7),
+    'conflicts_retention_days' => (int) env('SYNC_CONFLICTS_RETENTION_DAYS', 7),
     'files_trash_relative_dir' => 'DOCUMENTACION_GIS_TRASH',
     'files_conflicts_relative_dir' => 'DOCUMENTACION_GIS_CONFLICTS',
 

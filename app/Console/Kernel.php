@@ -24,19 +24,33 @@ class Kernel extends ConsoleKernel
     {
         $cloudUrl = rtrim((string) config('sync.cloud_url', 'https://api.grupoindsaavedra.com'), '/');
         $appUrl = rtrim((string) config('app.url', ''), '/');
-        $isCloudHost = (!empty($appUrl) && $cloudUrl === $appUrl);
-
-        // ── Reporte Diario de Producción — 23:50 todos los días ────────
-        $this->scheduleSafeCommand($schedule, 'reporte:enviar-diario', [], 'reporte_diario.log', 60)
-            ->dailyAt('23:50');
-
-        // ── Alerta Pre-órdenes de Entrega — 08:00 ──────────────────────
-        $this->scheduleSafeCommand($schedule, 'alert:preorden-entrega', [], 'alert_preorden_entrega.log', 60)
-            ->dailyAt('08:00');
+        $cloudHost = strtolower((string) parse_url($cloudUrl, PHP_URL_HOST));
+        $appHost = strtolower((string) parse_url($appUrl, PHP_URL_HOST));
+        $isCloudHost = ($cloudHost !== '' && $appHost !== '' && $cloudHost === $appHost);
 
         // ── Latido de Monitoreo y Limpieza de Sesiones Fantasma — cada 5 minutos ──
         $this->scheduleSafeCommand($schedule, 'app:heartbeat', [], 'heartbeat.log', 5)
             ->everyFiveMinutes();
+
+        // ── Tareas exclusivas de la Autoridad en la Nube (cPanel) ──────
+        // Evita correos duplicados y colisiones de archivos/BD entre cPanel y Planta Tecámac
+        if ($isCloudHost) {
+            // Reporte Diario de Producción — 23:50 todos los días
+            $this->scheduleSafeCommand($schedule, 'reporte:enviar-diario', [], 'reporte_diario.log', 60)
+                ->dailyAt('23:50');
+
+            // Alerta Pre-órdenes de Entrega — 08:00
+            $this->scheduleSafeCommand($schedule, 'alert:preorden-entrega', [], 'alert_preorden_entrega.log', 60)
+                ->dailyAt('08:00');
+
+            // Sincronización Calidad Maquinados — cada 5 minutos
+            $this->scheduleSafeCommand($schedule, 'calidad:sync-maquinados', [], 'sync_maquinados.log', 15)
+                ->everyFiveMinutes();
+
+            // Sincronización Calidad Fundición — cada 5 minutos
+            $this->scheduleSafeCommand($schedule, 'calidad:sync-fundicion', [], 'sync_fundicion.log', 15)
+                ->everyFiveMinutes();
+        }
 
         // ── Tareas exclusivas del Servidor Físico Local (Planta Tecámac) ──
         if (!$isCloudHost) {
@@ -50,14 +64,6 @@ class Kernel extends ConsoleKernel
             $this->scheduleSafeCommand($schedule, 'saavedra:backup-local', [], 'backup_local.log', 60)
                 ->dailyAt('23:55');
         }
-
-        // ── Sincronización Calidad Maquinados — cada 5 minutos ─────────
-        $this->scheduleSafeCommand($schedule, 'calidad:sync-maquinados', [], 'sync_maquinados.log', 15)
-            ->everyFiveMinutes();
-
-        // ── Sincronización Calidad Fundición — cada 5 minutos ──────────
-        $this->scheduleSafeCommand($schedule, 'calidad:sync-fundicion', [], 'sync_fundicion.log', 15)
-            ->everyFiveMinutes();
 
         // ── Depuración automática cada domingo a las 23:00 ─────────────
         $this->scheduleSafeCommand($schedule, 'app:depurar-logs', [], 'depuracion_periodica.log', 120)
@@ -88,6 +94,10 @@ class Kernel extends ConsoleKernel
         if ($this->shouldRunInProcess()) {
             return $schedule->call(function () use ($command, $parameters, $logPath) {
                 $stamp = now()->format('Y-m-d H:i:s');
+                // Auto-rotación: si el log supera 10 MB, rotar a .old para evitar crecimiento infinito
+                if (is_file($logPath) && @filesize($logPath) > 10 * 1024 * 1024) {
+                    @rename($logPath, $logPath . '.old');
+                }
                 try {
                     Artisan::call($command, $parameters);
                     $output = trim((string) Artisan::output());
