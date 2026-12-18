@@ -454,50 +454,56 @@ class DibujosFundicionPdfController extends Controller
             }
 
             $otNorm = $this->normalizeOTName($ot);
-            $total = 0;
+            $cacheKey = 'dibujos_fundicion_total:'.md5($otNorm);
 
-            // 1. Dibujos en directorio base
-            $baseDir = self::BASE_DIR.'/'.$otNorm;
-            if (Storage::disk('local')->exists($baseDir)) {
-                $total += collect(Storage::disk('local')->allFiles($baseDir))
-                    ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['pdf', 'dwg']))->count();
-            }
+            $total = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 120, function () use ($otNorm) {
+                $count = 0;
 
-            // 2. Dibujos en directorio legado
-            $oldBaseDir = self::OLD_BASE_DIR.'/'.$otNorm;
-            if (Storage::disk('local')->exists($oldBaseDir)) {
-                $total += collect(Storage::disk('local')->allFiles($oldBaseDir))
-                    ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['pdf', 'dwg']))->count();
-            }
+                // 1. Dibujos en directorio base
+                $baseDir = self::BASE_DIR.'/'.$otNorm;
+                if (Storage::disk('local')->exists($baseDir)) {
+                    $count += collect(Storage::disk('local')->allFiles($baseDir))
+                        ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['pdf', 'dwg']))->count();
+                }
 
-            // 3. Ayudas Visuales vinculadas
-            $ayudas = [];
-            try {
-                $history = FundicionHistory::where('ot', '=', $otNorm, 'and')->first();
-                $ayudas = $history ? ($history->ayudas_config ?? []) : [];
-            } catch (\Throwable $dbe) {
-                Log::warning('Error DB en getTotalFiles (ayudas): '.$dbe->getMessage());
-            }
+                // 2. Dibujos en directorio legado
+                $oldBaseDir = self::OLD_BASE_DIR.'/'.$otNorm;
+                if (Storage::disk('local')->exists($oldBaseDir)) {
+                    $count += collect(Storage::disk('local')->allFiles($oldBaseDir))
+                        ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['pdf', 'dwg']))->count();
+                }
 
-            if (is_array($ayudas)) {
-                $newBase = 'DOCUMENTACION_GIS/AYUDAS_FUNDICION';
-                $oldBase = 'AYUDAS_GIS';
+                // 3. Ayudas Visuales vinculadas
+                $ayudas = [];
+                try {
+                    $history = FundicionHistory::where('ot', '=', $otNorm, 'and')->first();
+                    $ayudas = $history ? ($history->ayudas_config ?? []) : [];
+                } catch (\Throwable $dbe) {
+                    Log::warning('Error DB en getTotalFiles (ayudas): '.$dbe->getMessage());
+                }
 
-                foreach ($ayudas as $aName) {
-                    $candidates = [
-                        $newBase.'/'.$aName,
-                        $oldBase.'/'.$aName,
-                        $oldBase.'/'.$aName.'/Fundicion',
-                    ];
+                if (is_array($ayudas)) {
+                    $newBase = 'DOCUMENTACION_GIS/AYUDAS_FUNDICION';
+                    $oldBase = 'AYUDAS_GIS';
 
-                    foreach ($candidates as $ayudaDir) {
-                        if (Storage::disk('local')->exists($ayudaDir)) {
-                            $total += collect(Storage::disk('local')->files($ayudaDir))
-                                ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['pdf', 'dwg']))->count();
+                    foreach ($ayudas as $aName) {
+                        $candidates = [
+                            $newBase.'/'.$aName,
+                            $oldBase.'/'.$aName,
+                            $oldBase.'/'.$aName.'/Fundicion',
+                        ];
+
+                        foreach ($candidates as $ayudaDir) {
+                            if (Storage::disk('local')->exists($ayudaDir)) {
+                                $count += collect(Storage::disk('local')->files($ayudaDir))
+                                    ->filter(fn ($f) => in_array(strtolower(pathinfo($f, PATHINFO_EXTENSION)), ['pdf', 'dwg']))->count();
+                            }
                         }
                     }
                 }
-            }
+
+                return $count;
+            });
 
             return response()->json(['total' => $total]);
         } catch (\Throwable $e) {

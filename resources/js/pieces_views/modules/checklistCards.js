@@ -3,6 +3,36 @@
 // (PTA, Fundición, Planeación, Térmico)
 // ══════════════════════════════════════════════════════════
 
+// Deduplicador y caché ligera en memoria por URL para evitar tormentas de requests
+// cuando varias clases de la misma OT hacen polling simultáneo.
+if (!window._gisDedupeFetchJson) {
+    const _cache = new Map();
+    const _inFlight = new Map();
+    window._gisDedupeFetchJson = async function (url, ttlMs = 20_000) {
+        const now = Date.now();
+        const cached = _cache.get(url);
+        if (cached && now - cached.ts < ttlMs) {
+            return cached.data;
+        }
+        if (_inFlight.has(url)) {
+            return _inFlight.get(url);
+        }
+        const promise = fetch(url)
+            .then((res) => (res.ok ? res.json() : null))
+            .then((data) => {
+                if (data !== null) {
+                    _cache.set(url, { ts: Date.now(), data });
+                }
+                return data;
+            })
+            .finally(() => {
+                _inFlight.delete(url);
+            });
+        _inFlight.set(url, promise);
+        return promise;
+    };
+}
+
 class PTACardComponent {
     /**
      * @param {string}  otId       - Identificador de la OT (ej. "OT-001")
@@ -213,12 +243,15 @@ class PTACardComponent {
         setBar("bar-sin", sinLiberar, "sin liberar");
     }
 
-    // ── Polling AJAX cada 10 s ───────────────────────────────
+    // ── Polling AJAX optimizado (45s + jitter + pausa en pestaña oculta) ──
     _startPolling() {
-        this._pollTimer = setInterval(() => this._poll(), 10_000);
+        const jitter = Math.floor(Math.random() * 5_000);
+        this._pollTimer = setInterval(() => this._poll(), 45_000 + jitter);
     }
 
     async _poll() {
+        // Guard: no bombardear el servidor si la pestaña está en segundo plano
+        if (document.hidden) return;
         // Guard: petición en vuelo
         if (this._busy) return;
 
@@ -645,13 +678,14 @@ class FundicionChecklistCard {
         });
     }
 
-    // ── Polling AJAX cada 30s ──────────────────────────────
+    // ── Polling AJAX optimizado (60s + jitter + pausa en pestaña oculta) ──
     _startPolling() {
-        // 30_000ms = 30 segundos; suficiente para un checklist de bajo cambio
-        this._pollTimer = setInterval(() => this._poll(), 30_000);
+        const jitter = Math.floor(Math.random() * 5_000);
+        this._pollTimer = setInterval(() => this._poll(), 60_000 + jitter);
     }
 
     async _poll() {
+        if (document.hidden) return;
         // Guard: si el nodo fue desmontado, cancelar polling
         if (!this.root || !this.root.isConnected) {
             this._destroy();
@@ -659,10 +693,7 @@ class FundicionChecklistCard {
         }
         try {
             const url = this.className ? `${window.fundicionChecklistUrl}/${this.otId}/${this.className}` : `${window.fundicionChecklistUrl}/${this.otId}`;
-            const res = await fetch(url);
-            if (!res.ok) return; // 404 si la OT dejó de tener flujo — se deja morir en siguiente tick
-
-            const data = await res.json();
+            const data = await window._gisDedupeFetchJson(url, 20_000);
             if (data && !data.error) {
                 this._data = data;
                 this._updateCard(this.root, data);
@@ -912,19 +943,18 @@ class PlaneacionChecklistCard {
     }
 
     _startPolling() {
-        this._poll();
-        this._pollTimer = setInterval(() => this._poll(), 30_000);
+        const jitter = Math.floor(Math.random() * 5_000);
+        this._pollTimer = setInterval(() => this._poll(), 60_000 + jitter);
     }
 
     async _poll() {
+        if (document.hidden) return;
         if (!this.root || !this.root.isConnected) {
             this._destroy();
             return;
         }
         try {
-            const res = await fetch(`${window.planeacionChecklistUrl}/${this.otId}`);
-            if (!res.ok) return;
-            const data = await res.json();
+            const data = await window._gisDedupeFetchJson(`${window.planeacionChecklistUrl}/${this.otId}`, 25_000);
             if (data && !data.error) {
                 this._updateCard(data);
             }
@@ -948,8 +978,8 @@ class TermicoChecklistCard {
         this.tPieces = initialData.pieces || 0;
         this.tTratadas = initialData.tratadas || 0;
         this._build();
-        this._poll();
-        this._pollTimer = setInterval(() => this._poll(), 30_000);
+        const jitter = Math.floor(Math.random() * 5_000);
+        this._pollTimer = setInterval(() => this._poll(), 60_000 + jitter);
     }
 
     _build() {
@@ -1023,14 +1053,13 @@ class TermicoChecklistCard {
     }
 
     async _poll() {
+        if (document.hidden) return;
         if (!this.root || !this.root.isConnected) {
             this._destroy();
             return;
         }
         try {
-            const res = await fetch(`${window.termicoChecklistUrl}/${this.otId}`);
-            if (!res.ok) return;
-            const data = await res.json();
+            const data = await window._gisDedupeFetchJson(`${window.termicoChecklistUrl}/${this.otId}`, 20_000);
             if (data && !data.error && data[this.className]) {
                 const newData = data[this.className];
                 if (this.tTratadas !== newData.tratadas || this.tPieces !== newData.pieces) {
