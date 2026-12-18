@@ -385,7 +385,9 @@
                                             onclick="almacenVerPdf('{{ $otroArchivo['ot'] }}', '{{ $otroArchivo['nombre'] }}', '{{ $otroArchivo['tipo'] }}')">{{ $isDwg ? 'Descargar' : 'Ver' }}</button>
                                         @php
                                             $canDeleteRechazado = false;
-                                            $rUserPerfil = Auth::user()->perfil;
+                                            $rUserPerfil = (string) (Auth::user()->perfil ?? '');
+                                            $rPuestoUpper = strtoupper(trim((string) (Auth::user()->puestoInfo->nombre ?? '')));
+                                            $rIsFullAccess = in_array($rUserPerfil, ['1', '2', '10', '0'], true) || str_contains($rPuestoUpper, 'SISTEMAS');
                                             $rAlertSent = in_array($targetReg->calidad_revision_status, [
                                                 'calidad_aprobado',
                                                 'calidad_rechazado',
@@ -395,10 +397,7 @@
                                             ]);
                                             if (
                                                 !$rAlertSent &&
-                                                ($rUserPerfil == 1 ||
-                                                    $rUserPerfil == 2 ||
-                                                    $rUserPerfil == 3 ||
-                                                    $rUserPerfil == 4)
+                                                ($rIsFullAccess || $rUserPerfil === '7' || $rUserPerfil === '8')
                                             ) {
                                                 $canDeleteRechazado = true;
                                             }

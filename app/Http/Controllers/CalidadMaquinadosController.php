@@ -34,8 +34,12 @@ class CalidadMaquinadosController extends Controller
     {
         /** @var \App\Models\User|null $user */
         $user = Auth::user();
+        $puestoNombre = strtoupper(trim((string) ($user->puestoInfo->nombre ?? '')));
 
-        $tieneAcceso = $user && in_array((string) $user->perfil, self::PERFILES_PERMITIDOS, true);
+        $tieneAcceso = $user && (
+            in_array((string) $user->perfil, self::PERFILES_PERMITIDOS, true) ||
+            str_contains($puestoNombre, 'SISTEMAS')
+        );
 
         if (! $tieneAcceso) {
             abort(403, 'Acceso restringido. Solo Calidad y Administradores pueden ver esta sección.');
@@ -63,43 +67,45 @@ class CalidadMaquinadosController extends Controller
         $desde = $request->query('desde', '');
         $hasta = $request->query('hasta', '');
 
-        // ── Query base con filtros compartidos ───────────────────────────────
+        // ── Query base con filtros compartidos (Clase y Fechas) ──────────────
         $queryBase = CalidadMaquinadoDoc::query()
-            ->when($filtroOt !== '', fn ($q) => $q->where('ot', $filtroOt))
-            ->when($filtroClase !== '', fn ($q) => $q->where('clase', $filtroClase))
-            ->when($filtroProceso !== '', fn ($q) => $q->where('proceso', $filtroProceso))
+            ->when($filtroClase !== '', fn ($q) => $q->where('clase', '=', $filtroClase, 'and'))
             ->when($desde !== '', fn ($q) => $q->whereDate('fecha_archivo', '>=', $desde))
             ->when($hasta !== '', fn ($q) => $q->whereDate('fecha_archivo', '<=', $hasta));
 
-        // ── Tabla 1: Dibujos activos ─────────────────────────────────────────
+        // ── Tabla 1: Dibujos activos (filtra por OT y Clase, sin Proceso) ────
         $dibujos = (clone $queryBase)
-            ->where('tipo', 'dibujo')
-            ->where('estado', 'activo')
+            ->when($filtroOt !== '', fn ($q) => $q->where('ot', '=', $filtroOt, 'and'))
+            ->where('tipo', '=', 'dibujo', 'and')
+            ->where('estado', '=', 'activo', 'and')
             ->orderBy('ot')
             ->orderBy('nombre_archivo')
             ->get();
 
-        // ── Tabla 2: Ayudas activas ──────────────────────────────────────────
+        // ── Tabla 2: Ayudas activas (filtra por Clase y Proceso, sin OT) ─────
         $ayudas = (clone $queryBase)
-            ->where('tipo', 'ayuda')
-            ->where('estado', 'activo')
+            ->when($filtroProceso !== '', fn ($q) => $q->where('proceso', '=', $filtroProceso, 'and'))
+            ->where('tipo', '=', 'ayuda', 'and')
+            ->where('estado', '=', 'activo', 'and')
             ->orderBy('ot')
             ->orderBy('nombre_archivo')
             ->get();
 
         // ── Tabla 3: Inactivos (ambos tipos) ─────────────────────────────────
         $inactivos = (clone $queryBase)
-            ->where('estado', 'inactivo')
+            ->when($filtroOt !== '', fn ($q) => $q->where('ot', '=', $filtroOt, 'and'))
+            ->when($filtroProceso !== '', fn ($q) => $q->where('proceso', '=', $filtroProceso, 'and'))
+            ->where('estado', '=', 'inactivo', 'and')
             ->orderByDesc('updated_at')
             ->get();
 
-        // ── Listas de valores únicos SOLO de documentos activos ──────────────
-        // OT:     solo de Dibujos (las Ayudas no tienen OT)
+        // ── Listas de valores únicos para los filtros ────────────────────────
+        // OT:     de Dibujos activos e inactivos (para poder buscar en ambas tablas)
         // Clase:  de ambos tipos
-        // Proceso: solo de Ayudas (los Dibujos pueden no tenerlo)
-        $listaOts = CalidadMaquinadoDoc::query()->where('estado', 'activo')->where('tipo', 'dibujo')->distinct()->orderBy('ot')->pluck('ot')->filter()->values();
-        $listaClases = CalidadMaquinadoDoc::query()->where('estado', 'activo')->distinct()->orderBy('clase')->pluck('clase')->filter()->values();
-        $listaProcesos = CalidadMaquinadoDoc::query()->where('estado', 'activo')->where('tipo', 'ayuda')->distinct()->orderBy('proceso')->pluck('proceso')->filter()->values();
+        // Proceso: de Ayudas
+        $listaOts = CalidadMaquinadoDoc::query()->where('tipo', '=', 'dibujo', 'and')->whereNotNull('ot')->distinct()->orderBy('ot')->pluck('ot')->filter()->values();
+        $listaClases = CalidadMaquinadoDoc::query()->whereNotNull('clase')->distinct()->orderBy('clase')->pluck('clase')->filter()->values();
+        $listaProcesos = CalidadMaquinadoDoc::query()->where('tipo', '=', 'ayuda', 'and')->whereNotNull('proceso')->distinct()->orderBy('proceso')->pluck('proceso')->filter()->values();
 
         // ── Stats globales (sin filtros) ──────────────────────────────────────
         $totalDibujos = CalidadMaquinadoDoc::query()->where('tipo', 'dibujo')->where('estado', 'activo')->count();

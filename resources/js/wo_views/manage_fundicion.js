@@ -1900,14 +1900,17 @@ function poblarYFiltrarSelect(selectId, tableOrTbodySelector, defaultLabel) {
             if (row.children.length === 1 && row.querySelector('td[colspan]')) return;
             if (!val) {
                 row.hidden = false;
+                row.classList.remove('hidden');
                 row.style.display = '';
             } else {
                 const firstTd = row.querySelector('td');
                 const text = (firstTd ? firstTd.textContent : row.textContent).toLowerCase();
+                const dataOt = (row.dataset.ot || '').toLowerCase();
                 const textNormalized = typeof normalizeOTName === 'function' ? normalizeOTName(firstTd ? firstTd.textContent : row.textContent) : '';
                 
-                const matches = text.includes(val) || (normalizedVal && textNormalized.includes(normalizedVal));
+                const matches = text.includes(val) || (dataOt !== '' && dataOt.includes(val)) || (normalizedVal && textNormalized.includes(normalizedVal));
                 row.hidden = !matches;
+                row.classList.toggle('hidden', !matches);
                 row.style.display = matches ? '' : 'none';
             }
         });

@@ -1275,9 +1275,12 @@ class CalidadTableRowViewModel
                 }
             }
         }
-        // Aplicar filtros de visibilidad según perfil de usuario
-        $this->userPerfil = \Auth::user()->perfil;
-        if ($this->userPerfil != 1 && $this->userPerfil != 2 && $this->userPerfil != 3 && $this->userPerfil != 6) {
+        // Aplicar filtros de visibilidad según perfil de usuario (1=Master, 7=Almacén, 8=Calidad, 10/0=Sistemas)
+        $userObj = \Auth::user();
+        $this->userPerfil = (string) ($userObj->perfil ?? '');
+        $puestoNombre = strtoupper(trim((string) ($userObj->puestoInfo->nombre ?? '')));
+        $isFullAccess = in_array($this->userPerfil, ['1', '10', '0'], true) || str_contains($puestoNombre, 'SISTEMAS');
+        if (!$isFullAccess) {
             $filteredOtros = [];
             foreach ($this->otrosArchivos as $archivo) {
                 $nameLow = strtolower($archivo['nombre']);
@@ -1290,8 +1293,8 @@ class CalidadTableRowViewModel
                         strpos($nameLow, 'confirmacion') === false &&
                         strpos($nameLow, 'cfm') === false &&
                         strpos($nameLow, 'liberacion') === false);
-                if ($this->userPerfil == 4 || $this->userPerfil == 3 || $this->userPerfil == 8) {
-                    // Calidad o Master
+                if ($this->userPerfil === '8') {
+                    // Calidad
                     if (!$isPreorden) {
                         $filteredOtros[] = $archivo;
                     } else {
@@ -1312,7 +1315,7 @@ class CalidadTableRowViewModel
                             $filteredOtros[] = $archivo;
                         }
                     }
-                } elseif ($this->userPerfil == 5) {
+                } elseif ($this->userPerfil === '7') {
                     // Almacén
                     // Almacén solo ve PDFs de Calidad si se envió la alerta (aprobado o scar alertado)
                     if (
@@ -1517,7 +1520,7 @@ class CalidadTableRowViewModel
         ]);
         $this->isQualityFinalized = $this->hasFinalStatus && $this->todosGuardados;
         $this->showQualityCard =
-            in_array(\Auth::user()->perfil, ['1', '3', '4', '6', '8', 1, 3, 4, 6, 8]) &&
+            ($isFullAccess || $this->userPerfil === '8') &&
             $this->estado === 'activa' &&
             $this->targetReg->calidad_revision_status !== 'casting_aprobado';
         $this->hasFilesOrControl = $this->count > 0 || $this->showQualityCard;
