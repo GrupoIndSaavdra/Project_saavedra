@@ -44,8 +44,10 @@ class DibujosFundicionPdfController extends Controller
 
     public function showManage(Request $request)
     {
-        // Estructura del filesystem
-        $estructura = $this->buildStructure();
+        // Estructura del filesystem cacheada 120s (evita escanear todo DOCUMENTACION_GIS en cada carga)
+        $estructura = \Illuminate\Support\Facades\Cache::store('file')->remember('dibujos_fundicion_structure', 120, function () {
+            return $this->buildStructure();
+        });
 
         // OTs activas (que tienen al menos una clase NO finalizada)
         try {
@@ -75,38 +77,38 @@ class DibujosFundicionPdfController extends Controller
             }
         }
 
-        // --- Lógica de Ayudas Visuales ---
-        $clasesBD = Clase::all(['id', 'nombre'])->mapWithKeys(fn ($c) => [$c->id => $c->nombre])->toArray();
-        $clasesCompletas = array_unique(array_merge($clasesBD, ['Pistones', 'Guías']));
-        sort($clasesCompletas);
-
-        $ayudasDisponibles = [];
-
-        // Buscamos procesos en AMBOS directorios
+        // --- Lógica de Ayudas Visuales (distinct en BD + glob cacheado 300s) ---
         $newBase = 'DOCUMENTACION_GIS/AYUDAS_FUNDICION';
         $oldBase = 'AYUDAS_GIS';
 
-        foreach ($clasesCompletas as $clase) {
-            $bases = [$newBase, $oldBase];
-            foreach ($bases as $base) {
-                // Intentar nueva estructura (1 nivel) y legacy (2 niveles)
-                $candidates = [
-                    $base.'/'.$clase,
-                    $base.'/'.$clase.'/Fundicion',
-                ];
+        $ayudasDisponibles = \Illuminate\Support\Facades\Cache::store('file')->remember('dibujos_fundicion_ayudas_disponibles', 300, function () use ($newBase, $oldBase) {
+            $clasesBD = Clase::query()->distinct()->pluck('nombre')->all();
+            $clasesCompletas = array_unique(array_merge($clasesBD, ['Pistones', 'Guías']));
+            sort($clasesCompletas);
 
-                foreach ($candidates as $dir) {
-                    $absPath = Storage::disk('local')->path($dir);
-                    $pdfs = glob($absPath.'/*.{pdf,PDF}', GLOB_BRACE);
-                    if ($pdfs && count($pdfs) > 0) {
-                        $ayudasDisponibles[] = $clase;
-                        break 2;
+            $disponibles = [];
+            foreach ($clasesCompletas as $clase) {
+                foreach ([$newBase, $oldBase] as $base) {
+                    $candidates = [
+                        $base.'/'.$clase,
+                        $base.'/'.$clase.'/Fundicion',
+                    ];
+
+                    foreach ($candidates as $dir) {
+                        $absPath = Storage::disk('local')->path($dir);
+                        $pdfs = glob($absPath.'/*.{pdf,PDF}', GLOB_BRACE);
+                        if ($pdfs && count($pdfs) > 0) {
+                            $disponibles[] = $clase;
+                            break 2;
+                        }
                     }
                 }
             }
-        }
-        $ayudasDisponibles = array_unique(array_merge($ayudasDisponibles, ['Pistones', 'Guías']));
-        sort($ayudasDisponibles);
+            $disponibles = array_unique(array_merge($disponibles, ['Pistones', 'Guías']));
+            sort($disponibles);
+
+            return $disponibles;
+        });
         $ayudasSeleccionadas = [];
         $hasDibujos = false;
         $ayudasConEstado = [];
@@ -546,70 +548,76 @@ class DibujosFundicionPdfController extends Controller
                 $clase = '';
             }
 
-            $ot = $this->normalizeOTName($this->sanitizePath($rawOt));
-            if (preg_match('/(?:OT\s*)?(\d+)/i', $rawOt, $otMatch)) {
-                try {
-                    $otModel = Orden_trabajo::query()->with('moldura')->find($otMatch[1]);
-                    if ($otModel) {
-                        $ot = $this->resolveFundicionDrawingFolder($otModel);
+            $cacheKey = 'dibujos_fundicion_files:'.md5($rawOt.'|'.$clase);
+            $payload = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 90, function () use ($rawOt, $clase) {
+                $ot = $this->normalizeOTName($this->sanitizePath($rawOt));
+                if (preg_match('/(?:OT\s*)?(\d+)/i', $rawOt, $otMatch)) {
+                    try {
+                        $otModel = Orden_trabajo::query()->select('id', 'id_moldura')->with('moldura:id,nombre')->find($otMatch[1]);
+                        if ($otModel) {
+                            $ot = $this->resolveFundicionDrawingFolder($otModel);
+                        }
+                    } catch (\Throwable $dbe) {
+                        Log::warning('Error DB en DibujosFundicionPdfController@getFiles: '.$dbe->getMessage());
                     }
-                } catch (\Throwable $dbe) {
-                    Log::warning('Error DB en DibujosFundicionPdfController@getFiles: '.$dbe->getMessage());
                 }
-            }
 
-            // 1. Directorios de Clase (Nuevo esquema insensible a mayúsculas/minúsculas)
-            $newClasePathRel = $this->resolveCaseInsensitivePath(self::BASE_DIR.'/'.$ot.'/'.$clase);
-            $oldClasePathRel = $this->resolveCaseInsensitivePath(self::OLD_BASE_DIR.'/'.$ot.'/'.$clase);
+                // 1. Directorios de Clase (Nuevo esquema insensible a mayúsculas/minúsculas)
+                $newClasePathRel = $this->resolveCaseInsensitivePath(self::BASE_DIR.'/'.$ot.'/'.$clase);
+                $oldClasePathRel = $this->resolveCaseInsensitivePath(self::OLD_BASE_DIR.'/'.$ot.'/'.$clase);
 
-            // 2. Directorios Raíz (Esquema anterior/legado)
-            $newRootPathRel = $this->resolveCaseInsensitivePath(self::BASE_DIR.'/'.$ot);
-            $oldRootPathRel = $this->resolveCaseInsensitivePath(self::OLD_BASE_DIR.'/'.$ot);
+                // 2. Directorios Raíz (Esquema anterior/legado)
+                $newRootPathRel = $this->resolveCaseInsensitivePath(self::BASE_DIR.'/'.$ot);
+                $oldRootPathRel = $this->resolveCaseInsensitivePath(self::OLD_BASE_DIR.'/'.$ot);
 
-            $newClasePath = Storage::disk('local')->path($newClasePathRel);
-            $oldClasePath = Storage::disk('local')->path($oldClasePathRel);
-            $newRootPath = Storage::disk('local')->path($newRootPathRel);
-            $oldRootPath = Storage::disk('local')->path($oldRootPathRel);
+                $newClasePath = Storage::disk('local')->path($newClasePathRel);
+                $oldClasePath = Storage::disk('local')->path($oldClasePathRel);
+                $newRootPath = Storage::disk('local')->path($newRootPathRel);
+                $oldRootPath = Storage::disk('local')->path($oldRootPathRel);
 
-            $files = [];
+                $files = [];
 
-            // --- Buscar en Clase seleccionada ---
-            if (! empty($clase)) {
-                $files = array_merge($files, glob($newClasePath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: []);
-                $files = array_merge($files, glob($oldClasePath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: []);
-            }
+                // --- Buscar en Clase seleccionada ---
+                if (! empty($clase)) {
+                    $files = array_merge($files, glob($newClasePath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: []);
+                    $files = array_merge($files, glob($oldClasePath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: []);
+                }
 
-            // --- Buscar en Raíz de la OT (Archivos que no tienen clase aún) ---
-            $rootFilesNew = glob($newRootPath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: [];
-            $rootFilesOld = glob($oldRootPath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: [];
+                // --- Buscar en Raíz de la OT (Archivos que no tienen clase aún) ---
+                $rootFilesNew = glob($newRootPath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: [];
+                $rootFilesOld = glob($oldRootPath.'/*.{pdf,PDF,dwg,DWG}', GLOB_BRACE) ?: [];
 
-            $files = array_merge($files, $rootFilesNew, $rootFilesOld);
+                $files = array_merge($files, $rootFilesNew, $rootFilesOld);
 
-            $allFiles = collect($files)
-                ->map(function ($f) use ($ot, $clase, $newRootPath, $oldRootPath) {
-                    $rawName = basename($f);
-                    $utf8Name = $this->toUtf8($rawName);
-                    $fullPath = $f;
+                $allFiles = collect($files)
+                    ->map(function ($f) use ($ot, $clase, $newRootPath, $oldRootPath) {
+                        $rawName = basename($f);
+                        $utf8Name = $this->toUtf8($rawName);
+                        $fullPath = $f;
 
-                    $dir = dirname($fullPath);
-                    $isRoot = ($dir === $newRootPath || $dir === $oldRootPath);
+                        $dir = dirname($fullPath);
+                        $isRoot = ($dir === $newRootPath || $dir === $oldRootPath);
 
-                    $serveClase = $isRoot ? '' : $clase;
+                        $serveClase = $isRoot ? '' : $clase;
 
-                    return [
-                        'nombre' => $utf8Name,
-                        'url' => url('/fundicion/serve').'?ot='.urlencode($ot).'&clase='.urlencode($serveClase).'&archivo='.urlencode($utf8Name),
-                    ];
-                })
-                ->unique('nombre')
-                ->values();
+                        return [
+                            'nombre' => $utf8Name,
+                            'url' => url('/fundicion/serve').'?ot='.urlencode($ot).'&clase='.urlencode($serveClase).'&archivo='.urlencode($utf8Name),
+                        ];
+                    })
+                    ->unique('nombre')
+                    ->values()
+                    ->all();
 
-            return response()->json([
-                'archivos' => $allFiles,
-                'ot' => $ot,
-                'clase' => $clase,
-                'existe' => (count($allFiles) > 0),
-            ]);
+                return [
+                    'archivos' => $allFiles,
+                    'ot' => $ot,
+                    'clase' => $clase,
+                    'existe' => (count($allFiles) > 0),
+                ];
+            });
+
+            return response()->json($payload);
         } catch (\Throwable $e) {
             Log::error('Error en DibujosFundicionPdfController@getFiles: '.$e->getMessage(), ['trace' => $e->getTraceAsString()]);
             $errorMsg = $e->getMessage();
