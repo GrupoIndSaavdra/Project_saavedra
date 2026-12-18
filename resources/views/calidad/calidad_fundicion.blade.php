@@ -2,15 +2,15 @@
 
 @section('head')
     @php
-        $perfil = Auth::user()->perfil;
-        $deptName =
-            $perfil == 1 || $perfil == 2
-                ? 'Administración'
-                : ($perfil == 3
-                    ? 'Master'
-                    : ($perfil == 4 || $perfil == 8
-                        ? 'Calidad'
-                        : 'Almacén'));
+        $perfil = (string) (Auth::user()->perfil ?? '');
+        $deptName = match ($perfil) {
+            '1' => 'Master',
+            '2' => 'Administración',
+            '8' => 'Calidad',
+            '7' => 'Almacén',
+            '10', '0' => 'Sistemas',
+            default => 'Calidad',
+        };
     @endphp
 
     <title>Calidad — Dibujos de Fundición | GIS</title>
@@ -26,19 +26,18 @@
     <div class="alm-wrapper">
         {{-- ── HEADER ─────────────────────────────────────────────── --}}
         @php
-            $perfil = Auth::user()->perfil;
-            $deptName =
-                $perfil == 1 || $perfil == 2
-                    ? 'Administración'
-                    : ($perfil == 3
-                        ? 'Master'
-                        : ($perfil == 4 || $perfil == 8
-                            ? 'Calidad'
-                            : 'Almacén'));
-            $deptIcon =
-                $perfil == 4 || $perfil == 3 || $perfil == 8
-                    ? 'Color_Icons/Generales/Quality.png'
-                    : 'Color_Icons/Generales/almacen.png';
+            $perfil = (string) (Auth::user()->perfil ?? '');
+            $deptName = match ($perfil) {
+                '1' => 'Master',
+                '2' => 'Administración',
+                '8' => 'Calidad',
+                '7' => 'Almacén',
+                '10', '0' => 'Sistemas',
+                default => 'Calidad',
+            };
+            $deptIcon = in_array($perfil, ['1', '8', '10', '0'], true)
+                ? 'Color_Icons/Generales/Quality.png'
+                : 'Color_Icons/Generales/almacen.png';
         @endphp
 
         <div class="alm-header">

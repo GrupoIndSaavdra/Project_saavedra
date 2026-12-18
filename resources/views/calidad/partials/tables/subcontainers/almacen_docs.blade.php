@@ -60,12 +60,12 @@
                                 class="file-icon icon-hover" />
                         </div>
                         <div class="file-name cal-cursor-pointer" title="{{ $isDwg ? 'Descargar DWG' : 'Abrir PDF' }}"
-                            onclick="calidadVerPdf('{{ $ayudaArchivo['ot'] }}', '{{ $ayudaArchivo['nombre'] }}', '{{ $ayudaArchivo['tipo'] }}')">
+                            onclick="calidadAbrirArchivo('{{ $ayudaArchivo['url'] ?? '' }}', '{{ $ayudaArchivo['ot'] }}', '{{ $ayudaArchivo['nombre'] }}', '{{ $ayudaArchivo['tipo'] }}')">
                             {{ basename($ayudaArchivo['nombre']) }}
                         </div>
                         <div class="file-actions">
                             <button class="btn-dibujos btn-dibujos-sm btn-ver btn-ayuda-color"
-                                onclick="calidadVerPdf('{{ $ayudaArchivo['ot'] }}', '{{ $ayudaArchivo['nombre'] }}', '{{ $ayudaArchivo['tipo'] }}')">{{ $isDwg ? 'Descargar' : 'Ver' }}</button>
+                                onclick="calidadAbrirArchivo('{{ $ayudaArchivo['url'] ?? '' }}', '{{ $ayudaArchivo['ot'] }}', '{{ $ayudaArchivo['nombre'] }}', '{{ $ayudaArchivo['tipo'] }}')">{{ $isDwg ? 'Descargar' : 'Ver' }}</button>
                         </div>
                     </div>
                 @endforeach
@@ -82,10 +82,11 @@
                     @php
                         $canDelete = false;
                         $fileOwner = $otroArchivo['owner'] ?? '';
-                        $userPerfil = Auth::user()->perfil;
-                        if (in_array($userPerfil, [1, 2, 3, 6, '1', '2', '3', '6'])) {
+                        $userPerfil = (string) (Auth::user()->perfil ?? '');
+                        $puestoUpper = strtoupper(trim((string) (Auth::user()->puestoInfo->nombre ?? '')));
+                        if (in_array($userPerfil, ['1', '10', '0'], true) || str_contains($puestoUpper, 'SISTEMAS')) {
                             $canDelete = true;
-                        } elseif ($userPerfil == 5 && $fileOwner === 'almacen') {
+                        } elseif ($userPerfil === '7' && $fileOwner === 'almacen') {
                             if (!$targetReg->pre_orden_email_sent && !$targetReg->pre_orden_sent) {
                                 $canDelete = true;
                             }

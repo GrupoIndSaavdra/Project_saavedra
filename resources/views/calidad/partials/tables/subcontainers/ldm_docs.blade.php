@@ -99,8 +99,9 @@
                     @foreach ($group['docs'] as $otroArchivo)
                         @php
                             $canDelete = false;
-                            $userPerfil = Auth::user()->perfil;
-                            if (in_array($userPerfil, [1, 2, 3, 4, 6, 8, '1', '2', '3', '4', '6', '8'])) {
+                            $userPerfil = (string) (Auth::user()->perfil ?? '');
+                            $puestoUpper = strtoupper(trim((string) (Auth::user()->puestoInfo->nombre ?? '')));
+                            if (in_array($userPerfil, ['1', '8', '10', '0'], true) || str_contains($puestoUpper, 'SISTEMAS')) {
                                 $canDelete = true;
                             }
                         @endphp

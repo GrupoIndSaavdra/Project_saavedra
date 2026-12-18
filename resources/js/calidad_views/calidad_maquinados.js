@@ -134,6 +134,14 @@ function aplicarFiltros() {
     const clase   = (document.getElementById('calmaq-clase')?.value   ?? '').trim();
     const proceso = (document.getElementById('calmaq-proceso')?.value ?? '').trim();
 
+    // Mantener sincronizados los inputs ocultos del form de fechas
+    const otHidden = document.getElementById('calmaq-ot-hidden');
+    const clHidden = document.getElementById('calmaq-clase-hidden');
+    const prHidden = document.getElementById('calmaq-proceso-hidden');
+    if (otHidden) otHidden.value = ot;
+    if (clHidden) clHidden.value = clase;
+    if (prHidden) prHidden.value = proceso;
+
     const hayFiltros = ot !== '' || clase !== '' || proceso !== '';
     const desde      = document.getElementById('calmaq-desde');
     const hasta      = document.getElementById('calmaq-hasta');

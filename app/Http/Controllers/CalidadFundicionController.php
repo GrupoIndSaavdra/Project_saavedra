@@ -114,12 +114,29 @@ class CalidadFundicionController extends Controller
     // GATE DE ACCESO
     // =========================================================================
 
+    private function isSistemasUser(?\App\Models\User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+        $perfil = (string) ($user->perfil ?? '');
+        if ($perfil === '10' || $perfil === '0') {
+            return true;
+        }
+        $puestoNombre = strtoupper(trim((string) ($user->puestoInfo->nombre ?? '')));
+
+        return str_contains($puestoNombre, 'SISTEMAS');
+    }
+
     private function verificarAcceso(): void
     {
         /** @var \App\Models\User|null $user */
         $user = Auth::user();
 
-        $tieneAcceso = $user && in_array((string) $user->perfil, self::PERFILES_PERMITIDOS, true);
+        $tieneAcceso = $user && (
+            in_array((string) $user->perfil, self::PERFILES_PERMITIDOS, true) ||
+            $this->isSistemasUser($user)
+        );
 
         if (! $tieneAcceso) {
             abort(403, 'Acceso restringido. Solo Calidad puede ver esta sección.');
@@ -169,9 +186,18 @@ class CalidadFundicionController extends Controller
             ->whereNotNull('alert_sent_at', 'and')
             ->orderByDesc('id');
 
-        // Filtro: búsqueda por nombre de OT (incluye todas, activas e inactivas)
+        // Filtro: búsqueda por nombre de OT (incluye todas, activas e inactivas, y reprocesos)
         if ($busquedaOt !== '') {
-            $query->where('ot', '=', $busquedaOt, 'and');
+            $baseSearch = FundicionPaths::cleanOtRevision($busquedaOt);
+            $query->where(function ($q) use ($busquedaOt, $baseSearch) {
+                $q->where('ot', '=', $busquedaOt, 'and')
+                    ->orWhere('ot', '=', $baseSearch)
+                    ->orWhere('ot', 'LIKE', $baseSearch.'_R%')
+                    ->orWhere('ot', 'LIKE', $baseSearch.'_%_R%');
+            });
+        } elseif ($estado === 'activa' || $estado === 'inactiva') {
+            // Filtro por estado (solo cuando no se busca una OT específica)
+            $query->where('status', '=', $estado, 'and');
         }
 
         // Filtro: rango de fechas indexable (evita whereDate que anula índices)
@@ -182,14 +208,19 @@ class CalidadFundicionController extends Controller
             $query->where('alert_sent_at', '<=', $hasta.' 23:59:59', 'and');
         }
 
-        // Filtro por estado
-        if ($estado === 'activa' || $estado === 'inactiva') {
-            $query->where('status', '=', $estado, 'and');
-        }
-
         // Paginación por cursor (Keyset Pagination) con preservación automática de query params
         $perPage = 25;
         $registros = $query->cursorPaginate($perPage)->withQueryString();
+
+        // Si se buscó una OT específica que está archivada, ajustar el estado visual para mostrarla en su tabla
+        if ($busquedaOt !== '' && $registros->isNotEmpty()) {
+            $estadosEncontrados = $registros->getCollection()->pluck('status')->filter()->unique()->values();
+            if ($estadosEncontrados->count() > 1) {
+                $estado = 'todas';
+            } elseif ($estadosEncontrados->count() === 1 && $estadosEncontrados->first() !== $estado) {
+                $estado = $estadosEncontrados->first();
+            }
+        }
 
         // Lista única de OTs para el dropdown cacheada 120s
         $listaOts = \Illuminate\Support\Facades\Cache::store('file')->remember('fundicion_history_lista_ots', 120, function () {
@@ -337,8 +368,8 @@ class CalidadFundicionController extends Controller
         $activeClasses = array_unique($activeClasses);
 
         $user = Auth::user();
-        $isAdmin = $user && in_array((string) $user->perfil, ['1', '2', '3', '10', '0'], true);
-        $isQuality = $isAdmin || ($user && in_array((string) $user->perfil, ['4', '8'], true));
+        $isAdmin = $user && (in_array((string) $user->perfil, ['1', '10', '0'], true) || $this->isSistemasUser($user));
+        $isQuality = ! $isAdmin && ($user && (string) $user->perfil === '8');
         $soloPreorden = $request->query('solo_preorden', '0') === '1';
 
         $dibujos = collect([]);
@@ -741,38 +772,53 @@ class CalidadFundicionController extends Controller
 
         // Aplicar filtros de visibilidad según perfil de usuario
         $user = Auth::user();
-        if ($user && ! in_array((string) $user->perfil, ['1', '2', '3', '10', '0'], true)) { // 1, 2, 3, 10 = Admin/Master/Sistemas (ve todo)
+        $isFullAccess = $user && (in_array((string) $user->perfil, ['1', '10', '0'], true) || $this->isSistemasUser($user));
+        if ($user && ! $isFullAccess) { // 1 = Master, 10/0 = Sistemas (ven todo)
+            $baseOtLookup = FundicionPaths::cleanOtRevision($ot);
             $history = FundicionHistory::where('ot', '=', $ot, 'and')->first();
             if (! $history) {
                 $history = FundicionHistory::where('ot', '=', $folderName, 'and')->first();
+            }
+            if (! $history && $baseOtLookup !== '' && $baseOtLookup !== $ot) {
+                $history = FundicionHistory::where('ot', '=', $baseOtLookup, 'and')->first();
             }
             if (! $history) {
                 abort(404, 'Historial de OT no encontrado.');
             }
 
-            if (in_array((string) $user->perfil, ['4', '8'], true)) { // Calidad
+            if ((string) $user->perfil === '8') { // Calidad
                 $isReproceso = (bool) preg_match('/_R\d+$/i', $ot);
-                // Calidad solo ve preordenes si pre_orden_email_sent es true
-                // EXCEPTO en reprocesos donde siempre tiene acceso a sus propios documentos o PFC/aprobados
-                $isPreorden = ($tipo === 'otro' || str_starts_with(strtolower($archivo), 'preordenes/'));
+                $isPreorden = ($tipo === 'otro' || str_starts_with($archivoLower, 'preordenes/'));
                 $isAllowedBeforeAlert =
-                    str_contains(strtolower($archivo), 'documentos_aprobados') ||
-                    str_contains(strtolower($archivo), 'documentos_rechazados') ||
-                    str_contains(strtolower($archivo), 'formatos_liberacion') ||
-                    str_contains(strtolower($archivo), 'confirmacion') ||
-                    str_contains(strtolower($archivo), 'f_alm_pfc') ||
-                    str_contains(strtolower($archivo), 'f_alm_pfm') ||
-                    str_contains(strtolower($archivo), 'pfc') ||
-                    str_contains(strtolower($archivo), 'casting') ||
-                    str_contains($archivo, 'F-CCL-LDM') ||
-                    str_contains($archivo, 'F_CCL_LDM') ||
-                    str_contains($archivo, 'F-CCL-SCAR') ||
-                    str_contains($archivo, 'F_CCL_SCAR') ||
-                    str_contains($archivo, 'F-CCL-RDM') ||
-                    str_contains($archivo, 'F_CCL_RDM') ||
-                    str_contains(strtolower($archivo), 'scar') ||
-                    $isReproceso; // reprocesos siempre tienen acceso
-                if ($isPreorden && ! $isAllowedBeforeAlert && ! $history->pre_orden_email_sent) {
+                    str_contains($archivoLower, 'documentos_aprobados') ||
+                    str_contains($archivoLower, 'documentos_rechazados') ||
+                    str_contains($archivoLower, 'formatos_liberacion') ||
+                    str_contains($archivoLower, 'confirmacion') ||
+                    str_contains($archivoLower, 'escaneado') ||
+                    str_contains($archivoLower, 'f_alm_pfc') ||
+                    str_contains($archivoLower, 'f_alm_pfm') ||
+                    str_contains($archivoLower, 'f_alm_cfm') ||
+                    str_contains($archivoLower, 'f_alm_efm') ||
+                    str_contains($archivoLower, 'f_alm_efc') ||
+                    str_contains($archivoLower, 'pfc') ||
+                    str_contains($archivoLower, 'casting') ||
+                    str_contains($archivoLower, 'f-ccl-ldm') ||
+                    str_contains($archivoLower, 'f_ccl_ldm') ||
+                    str_contains($archivoLower, 'f-ccl-scar') ||
+                    str_contains($archivoLower, 'f_ccl_scar') ||
+                    str_contains($archivoLower, 'f-ccl-rdm') ||
+                    str_contains($archivoLower, 'f_ccl_rdm') ||
+                    str_contains($archivoLower, 'scar') ||
+                    $isReproceso;
+                $almacenAlertado = (bool) (
+                    $history->pre_orden_email_sent ||
+                    $history->pre_orden_sent ||
+                    $history->tiene_modelo ||
+                    ! empty($history->alert_sent_at) ||
+                    PreOrdenFundicion::where('ot', '=', $ot, 'and')->exists() ||
+                    PreOrdenFundicion::where('ot', '=', $history->ot, 'and')->exists()
+                );
+                if ($isPreorden && ! $isAllowedBeforeAlert && ! $almacenAlertado) {
                     abort(403, 'Acceso denegado. La pre-orden no ha sido alertada por Almacén.');
                 }
             }
@@ -782,18 +828,11 @@ class CalidadFundicionController extends Controller
             $baseDir = 'public/liberaciones_pdf';
         } else {
             if ($tipo === 'ayuda' || $tipo === 'otro') {
-                // Archivos en Documentos_Aprobados / Documentos_Rechazados viven en el root de la OT
-                if ($origin === 'aprobado' || $origin === 'rechazado') {
-                    $baseDir = self::CALIDAD_DIR.'/'.$folderName;
-                } elseif (
-                    str_contains(strtolower($archivo), 'ayudas_visuales') && (
-                        str_starts_with(strtolower($archivo), 'bombillo/') ||
-                        str_starts_with(strtolower($archivo), 'fondo/') ||
-                        str_starts_with(strtolower($archivo), 'obturador/') ||
-                        str_starts_with(strtolower($archivo), 'molde/')
-                    )
-                ) {
-                    // Nueva estructura: ayudas_visuales vive en el root de la OT bajo la carpeta de la clase
+                // Archivos en Documentos_Aprobados / Documentos_Rechazados o con carpeta de clase viven en el root de la OT
+                $isClassPrefixedAyuda = str_contains($archivoLower, 'ayudas_visuales')
+                    && str_contains($archivoLower, '/')
+                    && ! str_starts_with($archivoLower, 'ayudas_visuales/');
+                if ($origin === 'aprobado' || $origin === 'rechazado' || $isClassPrefixedAyuda) {
                     $baseDir = self::CALIDAD_DIR.'/'.$folderName;
                 } else {
                     $baseDir = self::CALIDAD_DIR.'/'.$folderName.'/ayudas_visuales';
@@ -973,29 +1012,51 @@ class CalidadFundicionController extends Controller
 
         // Aplicar filtros de visibilidad según perfil de usuario
         $user = Auth::user();
-        if ($user && ! in_array((string) $user->perfil, ['1', '2', '3', '10', '0'], true)) { // 1, 2, 3, 10 = Admin/Master/Sistemas (ve todo)
+        $isFullAccess = $user && (in_array((string) $user->perfil, ['1', '10', '0'], true) || $this->isSistemasUser($user));
+        if ($user && ! $isFullAccess) { // 1 = Master, 10/0 = Sistemas (ven todo)
+            $baseOtLookup = FundicionPaths::cleanOtRevision($ot);
             $history = FundicionHistory::where('ot', '=', $ot, 'and')->first();
             if (! $history) {
                 $history = FundicionHistory::where('ot', '=', $folderName, 'and')->first();
+            }
+            if (! $history && $baseOtLookup !== '' && $baseOtLookup !== $ot) {
+                $history = FundicionHistory::where('ot', '=', $baseOtLookup, 'and')->first();
             }
             if (! $history) {
                 return response()->json(['success' => false, 'error' => 'Historial de OT no encontrado.'], 404);
             }
 
-            if (in_array((string) $user->perfil, ['4', '8'], true)) { // Calidad
-                // Calidad solo ve preordenes si pre_orden_email_sent es true
-                $isPreorden = ($tipo === 'otro' || str_starts_with(strtolower($archivo), 'preordenes/'));
+            if ((string) $user->perfil === '8') { // Calidad
+                $isReproceso = (bool) preg_match('/_R\d+$/i', $ot);
+                $isPreorden = ($tipo === 'otro' || str_starts_with($archivoLower, 'preordenes/'));
                 $isLdmOrScar =
-                    str_contains(strtolower($archivo), 'documentos_aprobados') ||
-                    str_contains(strtolower($archivo), 'documentos_rechazados') ||
-                    str_contains(strtolower($archivo), 'confirmacion') ||
-                    str_contains(strtolower($archivo), 'f_alm_pfc') ||
-                    str_contains(strtolower($archivo), 'f_alm_pfm') ||
-                    str_contains(strtolower($archivo), 'pfc') ||
-                    str_contains(strtolower($archivo), 'casting') ||
-                    str_contains($archivo, 'F-CCL-LDM') ||
-                    str_contains($archivo, 'SCAR');
-                if ($isPreorden && ! $isLdmOrScar && ! $history->pre_orden_email_sent) {
+                    str_contains($archivoLower, 'documentos_aprobados') ||
+                    str_contains($archivoLower, 'documentos_rechazados') ||
+                    str_contains($archivoLower, 'formatos_liberacion') ||
+                    str_contains($archivoLower, 'confirmacion') ||
+                    str_contains($archivoLower, 'escaneado') ||
+                    str_contains($archivoLower, 'f_alm_pfc') ||
+                    str_contains($archivoLower, 'f_alm_pfm') ||
+                    str_contains($archivoLower, 'f_alm_cfm') ||
+                    str_contains($archivoLower, 'f_alm_efm') ||
+                    str_contains($archivoLower, 'f_alm_efc') ||
+                    str_contains($archivoLower, 'pfc') ||
+                    str_contains($archivoLower, 'casting') ||
+                    str_contains($archivoLower, 'f-ccl-ldm') ||
+                    str_contains($archivoLower, 'f_ccl_ldm') ||
+                    str_contains($archivoLower, 'f-ccl-rdm') ||
+                    str_contains($archivoLower, 'f_ccl_rdm') ||
+                    str_contains($archivoLower, 'scar') ||
+                    $isReproceso;
+                $almacenAlertado = (bool) (
+                    $history->pre_orden_email_sent ||
+                    $history->pre_orden_sent ||
+                    $history->tiene_modelo ||
+                    ! empty($history->alert_sent_at) ||
+                    PreOrdenFundicion::where('ot', '=', $ot, 'and')->exists() ||
+                    PreOrdenFundicion::where('ot', '=', $history->ot, 'and')->exists()
+                );
+                if ($isPreorden && ! $isLdmOrScar && ! $almacenAlertado) {
                     return response()->json(['success' => false, 'error' => 'Acceso denegado. La pre-orden no ha sido alertada por Almacén.'], 403);
                 }
             }
@@ -1126,12 +1187,12 @@ class CalidadFundicionController extends Controller
             $fileOwner = 'calidad';
         }
 
-        // Validar que el rol del usuario que realiza la petición coincida con el dueño del documento (o sea Admin)
-        if ($user && ! in_array((string) $user->perfil, ['1', '2', '3', '10', '0'], true)) { // Admin, Master y Sistemas pueden eliminar cualquier doc
-            if ($fileOwner === 'calidad' && ! in_array((string) $user->perfil, ['4', '8'], true)) {
+        // Validar que el rol del usuario que realiza la petición coincida con el dueño del documento (o sea Master/Sistemas)
+        if ($user && ! $isFullAccess) {
+            if ($fileOwner === 'calidad' && (string) $user->perfil !== '8') {
                 return response()->json(['success' => false, 'error' => 'Acceso denegado. Solo Calidad puede eliminar este documento.'], 403);
             }
-            if ($fileOwner === 'almacen' && in_array((string) $user->perfil, ['4', '8'], true)) {
+            if ($fileOwner === 'almacen' && (string) $user->perfil === '8') {
                 return response()->json(['success' => false, 'error' => 'Acceso denegado. Solo Almacén puede eliminar este documento.'], 403);
             }
         }

@@ -2142,8 +2142,11 @@ class AlmacenTableRowViewModel
                 }
             }
         }
-        // Aplicar filtros de visibilidad
-        $userPerfil = Auth::user()->perfil;
+        // Aplicar filtros de visibilidad (1=Master, 2=Admin, 7=Almacén, 8=Calidad, 10/0=Sistemas)
+        $userObj = Auth::user();
+        $userPerfil = (string) ($userObj->perfil ?? '');
+        $puestoNombre = strtoupper(trim((string) ($userObj->puestoInfo->nombre ?? '')));
+        $isFullAccess = in_array($userPerfil, ['1', '2', '10', '0'], true) || str_contains($puestoNombre, 'SISTEMAS');
         $filteredOtros = [];
         foreach ($otrosArchivos as $archivo) {
             $nameLow = strtolower($archivo['nombre']);
@@ -2157,8 +2160,9 @@ class AlmacenTableRowViewModel
                     strpos($nameLow, 'liberacion') === false) ||
                 strpos($nameLow, 'escaneado') !== false;
 
-            // Si el archivo es de Calidad y no es preorden ni confirmación, verificar que Calidad haya enviado efectivamente la alerta por correo
+            // Si el archivo es de Calidad y no es preorden ni confirmación, verificar alerta solo para perfiles no-Master/Sistemas/Admin
             if (
+                !$isFullAccess &&
                 $archivo['owner'] === 'calidad' &&
                 !$isPreorden &&
                 strpos($nameLow, 'confirmacion') === false
@@ -2199,15 +2203,14 @@ class AlmacenTableRowViewModel
                 }
             }
 
-            if ($userPerfil != 1 && $userPerfil != 2 && $userPerfil != 6) {
-                if ($userPerfil == 4 || $userPerfil == 3) {
-                    // Calidad o Master
-                    // Calidad/Master solo ve preordenes si pre_orden_email_sent es true
+            if (!$isFullAccess) {
+                if ($userPerfil === '8') {
+                    // Calidad solo ve preórdenes si fueron alertadas o existen en BD
                     if ($isPreorden) {
                         /** @var FundicionHistory|null $fileHistory */
                         $fileHistory = $relatedRecords->firstWhere('ot', $archivo['ot']);
                         $hasPreorden =
-                            ($fileHistory && $fileHistory->pre_orden_email_sent) ||
+                            ($fileHistory && ($fileHistory->pre_orden_email_sent || $fileHistory->pre_orden_sent || $fileHistory->tiene_modelo || !empty($fileHistory->alert_sent_at))) ||
                             !empty($targetReg->pre_orden_sent) ||
                             !empty($targetReg->pre_orden_email_sent) ||
                             \App\Models\PreOrdenFundicion::where('ot', $archivo['ot'])
@@ -2220,9 +2223,8 @@ class AlmacenTableRowViewModel
                             continue;
                         }
                     }
-                } elseif ($userPerfil == 5) {
-                    // Almacén
-                    // Almacén ve preordenes y confirmaciones (calidad ya se filtró arriba)
+                } elseif ($userPerfil === '7') {
+                    // Almacén ve preórdenes y confirmaciones (calidad ya se filtró arriba)
                 }
             }
             $filteredOtros[] = $archivo;

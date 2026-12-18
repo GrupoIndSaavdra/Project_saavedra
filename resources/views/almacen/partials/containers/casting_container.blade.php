@@ -470,7 +470,9 @@ $ldmCastingProcesados = array_values(
                         @foreach ($allCfm as $archivoInfo)
                             @php
                                 $canDelete = false;
-                                $userPerfil = Auth::user()->perfil ?? 0;
+                                $userPerfil = (string) (Auth::user()->perfil ?? '');
+                                $puestoUpper = strtoupper(trim((string) (Auth::user()->puestoInfo->nombre ?? '')));
+                                $isFullAccess = in_array($userPerfil, ['1', '2', '10', '0'], true) || str_contains($puestoUpper, 'SISTEMAS');
                                 $alertSent = in_array($targetReg->calidad_revision_status, [
                                     'calidad_aprobado',
                                     'calidad_rechazado',
@@ -480,7 +482,7 @@ $ldmCastingProcesados = array_values(
                                 ]);
                                 if (
                                     !$alertSent &&
-                                    ($userPerfil == 1 || $userPerfil == 2 || $userPerfil == 3 || $userPerfil == 4)
+                                    ($isFullAccess || $userPerfil === '7' || $userPerfil === '8')
                                 ) {
                                     $canDelete = true;
                                 }
@@ -613,7 +615,9 @@ $ldmCastingProcesados = array_values(
                                 ) {
                                     $fileOwner = 'calidad';
                                 }
-                                $userPerfil = Auth::user()->perfil;
+                                $userPerfil = (string) (Auth::user()->perfil ?? '');
+                                $puestoUpper = strtoupper(trim((string) (Auth::user()->puestoInfo->nombre ?? '')));
+                                $isFullAccess = in_array($userPerfil, ['1', '2', '10', '0'], true) || str_contains($puestoUpper, 'SISTEMAS');
                                 $alertSent = false;
                                 if ($fileOwner === 'almacen') {
                                     $alertSent =
@@ -628,11 +632,11 @@ $ldmCastingProcesados = array_values(
                                     ]);
                                 }
                                 if (!$alertSent) {
-                                    if ($userPerfil == 1 || $userPerfil == 2 || $userPerfil == 3) {
+                                    if ($isFullAccess) {
                                         $canDelete = true;
-                                    } elseif (($userPerfil == 5 || $userPerfil == 7) && $fileOwner === 'almacen') {
+                                    } elseif ($userPerfil === '7' && $fileOwner === 'almacen') {
                                         $canDelete = true;
-                                    } elseif (($userPerfil == 4 || $userPerfil == 3) && $fileOwner === 'calidad') {
+                                    } elseif ($userPerfil === '8' && $fileOwner === 'calidad') {
                                         $canDelete = true;
                                     }
                                 }

@@ -1054,13 +1054,20 @@ function poblarYFiltrarSelect(selectId, tableOrTbodySelector, defaultLabel) {
 
     const aplicarFiltrado = () => {
         const val = select.value.toLowerCase().trim();
-        rows.forEach(row => {
+        const currentRows = target.tagName === 'TBODY' ? target.querySelectorAll('tr') : target.querySelectorAll('tbody tr');
+        currentRows.forEach(row => {
             if (row.children.length === 1 && row.querySelector('td[colspan]')) return;
             if (!val) {
                 row.hidden = false;
+                row.classList.remove('hidden');
+                row.style.display = '';
             } else {
-                const text = row.textContent.toLowerCase();
-                row.classList.toggle("hidden", !text.includes(val));
+                const firstTd = row.querySelector('td');
+                const mainText = (firstTd ? firstTd.textContent : row.textContent).toLowerCase().trim();
+                const matches = mainText.includes(val);
+                row.hidden = !matches;
+                row.classList.toggle('hidden', !matches);
+                row.style.display = matches ? '' : 'none';
             }
         });
     };

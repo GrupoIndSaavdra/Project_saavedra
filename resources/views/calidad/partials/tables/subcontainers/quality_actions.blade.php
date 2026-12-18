@@ -1,5 +1,10 @@
 {{-- ── ACCIONES DE CALIDAD / ESTADOS DE LIBERACION ── --}}
-@if (in_array(Auth::user()->perfil, [1, 2, 3, 4, 6, 8, '1', '2', '3', '4', '6', '8']) && $estado === 'activa')
+@php
+    $qaPerfil = (string) (Auth::user()->perfil ?? '');
+    $qaPuesto = strtoupper(trim((string) (Auth::user()->puestoInfo->nombre ?? '')));
+    $canOperateQuality = in_array($qaPerfil, ['1', '8', '10', '0'], true) || str_contains($qaPuesto, 'SISTEMAS');
+@endphp
+@if ($canOperateQuality && $estado === 'activa')
     @if ($targetReg->calidad_revision_status === 'casting_aprobado')
         {{-- Banner informativo de casting_aprobado --}}
         <div class="lib-calidad-card" style="background:#f3e8ff; border:2px solid #9333ea;">
@@ -625,7 +630,7 @@
         </div>
     @endif
 @endif
-@if (in_array(Auth::user()->perfil, [1, 2, 3, 4, 6, 8, '1', '2', '3', '4', '6', '8']) && $isQualityFinalized)
+@if ($canOperateQuality && $isQualityFinalized)
     @php
         $libStatusClean = str_replace('calidad_', '', $targetReg->calidad_revision_status);
     @endphp
