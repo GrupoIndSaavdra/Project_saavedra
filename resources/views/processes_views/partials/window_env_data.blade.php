@@ -26,6 +26,8 @@
     window.imgNoPiecesCustom = "{{ asset('images/Color_Icons/Generales/icono_sin_piezas.png') }}";
     window.occupiedMachines = @json(array_values((new \App\Http\Controllers\MachinesController)->machinesOccupied()));
     window.operatorDatePolicy = @json(\App\Models\ProductionDateContingency::getOperatorDatePolicy(auth()->user()->matricula ?? null));
+    window.operatorRecentMetas = @json($operatorRecentMetas ?? []);
+    window.currentOperatorMatricula = @json((string) (auth()->user()->matricula ?? ''));
     if (!window.routes) window.routes = {};
     window.routes.machinesOccupiedApi = "{{ route('machinesOccupiedApi') }}";
     window.routes.ptaProgramasList = "{{ route('pta.programas.list') }}";
