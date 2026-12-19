@@ -97,6 +97,13 @@ class PzasLiberadasController extends Controller
                 'trace' => $e->getTraceAsString(),
             ]);
 
+            if ($request->expectsJson() || $request->boolean('ajax')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se pudieron cargar las piezas para los filtros seleccionados.',
+                ], 500);
+            }
+
             $pieces = [];
             $piecesData = $request->all();
             $infoPieces = [];
@@ -126,6 +133,14 @@ class PzasLiberadasController extends Controller
         $info_Pieces = [];
 
         if ($toView) {
+            if (request()->expectsJson() || request()->boolean('ajax')) {
+                return response()->json([
+                    'success' => true,
+                    'pieces' => $pieces,
+                    'infoPieces' => $infoPieces,
+                ]);
+            }
+
             return view('pieces_views.releasePieces.pzasLiberar', compact('pieces', 'piecesData', 'infoPieces', 'filtersData', 'selectedItems', 'pieces_Released', 'info_Pieces'));
         } else {
             // Configuración para generación de PDFs grandes

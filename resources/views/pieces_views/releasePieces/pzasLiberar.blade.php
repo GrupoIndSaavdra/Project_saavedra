@@ -16,6 +16,9 @@
         window.iconOrdenDescShadow = "{{ asset('images/Shadow_Icons/Orden_Desc-Shadow.png') }}";
         window.back = "{{ asset('images/Color_Icons/Generales/img-back.png') }}";
         window.baseUrl = "{{ url('/') }}";
+        window.routes = Object.assign(window.routes || {}, {
+            searchPieces: @json(route('piecesRelease')),
+        });
     </script>
     @vite(['resources/js/pieces_views/releasePieces/releasePieces.js', 'resources/css/pieces_views/releasePieces/releasePieces_view.css'])
 @endsection
