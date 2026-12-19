@@ -276,7 +276,9 @@ class PtaResultsController extends Controller
             ->where('pieza_id', $piezaSeleccionada->id)
             ->first();
 
-        $esJuegoCompleto = $claseSeleccionada ? in_array(strtoupper($claseSeleccionada->nombre), ['OBTURADOR', 'FONDO']) : false;
+        $esJuegoCompleto = $claseSeleccionada
+            ? in_array(strtoupper($claseSeleccionada->getBaseType() ?: $claseSeleccionada->nombre), ['OBTURADOR', 'FONDO'])
+            : false;
 
         return view('pta_views.results', compact(
             'ot',
@@ -410,7 +412,8 @@ class PtaResultsController extends Controller
         preg_match('/^\d+/', $resultado->n_pieza, $m);
         $prefix = $m[0] ?? null;
 
-        $esJuegoCompleto = in_array(strtoupper($clase_nombre), ['OBTURADOR', 'FONDO']);
+        $claseBase = $clase ? ($clase->getBaseType() ?: $clase->nombre) : $clase_nombre;
+        $esJuegoCompleto = in_array(strtoupper($claseBase), ['OBTURADOR', 'FONDO']);
 
         if ($esJuegoCompleto && $prefix) {
             $msg = 'Juego '.$prefix.' (Juego Completo) guardado y liberado.';
@@ -520,20 +523,18 @@ class PtaResultsController extends Controller
                 ->keyBy('pieza_id');
 
             // ── Datos técnicos de soldadura (soldaduraPTA_pza) ─────────────────
-            $nombreClaseLimpio = str_replace(' ', '_', $claseSeleccionada->nombre);
-            $procesoStringId = "Soldadura_PTA_{$nombreClaseLimpio}_{$otSeleccionadaId}";
-
-            $procesoPTA = SoldaduraPTA::query()->where('id_ot', $otSeleccionadaId)
-                ->where('id_proceso', $procesoStringId)
-                ->latest()
-                ->first();
+            $procesoPTA = $claseSeleccionada
+                ? SoldaduraPTA::findForClase($otSeleccionadaId, $claseSeleccionada)
+                : null;
 
             $piezasGroup = $procesoPTA
                 ? (new SoldaduraPTAController())->buildPiezasGroup($procesoPTA->id)
                 : collect();
         }
 
-        $esJuegoCompleto = $claseSeleccionada ? in_array(strtoupper($claseSeleccionada->nombre), ['OBTURADOR', 'FONDO']) : false;
+        $esJuegoCompleto = $claseSeleccionada
+            ? in_array(strtoupper($claseSeleccionada->getBaseType() ?: $claseSeleccionada->nombre), ['OBTURADOR', 'FONDO'])
+            : false;
 
         return view('pta_views.analysis', compact(
             'otsConPTA',
@@ -575,13 +576,7 @@ class PtaResultsController extends Controller
             ->keyBy('pieza_id');
 
         // 3. Datos técnicos
-        $nombreClaseLimpio = str_replace(' ', '_', $claseSeleccionada->nombre);
-        $procesoStringId = "Soldadura_PTA_{$nombreClaseLimpio}_{$otId}";
-
-        $procesoPTA = SoldaduraPTA::query()->where('id_ot', $otId)
-            ->where('id_proceso', $procesoStringId)
-            ->latest()
-            ->first();
+        $procesoPTA = SoldaduraPTA::findForClase($otId, $claseSeleccionada);
 
         $piezasGroup = $procesoPTA
             ? (new SoldaduraPTAController())->buildPiezasGroup($procesoPTA->id)
@@ -597,7 +592,7 @@ class PtaResultsController extends Controller
         // Limpiar nombre de archivo (evitar espacios y caracteres problemáticos)
         $filename = preg_replace('/[^A-Za-z0-9_\-\.]/', '_', $filename);
 
-        $esJuegoCompleto = in_array(strtoupper($claseSeleccionada->nombre), ['OBTURADOR', 'FONDO']);
+        $esJuegoCompleto = in_array(strtoupper($claseSeleccionada->getBaseType() ?: $claseSeleccionada->nombre), ['OBTURADOR', 'FONDO']);
 
         $pdf = Pdf::loadView('pta_views.analysis_pdf', compact(
             'ot',
@@ -651,13 +646,9 @@ class PtaResultsController extends Controller
             $ot = Orden_trabajo::query()->find($otSeleccionadaId, ['*']);
             $claseSeleccionada = Clase::query()->find($claseSeleccionadaId, ['*']);
 
-            $nombreClaseLimpio = str_replace(' ', '_', $claseSeleccionada->nombre ?? '');
-            $procesoStringId = "Soldadura_PTA_{$nombreClaseLimpio}_{$otSeleccionadaId}";
-
-            $procesoPTA = SoldaduraPTA::query()->where('id_ot', $otSeleccionadaId)
-                ->where('id_proceso', $procesoStringId)
-                ->latest()
-                ->first();
+            $procesoPTA = $claseSeleccionada
+                ? SoldaduraPTA::findForClase($otSeleccionadaId, $claseSeleccionada)
+                : null;
 
             if ($procesoPTA) {
                 // n_piezas distintos con estado=2 para este proceso
