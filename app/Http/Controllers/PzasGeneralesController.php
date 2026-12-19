@@ -217,6 +217,14 @@ class PzasGeneralesController extends Controller
                 return [true, $pieces, $piecesData, $infoPieces, $selectedItems, $filtersData];
             }
 
+            if (request()->expectsJson() || request()->boolean('ajax')) {
+                return response()->json([
+                    'success' => true,
+                    'pieces' => $pieces,
+                    'infoPieces' => $infoPieces,
+                ]);
+            }
+
             return view('pieces_views.piecesReport.adminPieces', compact('pieces', 'piecesData', 'infoPieces', 'filtersData', 'selectedItems'));
         } else {
             if ($profile == 'quality') {
@@ -380,6 +388,13 @@ class PzasGeneralesController extends Controller
                 'trace' => $e->getTraceAsString(),
             ]);
 
+            if ($request->expectsJson() || $request->boolean('ajax')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'No se pudieron cargar las piezas para los filtros seleccionados.',
+                ], 500);
+            }
+
             $pieces = [];
             $piecesData = $request->all();
             $infoPieces = [];
@@ -430,10 +445,12 @@ class PzasGeneralesController extends Controller
 
             switch ($key) {
                 case 'workOrder':
-                    $workOrderId = explode(' - ', $value)[0];
+                    $workOrderId = trim(explode(' - ', (string) $value)[0]);
                     $workOrder = Orden_trabajo::query()->find($workOrderId);
-                    $molding = Moldura::query()->find($workOrder->id_moldura);
-                    $itemElegidos[$key] = $workOrder->id.' - '.($molding ? $molding->nombre : '?');
+                    if ($workOrder) {
+                        $molding = Moldura::query()->find($workOrder->id_moldura);
+                        $itemElegidos[$key] = $workOrder->id.' - '.($molding ? $molding->nombre : '?');
+                    }
                     $query->where('id_ot', '=', $workOrderId, 'and');
                     break;
                 case 'class':

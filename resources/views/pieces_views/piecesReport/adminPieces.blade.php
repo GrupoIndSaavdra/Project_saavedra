@@ -19,6 +19,9 @@
     window.iconSoldadorShadow = "{{ asset('images/Shadow_Icons/soldador-Shadow.png') }}";
     window.iconSoldadorView = "{{ asset('images/Color_Icons/Generales/soldador-view.png') }}";
     window.baseUrl = "{{ url('/') }}";
+    window.routes = Object.assign(window.routes || {}, {
+        searchPieces: @json(route('searchPieces')),
+    });
 </script>
 @section('background-body', 'background-image:url("' . asset('images/fondos/fondoLogin.jpg') . '")')
 <!--Body background Image-->
