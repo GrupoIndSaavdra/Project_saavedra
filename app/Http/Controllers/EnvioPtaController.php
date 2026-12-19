@@ -136,20 +136,13 @@ class EnvioPtaController extends Controller
             ->get()
             ->keyBy('pieza_id');
 
-        $nombreClaseLimpio = str_replace(' ', '_', $clase->nombre);
-        $procesoStringId = "Soldadura_PTA_{$nombreClaseLimpio}_{$otId}";
-
-        $procesoPTA = SoldaduraPTA::query()
-            ->where('id_ot', '=', $otId, 'and')
-            ->where('id_proceso', '=', $procesoStringId, 'and')
-            ->latest()
-            ->first();
+        $procesoPTA = SoldaduraPTA::findForClase($otId, $clase);
 
         $piezasGroup = $procesoPTA
             ? (new SoldaduraPTAController())->buildPiezasGroup($procesoPTA->id)
             : collect();
 
-        $esJuegoCompleto = in_array(strtoupper($clase->nombre), ['OBTURADOR', 'FONDO']);
+        $esJuegoCompleto = in_array(strtoupper($clase->getBaseType() ?: $clase->nombre), ['OBTURADOR', 'FONDO']);
         $fecha = now()->format('d-m-Y');
         $fechaHora = now()->format('d-m-Y_H-i-s');
 
