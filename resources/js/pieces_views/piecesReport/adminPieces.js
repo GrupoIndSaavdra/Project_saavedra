@@ -1113,7 +1113,14 @@ function setupCascadingFilters() {
     }
 
     function updateCascadingFilters() {
-        if (!window.pieces || window.pieces.length === 0) return;
+        if (!Array.isArray(window.pieces)) return;
+
+        if (typeof window.__needsServerSync === 'function' && window.__needsServerSync()) {
+            if (typeof window.__scheduleServerSync === 'function') {
+                window.__scheduleServerSync();
+            }
+            return;
+        }
 
         const currentOT = otSelect ? otSelect.value : "Todos";
         const currentClass = classSelect ? classSelect.value : "Todos";
@@ -1394,6 +1401,9 @@ function setupCascadingFilters() {
         }
     }
 
+    // Exponer para refresco tras recarga AJAX desde servidor
+    window.__refreshCascadingFilters = updateCascadingFilters;
+
     // Inicializar cascada con valores actuales
     updateCascadingFilters();
 
@@ -1621,6 +1631,183 @@ if (window.pieces && window.pieces.length > 0) {
     crearTabla(sortedData.mapped, null);
     applyAllFilters();
 }
+
+// ============================================
+// SINCRONIZACIÓN DINÁMICA CON SERVIDOR (EVITA CORTE DE 1,500 FILAS AL FILTRAR)
+// ============================================
+(function setupDynamicServerSync() {
+    const searchUrl = window.routes?.searchPieces;
+    if (!searchUrl) return;
+
+    const initialPieces = Array.isArray(window.pieces) ? [...window.pieces] : [];
+    const initialInfo = Array.isArray(window.infoPiezas) ? [...window.infoPiezas] : [];
+    const scopeCache = new Map();
+    scopeCache.set("__initial__", { pieces: initialPieces, infoPiezas: initialInfo });
+
+    let currentScopeKey = "__initial__";
+    let debounceTimer = null;
+    let activeAbortController = null;
+
+    function getServerScope() {
+        const readSel = (name) => {
+            const el = document.querySelector(`[name="${name}"]`);
+            return el && el.value ? el.value.trim() : "Todos";
+        };
+        const readDate = (name) => {
+            const el = document.querySelector(`[name="${name}"]`);
+            const v = el && el.value ? el.value.trim() : "";
+            return /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "";
+        };
+
+        const workOrder = readSel("workOrder");
+        if (workOrder && workOrder !== "Todos") {
+            const woId = workOrder.split(" - ")[0].trim();
+            return {
+                key: `wo:${woId}`,
+                payload: { workOrder, ajax: 1 },
+            };
+        }
+
+        const cls = readSel("class");
+        const proc = readSel("process");
+        const op = readSel("operator");
+        const dateFrom = readDate("dateFrom");
+        const dateTo = readDate("dateTo");
+
+        if (cls !== "Todos" || proc !== "Todos" || op !== "Todos" || dateFrom || dateTo) {
+            const payload = { ajax: 1 };
+            if (cls !== "Todos") payload.class = cls;
+            if (proc !== "Todos") payload.process = proc;
+            if (op !== "Todos") payload.operator = op;
+            if (dateFrom) payload.dateFrom = dateFrom;
+            if (dateTo) payload.dateTo = dateTo;
+            return {
+                key: `f:${cls}|${proc}|${op}|${dateFrom}|${dateTo}`,
+                payload,
+            };
+        }
+
+        return { key: "__initial__", payload: null };
+    }
+
+    function setTableSyncLoading(isLoading) {
+        const divTable = document.querySelector(".div-table");
+        if (divTable) {
+            divTable.style.opacity = isLoading ? "0.55" : "";
+            divTable.style.pointerEvents = isLoading ? "none" : "";
+        }
+        const totalLabel = document.querySelector(".total-records-found");
+        if (totalLabel && isLoading) {
+            const imgHtml = window.loading
+                ? `<img src="${window.loading}" alt="Cargando" style="width:18px;height:18px;vertical-align:middle;margin-right:8px;">`
+                : "";
+            totalLabel.innerHTML = `<div class="gis-unified-pagination" style="justify-content:center;padding:10px 16px;">${imgHtml}<span style="font-weight:600;color:#e2e8f0;">Cargando todas las piezas del filtro seleccionado...</span></div>`;
+        }
+    }
+
+    function applyServerDataset(scopeKey, entry) {
+        currentScopeKey = scopeKey;
+        window.pieces = Array.isArray(entry.pieces) ? entry.pieces : [];
+        window.infoPiezas = Array.isArray(entry.infoPiezas) ? entry.infoPiezas : [];
+
+        if (window.pieces.length > 0) {
+            const sorted = sortPiezasDatabaseOrder(window.pieces, window.infoPiezas);
+            crearTabla(sorted.mapped, null);
+        } else {
+            crearTabla([], []);
+        }
+
+        if (typeof window.__refreshCascadingFilters === "function") {
+            window.__refreshCascadingFilters();
+        }
+        applyAllFilters();
+        if (typeof window.updateClearButtonState === "function") {
+            window.updateClearButtonState();
+        }
+    }
+
+    async function runServerSync() {
+        const { key, payload } = getServerScope();
+        if (key === currentScopeKey) return;
+
+        if (scopeCache.has(key)) {
+            if (activeAbortController) {
+                activeAbortController.abort();
+                activeAbortController = null;
+            }
+            setTableSyncLoading(false);
+            applyServerDataset(key, scopeCache.get(key));
+            return;
+        }
+
+        if (activeAbortController) {
+            activeAbortController.abort();
+        }
+        activeAbortController = new AbortController();
+        const signal = activeAbortController.signal;
+
+        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute("content") || "";
+        setTableSyncLoading(true);
+
+        try {
+            const res = await fetch(searchUrl, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Accept: "application/json",
+                    "X-CSRF-TOKEN": csrfToken,
+                },
+                body: JSON.stringify(payload),
+                signal,
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (!data || data.success === false) {
+                throw new Error(data?.message || "Error al consultar piezas");
+            }
+
+            const entry = {
+                pieces: Array.isArray(data.pieces) ? data.pieces : [],
+                infoPiezas: Array.isArray(data.infoPieces) ? data.infoPieces : [],
+            };
+            scopeCache.set(key, entry);
+            if (!signal.aborted) {
+                applyServerDataset(key, entry);
+            }
+        } catch (err) {
+            if (err && err.name === "AbortError") return;
+            console.error("[syncPiecesServer] Error cargando piezas:", err);
+            if (typeof window.gisToast === "function") {
+                window.gisToast("No se pudieron cargar todas las piezas de este filtro.", "error");
+            }
+            applyAllFilters();
+        } finally {
+            if (!signal.aborted) {
+                setTableSyncLoading(false);
+            }
+        }
+    }
+
+    window.__needsServerSync = () => getServerScope().key !== currentScopeKey;
+    window.__scheduleServerSync = (immediate = false) => {
+        clearTimeout(debounceTimer);
+        if (immediate) {
+            runServerSync();
+            return;
+        }
+        debounceTimer = setTimeout(runServerSync, 35);
+    };
+
+    document.querySelectorAll('input[name="dateFrom"], input[name="dateTo"]').forEach((el) => {
+        el.addEventListener("change", () => window.__scheduleServerSync());
+    });
+
+    // Si la vista restauró filtros desde sessionStorage o servidor (ej. al volver de "Ver pieza"), cargar el dataset completo
+    if (window.__needsServerSync()) {
+        window.__scheduleServerSync(true);
+    }
+})();
+
 const pdf = document.getElementById("pdf");
 
 // ============================================
