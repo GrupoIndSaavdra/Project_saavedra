@@ -564,26 +564,38 @@ function insertButton_saveOrChoose(form, table) {
             // Mostrar tarjeta de estado para "No hay piezas por registrar / proceso anterior"
             if (!isEditMode) {
                 const isCompleted = window.arrayData && typeof window.arrayData["remainingPieces"] !== "undefined" && Number(window.arrayData["remainingPieces"]) <= 0;
+                const isInitialProcess = window.arrayData && window.arrayData["process"] === "Cepillado";
                 const noPiecesIconSrc = window.imgNoPiecesCustom || (window.baseUrl ? `${window.baseUrl.replace(/\/$/, '')}/images/Color_Icons/Generales/icono_sin_piezas.png` : "/images/Color_Icons/Generales/icono_sin_piezas.png");
                 const completedIconSrc = window.baseUrl ? `${window.baseUrl.replace(/\/$/, '')}/images/Color_Icons/Generales/ready.png` : "/images/Color_Icons/Generales/ready.png";
+
+                let bannerTitle = "NO HAY PIEZAS DEL PROCESO ANTERIOR O POR REGISTRAR";
+                let bannerDescription = "No hay piezas disponibles listas para procesar. Verifica si el proceso anterior ya completó y liberó las piezas correspondientes.";
+                let bannerAdvice = "Consulta el avance en Seguimiento de O.T. o notifica a tu Supervisor de Producción.";
+                let toastMessage = "No hay piezas disponibles del proceso anterior para registrar.";
+
+                if (isCompleted) {
+                    bannerTitle = "TODAS LAS PIEZAS HAN SIDO COMPLETADAS";
+                    bannerDescription = "Se ha completado el total de piezas programadas para este proceso en la orden actual.";
+                    bannerAdvice = "Si requieres procesar piezas adicionales, solicita una nueva meta al Supervisor de Producción.";
+                    toastMessage = "Meta de piezas alcanzada en esta orden.";
+                } else if (isInitialProcess) {
+                    bannerTitle = "PIEZAS RESTANTES EN PROCESO EN OTRA MÁQUINA";
+                    bannerDescription = "Las piezas restantes de este proceso están asignadas actualmente a otra máquina u operador.";
+                    bannerAdvice = "Espera a que se liberen o consulta el avance en Seguimiento de O.T. con tu Supervisor de Producción.";
+                    toastMessage = "Las piezas restantes están siendo procesadas en otra máquina.";
+                }
 
                 let banner = createStatusBanner({
                     type: isCompleted ? "completed" : "no-pieces",
                     icon: isCompleted ? completedIconSrc : noPiecesIconSrc,
-                    title: isCompleted 
-                        ? "TODAS LAS PIEZAS HAN SIDO COMPLETADAS" 
-                        : "NO HAY PIEZAS DEL PROCESO ANTERIOR O POR REGISTRAR",
-                    description: isCompleted
-                        ? "Se ha completado el total de piezas programadas para este proceso en la orden actual."
-                        : "No hay piezas disponibles listas para procesar. Verifica si el proceso anterior ya completó y liberó las piezas correspondientes.",
-                    advice: isCompleted
-                        ? "Si requieres procesar piezas adicionales, solicita una nueva meta al Supervisor de Producción."
-                        : "Consulta el avance en Seguimiento de O.T. o notifica a tu Supervisor de Producción."
+                    title: bannerTitle,
+                    description: bannerDescription,
+                    advice: bannerAdvice
                 });
                 form.appendChild(banner);
 
                 if (typeof window.gisToast === "function") {
-                    window.gisToast(isCompleted ? "Meta de piezas alcanzada en esta orden." : "No hay piezas disponibles del proceso anterior para registrar.", "info");
+                    window.gisToast(toastMessage, "info");
                 }
             }
         }
