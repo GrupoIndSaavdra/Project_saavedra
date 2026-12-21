@@ -75,6 +75,7 @@ return [
     */
     'local_url' => env('SYNC_LOCAL_URL', 'http://192.168.1.81/Project_saavedra/public'),
     'authority_mode' => env('SYNC_AUTHORITY_MODE', 'cloud_primary'),
+    'push_online_deletions' => (bool) env('SYNC_PUSH_ONLINE_DELETIONS', true),
     'failover_enabled' => (bool) env('SYNC_FAILOVER_ENABLED', true),
     'failover_timeout_ms' => (int) env('SYNC_FAILOVER_TIMEOUT_MS', 2500),
     'operator_local_redirect' => (bool) env('SYNC_OPERATOR_LOCAL_REDIRECT', true),
@@ -118,7 +119,8 @@ return [
     'batch_size' => (int) env('SYNC_BATCH_SIZE', 40),
     'pull_batch_size' => (int) env('SYNC_PULL_BATCH_SIZE', 500),
     'timeout' => (int) env('SYNC_TIMEOUT', 90),
-    'ping_timeout' => (int) env('SYNC_PING_TIMEOUT', 4),
+    'ping_timeout' => (int) env('SYNC_PING_TIMEOUT', 12),
+    'ping_retries' => (int) env('SYNC_PING_RETRIES', 1),
     'ssl_verify' => (bool) env('SYNC_SSL_VERIFY', false),
 
     /*
