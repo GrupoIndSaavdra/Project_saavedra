@@ -240,7 +240,7 @@ class SyncController extends Controller
     }
 
     /**
-     * Recibe y aplica bajas locales ocurridas EXCLUSIVAMENTE durante una ventana offline de planta.
+     * Recibe y aplica bajas locales (tanto de ventana offline como de operación en planta online).
      */
     public function pushDeletions(Request $request): JsonResponse
     {
@@ -274,6 +274,7 @@ class SyncController extends Controller
                     $table = (string) ($item['table_name'] ?? $item['table'] ?? '');
                     $recordId = (string) ($item['record_id'] ?? '');
                     $deletedAt = isset($item['deleted_at']) ? (string) $item['deleted_at'] : null;
+                    $duringOffline = !empty($item['during_offline']) ? 1 : 0;
 
                     if ($table === '' || $recordId === '' || !$this->isTableAllowed($table)) {
                         continue;
@@ -312,7 +313,7 @@ class SyncController extends Controller
                                 'table_name' => $table,
                                 'record_id' => $recordId,
                                 'source_node' => 'local',
-                                'during_offline' => 1,
+                                'during_offline' => $duringOffline,
                                 'synced_to_cloud_at' => now(),
                                 'deleted_by' => null,
                                 'deleted_at' => $deletedAt ?: now(),
@@ -327,7 +328,7 @@ class SyncController extends Controller
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');
             DB::commit();
 
-            $this->logSync("[CPANEL-PUSH-DELETIONS] Aplicadas {$applied} bajas offline (omitidas por más recientes en cloud: {$skippedNewer}) desde IP: {$request->ip()}");
+            $this->logSync("[CPANEL-PUSH-DELETIONS] Aplicadas {$applied} bajas locales (omitidas por más recientes en cloud: {$skippedNewer}) desde IP: {$request->ip()}");
 
             return response()->json([
                 'success' => true,
@@ -765,6 +766,8 @@ class SyncController extends Controller
         $primaryKey = $meta['primary_key'] ?? $this->getPrimaryKey($table);
         $validColumns = $meta['columns'] ?? array_flip(Schema::getColumnListing($table));
         $hasUpdatedAt = (bool) ($meta['has_updated_at'] ?? isset($validColumns['updated_at']));
+        $hasCreatedAt = (bool) ($meta['has_created_at'] ?? isset($validColumns['created_at']));
+        $returnSnapshotHash = $request->boolean('return_snapshot_hash', false);
 
         DB::beginTransaction();
         try {
@@ -846,6 +849,7 @@ class SyncController extends Controller
             }
 
             $processed = 0;
+            $failedIds = [];
             // Procesamiento en micro-lotes de 100 con upsert de alta velocidad y fallback seguro
             foreach (array_chunk($filteredRecords, 100) as $chunk) {
                 $chunkHandled = false;
@@ -900,9 +904,15 @@ class SyncController extends Controller
                                     }
                                     $processed++;
                                 } catch (\Throwable $retryEx) {
+                                    if (isset($cleanRow[$primaryKey])) {
+                                        $failedIds[] = $cleanRow[$primaryKey];
+                                    }
                                     $this->logSync("[PUSH-SKIP] Registro omitido en '{$table}': " . $retryEx->getMessage(), 'warning');
                                 }
                             } else {
+                                if (isset($cleanRow[$primaryKey])) {
+                                    $failedIds[] = $cleanRow[$primaryKey];
+                                }
                                 $this->logSync("[PUSH-SKIP] Registro omitido en '{$table}': " . $rowEx->getMessage(), 'warning');
                             }
                         }
@@ -913,10 +923,21 @@ class SyncController extends Controller
             DB::statement('SET FOREIGN_KEY_CHECKS=1;');
             DB::commit();
 
+            $snapshotHash = null;
+            if ($returnSnapshotHash && !$hasUpdatedAt && !$hasCreatedAt) {
+                try {
+                    if (DB::table($table)->count() <= 3000) {
+                        $snapshotHash = $this->computeSnapshotHash($table, $primaryKey);
+                    }
+                } catch (\Throwable $hashEx) {
+                }
+            }
+
             $this->logSync(
                 "[CPANEL-PUSH] Tabla '{$table}': procesados={$processed}"
                 . (!empty($rejectedDeletedIds) ? (' rechazados_eliminados=' . count($rejectedDeletedIds)) : '')
                 . (!empty($skippedStaleIds) ? (' omitidos_viejos=' . count($skippedStaleIds)) : '')
+                . (!empty($failedIds) ? (' fallidos=' . count($failedIds)) : '')
                 . " desde IP: {$request->ip()}"
             );
 
@@ -926,6 +947,9 @@ class SyncController extends Controller
                 'processed' => $processed,
                 'rejected_deleted_ids' => array_values(array_unique($rejectedDeletedIds)),
                 'skipped_stale_ids' => array_values(array_unique($skippedStaleIds)),
+                'failed_count' => count($failedIds),
+                'failed_ids' => array_values(array_unique($failedIds)),
+                'snapshot_hash' => $snapshotHash,
             ]);
         } catch (\Throwable $e) {
             try {
