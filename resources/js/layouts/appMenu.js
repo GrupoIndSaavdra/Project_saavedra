@@ -23,6 +23,7 @@ const MENU_SEARCH_KEYWORDS = {
     "dibujos.manage": "dibujos planos maquinados pdf ingenieria especificaciones",
     "programas.manage": "programas cnc codigo g maquinado archivos control numerico",
     "manuales.manage": "manuales procesos procedimientos documentos pdf capacitacion",
+    "formatos.index": "formatos imprimir pdf plantillas requisicion interna vale consumo f-alt-rei 4alm-02 documentos almacen administracion",
     showPiecesReport_view: "reporte piezas produccion avance historial completadas resumen",
     productionData: "productividad datos estadisticas graficas eficiencia operadores tiempos metas",
     "operatorReports.index": "modificacion reportes operadores metas editar corregir reasignar eliminar contingencia fechas auditoria extemporaneos",
@@ -883,6 +884,7 @@ function getRoutes(profile) {
                 ["dibujos.manage", "Dibujos de Maquinados"],
                 ["programas.manage", "Programas CNC"],
                 ["manuales.manage", "Manuales de Procesos"],
+                ["formatos.index", "Formatos"],
             ],
         },
         {
@@ -1085,6 +1087,7 @@ function getRoutes(profile) {
                     title: null,
                     routes: [
                         ["materiales.index", "Catálogo de Materiales"],
+                        ["formatos.index", "Formatos"],
                         ["systemLogsReport", "Logs de Producción"],
                         ["herramientas.tecamac.index", "Herramientas Planta Tecámac"],
                     ],

@@ -164,6 +164,10 @@ export default defineConfig({
                 'resources/css/materiales_views/materiales.css',
                 'resources/js/materiales_views/materiales.js',
 
+                // Módulo de Formatos Imprimibles (Master / Administración / Sistemas)
+                'resources/css/formatos_views/formatos.css',
+                'resources/js/formatos_views/formatos.js',
+
                 // Catálogo de Clases y Procesos (Master / Sistemas)
                 'resources/css/catalogo_views/clases_procesos.css',
                 'resources/js/catalogo_views/clases_procesos.js',
