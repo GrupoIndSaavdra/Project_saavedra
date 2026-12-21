@@ -208,6 +208,7 @@
         'calidad.inspeccion_visual.index': @json(route('calidad.inspeccion_visual.index')),
         'calidad.inspeccion_dimensional.index': @json(route('calidad.inspeccion_dimensional.index')),
         'materiales.index': @json(route('materiales.index')),
+        'formatos.index': @json(route('formatos.index')),
         'catalogo.clases_procesos.index': @json(route('catalogo.clases_procesos.index')),
         systemLogsReport: @json(route('systemLogsReport')),
         adminLogsReport: @json(route('systemLogsReport', ['admin_only' => 1]))

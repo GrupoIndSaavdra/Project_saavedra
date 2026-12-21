@@ -36,6 +36,7 @@ use App\Http\Controllers\InspeccionVisualController;
 use App\Http\Controllers\InspeccionDimensionalController;
 use App\Http\Controllers\MaterialController;
 use App\Http\Controllers\CatalogoClasesProcesosController;
+use App\Http\Controllers\FormatoController;
 /*
 |--------------------------------------------------------------------------
 | Web Routes
@@ -963,6 +964,24 @@ Route::middleware(['auth', 'perfil:1,2,7,10'])
         Route::put('/{id}', 'update')->whereNumber('id')->name('update');
         Route::patch('/{id}/toggle', 'toggleStatus')->whereNumber('id')->name('toggle');
         Route::get('/{id}/composicion', 'verComposicion')->whereNumber('id')->name('composicion');
+    });
+
+/* ===========================
+   Módulo de Formatos Imprimibles
+   Acceso exclusivo: Master (1), Administrador (2) y Sistemas (10 / 0).
+=========================== */
+Route::middleware(['auth', 'perfil:1,2,10'])
+    ->prefix('formatos')
+    ->name('formatos.')
+    ->controller(FormatoController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::post('/{id}', 'update')->whereNumber('id')->name('update');
+        Route::patch('/{id}/toggle', 'toggleStatus')->whereNumber('id')->name('toggle');
+        Route::delete('/{id}', 'destroy')->whereNumber('id')->name('destroy');
+        Route::get('/{id}/pdf', 'serve')->whereNumber('id')->name('pdf');
+        Route::post('/{id}/generar', 'generateFilled')->whereNumber('id')->name('generar');
     });
 
 /* ===========================
