@@ -1,0 +1,1175 @@
+/* =============================================================================
+   FORMATOS.CSS — Módulo de Formatos Imprimibles
+   Reutiliza Design System GIS (global.css, filters.css, tables.css)
+   ============================================================================= */
+
+.fmt-wrapper {
+    width: 96%;
+    max-width: none;
+    margin: 20px auto 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 1.15rem;
+}
+
+body.fmt-modal-open .fmt-wrapper,
+body.fmt-modal-open .fmt-wrapper * {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    animation-play-state: paused !important;
+}
+
+/* ── Encabezado (Panel azul degradado GIS) ───────────────────────────────── */
+.glass-panel.fmt-header-panel,
+.fmt-header-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    padding: 1.35rem 1.8rem;
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    contain: layout style;
+}
+
+.fmt-title-row {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.fmt-header-icon {
+    width: 56px;
+    height: 56px;
+    padding: 7px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.fmt-header-panel h1 {
+    font-size: 1.55rem;
+    font-weight: 800;
+    color: var(--gis-white);
+    margin: 0 0 0.2rem;
+    line-height: 1.2;
+}
+
+.fmt-subtitle {
+    font-size: 0.9rem;
+    color: rgba(255, 255, 255, 0.86);
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.fmt-access-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(147, 197, 253, 0.45);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.35px;
+}
+
+.fmt-alert-missing {
+    border-left: 6px solid var(--gis-red);
+    color: var(--gis-red);
+    font-size: 0.92rem;
+    padding: 1rem 1.4rem;
+}
+
+/* ── Barra de Filtros GIS ────────────────────────────────────────────────── */
+.filters-bar.fmt-filters-bar,
+.fmt-filters-bar {
+    margin-bottom: 0;
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    contain: layout style;
+}
+
+.fmt-filters-bar .filter-group label {
+    color: var(--gis-white) !important;
+}
+
+.fmt-search-group {
+    flex: 1 1 260px;
+}
+
+.fmt-search-group .filter-input {
+    width: 100%;
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    background: var(--gis-white);
+    color: var(--gis-gray);
+}
+
+.fmt-filters-bar .filter-select {
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    background: var(--gis-white);
+    color: var(--gis-gray);
+    min-width: 155px;
+}
+
+.fmt-filters-bar .filter-input:focus,
+.fmt-filters-bar .filter-select:focus {
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+}
+
+.fmt-filters-bar #btn-limpiar-filtros {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    color: var(--gis-white);
+    box-shadow: 0 4px 10px rgba(0, 10, 25, 0.25);
+}
+
+.fmt-filters-bar #btn-limpiar-filtros:hover {
+    background: rgba(255, 255, 255, 0.26);
+    border-color: #93c5fd;
+}
+
+.fmt-btn-compact {
+    padding: 8px 18px;
+    font-size: 0.85rem;
+}
+
+/* ── Catálogo y Tarjetas de Formatos ─────────────────────────────────────── */
+.fmt-catalog-panel {
+    padding: 0;
+    overflow: hidden;
+}
+
+.fmt-header-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+.fmt-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+    gap: 1.15rem;
+    padding: 1.35rem 1.5rem 1.6rem;
+}
+
+.fmt-card {
+    background: rgba(255, 255, 255, 0.96);
+    border: 1.5px solid rgba(3, 57, 102, 0.14);
+    border-radius: 16px;
+    padding: 1.15rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+    box-shadow: 0 8px 20px rgba(3, 57, 102, 0.08);
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.fmt-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px rgba(3, 57, 102, 0.14);
+    border-color: rgba(3, 57, 102, 0.32);
+}
+
+.fmt-card.is-inactive {
+    opacity: 0.76;
+    background: rgba(246, 248, 250, 0.95);
+    border-style: dashed;
+}
+
+.fmt-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.fmt-card-badges {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.fmt-code-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--gis-blue);
+    color: #ffffff;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.4px;
+}
+
+.fmt-cat-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #e8f1fb;
+    color: var(--gis-blue);
+    border: 1px solid rgba(3, 57, 102, 0.2);
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.fmt-type-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.71rem;
+    font-weight: 700;
+}
+
+.fmt-type-chip.is-template {
+    background: #e6f7ea;
+    color: #086b04;
+    border: 1px solid rgba(10, 133, 4, 0.28);
+}
+
+.fmt-type-chip.is-file {
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid #cbd5e1;
+}
+
+.fmt-status-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+
+.fmt-status-chip.inactive {
+    background: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #fca5a5;
+}
+
+.fmt-card-title {
+    margin: 0;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: var(--gis-blue);
+    line-height: 1.3;
+}
+
+.fmt-card-desc {
+    margin: 0;
+    font-size: 0.83rem;
+    color: #4b5563;
+    line-height: 1.45;
+}
+
+/* Resumen de campos editables dentro de la tarjeta */
+.fmt-fields-summary {
+    background: #f4f8fc;
+    border: 1px solid rgba(3, 57, 102, 0.14);
+    border-radius: 10px;
+    padding: 0.65rem 0.8rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.45rem 0.75rem;
+}
+
+.fmt-field-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+.fmt-field-pill-label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.25px;
+}
+
+.fmt-field-pill-value {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fmt-field-pill-value.is-empty {
+    font-weight: 500;
+    font-style: italic;
+    color: #94a3b8;
+}
+
+.fmt-file-pill {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.55rem 0.75rem;
+    font-size: 0.8rem;
+    color: #334155;
+}
+
+.fmt-file-pill img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.fmt-file-pill-name {
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fmt-file-pill-size {
+    font-size: 0.73rem;
+    color: #64748b;
+}
+
+.fmt-card-meta-foot {
+    font-size: 0.74rem;
+    color: #6b7280;
+    margin-top: auto;
+    padding-top: 0.25rem;
+    border-top: 1px solid rgba(3, 57, 102, 0.08);
+}
+
+.fmt-card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.fmt-card-actions-primary {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.fmt-card-actions-secondary {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.fmt-action-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.38rem;
+    padding: 7px 13px;
+    font-size: 0.8rem;
+    border-radius: 10px;
+}
+
+.fmt-action-btn img {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+}
+
+.fmt-icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    border: 1px solid rgba(3, 57, 102, 0.18);
+    background: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+    padding: 0;
+}
+
+.fmt-icon-btn:hover {
+    background: #eef5fc;
+    border-color: var(--gis-blue);
+    transform: translateY(-1px);
+}
+
+.fmt-icon-btn.is-danger:hover {
+    background: #fef2f2;
+    border-color: var(--gis-red);
+}
+
+.fmt-icon-btn img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+}
+
+.fmt-empty-state {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.7rem;
+    padding: 3rem 1.5rem;
+    text-align: center;
+    color: #64748b;
+    font-size: 0.94rem;
+}
+
+.fmt-empty-state img {
+    width: 64px;
+    height: 64px;
+    opacity: 0.85;
+}
+
+/* ── Modales (Alta/Edición y Visor PDF) ──────────────────────────────────── */
+.fmt-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9500;
+    background: rgba(3, 25, 48, 0.62);
+    backdrop-filter: blur(4px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.fmt-modal-overlay[hidden] {
+    display: none !important;
+}
+
+.fmt-modal-card {
+    background: #ffffff;
+    border-radius: 18px;
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 15, 35, 0.35);
+    border: 1.5px solid rgba(3, 57, 102, 0.22);
+}
+
+.fmt-modal-header {
+    background: var(--glass-bg-blue);
+    color: #ffffff;
+    padding: 1rem 1.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+}
+
+.fmt-modal-header h2 {
+    margin: 0;
+    font-size: 1.12rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.fmt-modal-close {
+    width: 36px;
+    height: 36px;
+    border-radius: 0;
+    border: none;
+    background: transparent;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: transform 0.16s ease, opacity 0.16s ease;
+    flex-shrink: 0;
+}
+
+.fmt-modal-close:hover {
+    background: transparent;
+    transform: scale(1.1);
+    opacity: 0.9;
+}
+
+.fmt-modal-close img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    display: block;
+}
+
+#fmt-form {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.fmt-modal-body {
+    flex: 1;
+    min-height: 0;
+    padding: 1.25rem 1.4rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.95rem;
+}
+
+.fmt-modal-footer {
+    padding: 0.95rem 1.4rem;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+/* Sección de campos editables dinámicos */
+.fmt-dynamic-fields-box {
+    background: #f0f7ff;
+    border: 1.5px solid rgba(3, 57, 102, 0.22);
+    border-radius: 14px;
+    padding: 1rem 1.1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.fmt-section-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.fmt-section-badge {
+    align-self: flex-start;
+    background: var(--gis-green);
+    color: #ffffff;
+    font-size: 0.68rem;
+    font-weight: 700;
+    padding: 2px 9px;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.35px;
+}
+
+.fmt-section-head h3 {
+    margin: 0;
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--gis-blue);
+}
+
+.fmt-section-head p {
+    margin: 0;
+    font-size: 0.78rem;
+    color: #475569;
+}
+
+.fmt-dynamic-fields-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+/* Inputs del formulario */
+.fmt-form-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.fmt-form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+}
+
+.fmt-form-group label {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--gis-blue);
+}
+
+.fmt-required {
+    color: var(--gis-red);
+}
+
+.fmt-optional-tag {
+    font-weight: 500;
+    font-size: 0.74rem;
+    color: #64748b;
+}
+
+.fmt-form-group input,
+.fmt-form-group select,
+.fmt-form-group textarea {
+    width: 100%;
+    padding: 0.58rem 0.75rem;
+    border-radius: 10px;
+    border: 1.5px solid #cbd5e1;
+    font-size: 0.88rem;
+    color: #0f172a;
+    background: #ffffff;
+    font-family: inherit;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.fmt-form-group input:focus,
+.fmt-form-group select:focus,
+.fmt-form-group textarea:focus {
+    outline: none;
+    border-color: var(--gis-blue);
+    box-shadow: 0 0 0 3px rgba(3, 57, 102, 0.15);
+}
+
+/* Archivo actual + Dropzone */
+.fmt-current-file-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-radius: 10px;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    margin-bottom: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.fmt-current-file-info {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+}
+
+.fmt-file-mini-icon {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.fmt-current-file-name {
+    display: block;
+    font-size: 0.83rem;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.fmt-current-file-meta {
+    display: block;
+    font-size: 0.73rem;
+    color: #64748b;
+}
+
+.fmt-current-file-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.fmt-mini-btn {
+    padding: 5px 12px;
+    font-size: 0.78rem;
+    border-radius: 8px;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fmt-dropzone {
+    border: 2px dashed rgba(3, 57, 102, 0.35);
+    border-radius: 12px;
+    background: #f8fbff;
+    padding: 1.15rem 1rem;
+    text-align: center;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.35rem;
+    transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.fmt-dropzone:hover,
+.fmt-dropzone.is-dragover {
+    border-color: var(--gis-green);
+    background: #f0fdf4;
+}
+
+.fmt-dropzone.has-file {
+    border-color: var(--gis-green);
+    border-style: solid;
+    background: #ecfdf5;
+}
+
+.fmt-dropzone-icon {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+}
+
+.fmt-dropzone-text {
+    margin: 0;
+    font-size: 0.85rem;
+    color: #1e293b;
+}
+
+.fmt-dropzone-sub {
+    font-size: 0.75rem;
+    color: #64748b;
+}
+
+.fmt-dropzone-clear {
+    margin-top: 0.25rem;
+    background: none;
+    border: none;
+    color: var(--gis-red);
+    font-size: 0.76rem;
+    font-weight: 700;
+    cursor: pointer;
+    text-decoration: underline;
+}
+
+/* Modal Visor de PDF */
+.fmt-preview-card {
+    background: #ffffff;
+    border-radius: 18px;
+    width: 94vw;
+    max-width: 1180px;
+    height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 15, 35, 0.42);
+    border: 1.5px solid rgba(3, 57, 102, 0.25);
+}
+
+.fmt-preview-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.fmt-preview-title-wrap h2 {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.fmt-preview-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.fmt-btn-outline-light {
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1px solid rgba(255, 255, 255, 0.45) !important;
+    color: #ffffff !important;
+}
+
+.fmt-preview-body {
+    position: relative;
+    flex: 1;
+    background: #1e293b;
+}
+
+.fmt-preview-body iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+    display: block;
+}
+
+.fmt-preview-loader {
+    position: absolute;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.85);
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.7rem;
+    z-index: 2;
+    font-size: 0.9rem;
+}
+
+.fmt-preview-loader[hidden] {
+    display: none !important;
+}
+
+.fmt-preview-loader img {
+    width: 48px;
+    height: 48px;
+}
+
+/* Iframe oculto de impresión directa */
+.fmt-print-iframe {
+    position: fixed;
+    width: 0;
+    height: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Loading global del módulo */
+.fmt-loading-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9900;
+    background: rgba(3, 25, 48, 0.52);
+    backdrop-filter: blur(3px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fmt-loading-overlay[hidden] {
+    display: none !important;
+}
+
+.fmt-loading-box {
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 1.25rem 1.8rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.65rem;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.25);
+    color: var(--gis-blue);
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.fmt-loading-box img {
+    width: 48px;
+    height: 48px;
+}
+
+/* ── Modal Llenar / Generar Formato ──────────────────────────────────────── */
+.fmt-fill-card {
+    background: #ffffff;
+    border-radius: 18px;
+    width: 96vw;
+    max-width: 1180px;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0, 15, 35, 0.42);
+    border: 1.5px solid rgba(3, 57, 102, 0.24);
+}
+
+.fmt-fill-body {
+    padding: 1.15rem 1.35rem;
+    overflow-y: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    flex: 1;
+}
+
+.fmt-fill-header-bar {
+    background: #f0f7ff;
+    border: 1px solid rgba(3, 57, 102, 0.2);
+    border-radius: 12px;
+    padding: 0.7rem 0.95rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    flex-wrap: wrap;
+}
+
+.fmt-fill-header-chips {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+.fmt-fill-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    background: #ffffff;
+    border: 1px solid rgba(3, 57, 102, 0.16);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 0.76rem;
+    color: #334155;
+}
+
+.fmt-fill-meta-chip strong {
+    color: var(--gis-blue);
+}
+
+.fmt-fill-toolbar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.85rem;
+    flex-wrap: wrap;
+}
+
+.fmt-fill-toolbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.fmt-fill-table-wrap {
+    width: 100%;
+    overflow-x: auto;
+    border: 1.5px solid rgba(3, 57, 102, 0.18);
+    border-radius: 12px;
+    background: #ffffff;
+}
+
+.fmt-fill-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 920px;
+}
+
+.fmt-fill-table.is-vale {
+    min-width: 720px;
+}
+
+.fmt-fill-table th {
+    background: #e8f1fb;
+    color: var(--gis-blue);
+    font-size: 0.74rem;
+    font-weight: 800;
+    text-align: center;
+    padding: 0.55rem 0.45rem;
+    border-bottom: 1.5px solid rgba(3, 57, 102, 0.2);
+    white-space: nowrap;
+}
+
+.fmt-fill-table td {
+    padding: 0.35rem 0.35rem;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: middle;
+}
+
+.fmt-fill-table tr:last-child td {
+    border-bottom: none;
+}
+
+.fmt-fill-row-num {
+    text-align: center;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: #64748b;
+    width: 32px;
+}
+
+.fmt-fill-table input,
+.fmt-fill-table select {
+    width: 100%;
+    padding: 0.42rem 0.5rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    font-size: 0.8rem;
+    color: #0f172a;
+    background: #ffffff;
+    font-family: inherit;
+}
+
+.fmt-fill-table input:focus,
+.fmt-fill-table select:focus {
+    outline: none;
+    border-color: var(--gis-blue);
+    box-shadow: 0 0 0 2px rgba(3, 57, 102, 0.14);
+}
+
+.fmt-row-del-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 1px solid #fecaca;
+    background: #fef2f2;
+    color: var(--gis-red);
+    font-weight: 800;
+    font-size: 0.85rem;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.fmt-row-del-btn:hover {
+    background: var(--gis-red);
+    color: #ffffff;
+}
+
+/* Pestañas de 4 Vales de Consumo */
+.fmt-vale-tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-bottom: 0.65rem;
+    border-bottom: 1.5px solid #e2e8f0;
+}
+
+.fmt-vale-tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+}
+
+.fmt-vale-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.48rem 0.95rem;
+    border-radius: 10px;
+    border: 1.5px solid rgba(3, 57, 102, 0.22);
+    background: #f8fafc;
+    color: var(--gis-blue);
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+}
+
+.fmt-vale-tab:hover {
+    background: #e8f1fb;
+}
+
+.fmt-vale-tab.is-active {
+    background: var(--gis-blue);
+    color: #ffffff;
+    border-color: var(--gis-blue);
+    box-shadow: 0 4px 10px rgba(3, 57, 102, 0.22);
+}
+
+.fmt-vale-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #cbd5e1;
+}
+
+.fmt-vale-tab.has-data .fmt-vale-dot {
+    background: #22c55e;
+}
+
+.fmt-vale-grid-header {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.7rem;
+}
+
+.fmt-vale-areas-row {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    flex-wrap: wrap;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 0.65rem 0.95rem;
+}
+
+.fmt-vale-area-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: #1e293b;
+    cursor: pointer;
+}
+
+.fmt-vale-area-check input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--gis-blue);
+    cursor: pointer;
+}
+
+.fmt-vale-signs-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.85rem;
+}
+
+.fmt-fill-footer {
+    justify-content: space-between;
+}
+
+.fmt-fill-footer-right {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+}
+
+@media (max-width: 768px) {
+    .fmt-cards-grid {
+        grid-template-columns: 1fr;
+        padding: 1rem;
+    }
+
+    .fmt-form-row,
+    .fmt-dynamic-fields-grid,
+    .fmt-fields-summary,
+    .fmt-vale-grid-header,
+    .fmt-vale-signs-row {
+        grid-template-columns: 1fr;
+    }
+
+    .fmt-preview-card,
+    .fmt-fill-card {
+        width: 98vw;
+        height: 92vh;
+        max-height: 92vh;
+    }
+}
