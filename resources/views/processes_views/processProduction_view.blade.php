@@ -13,6 +13,16 @@
     @include('processes_views.partials.header_actions')
 @endsection
 
+{{-- TEMPORAL: Nombre del operador resaltado junto al título en cabecera --}}
+@section('header-center')
+    <div class="header-center-group">
+        <span class="text-header">GRUPO INDUSTRIAL SAAVEDRA</span>
+        <span class="header-operator-highlight">
+            Operador: {{ mb_strtoupper(trim((auth()->user()->a_paterno ?? '') . ' ' . (auth()->user()->a_materno ?? '') . ' ' . (auth()->user()->nombre ?? '')), 'UTF-8') }}
+        </span>
+    </div>
+@endsection
+
 @section('content')
     <div class="container-meta">
         {{-- Barra de Resumen en Modo Foco (Visible cuando se pliegan los datos para ampliar la tabla) --}}
