@@ -671,30 +671,79 @@ class ProcessProductionController extends Controller
                 }
             }
 
-            // 2. Verificar de forma atómica si hay una mitad libre (estado = 0) disponible para cualquier máquina
+            // 2. Verificar de forma atómica si hay una mitad libre (estado = 0) o huérfana (estado = 1 sin máquina activa) disponible
             $claimedUnoccupied = DB::transaction(function () use ($modelProcess, $modelPieces, $process, $class, $processName, $meta) {
                 // Serializar reservas de piezas sobre este proceso específico (OT + Clase)
                 $modelProcess::query()->where('id', '=', $process->id, 'and')->lockForUpdate()->first();
 
-                $unoccupiedPiece = $modelPieces::query()
+                $candidatePieces = $modelPieces::query()
                     ->where('id_proceso', '=', $process->id, 'and')
-                    ->where('estado', '=', 0, 'and')
+                    ->whereIn('estado', [0, 1], 'and', false)
+                    ->orderBy('estado', 'asc')
                     ->lockForUpdate()
                     ->get();
 
-                foreach ($unoccupiedPiece as $uPiece) {
-                    if ($this->verifiedRejectedPiece($uPiece, $class, $processName)) {
-                        $metaPiece = $uPiece->id_meta ? Metas::query()->find($uPiece->id_meta) : null;
-                        $isSameMachine = $metaPiece && ($metaPiece->maquina == $meta->maquina);
-                        $isOrphan = !$metaPiece || !Maquinas::query()->where('id_meta', '=', $metaPiece->id, 'and')->exists();
+                $activeMachineMetaIds = Maquinas::query()->pluck('id_meta')->filter()->toArray();
 
-                        if ($isSameMachine || $isOrphan) {
-                            // Marcar la pieza como ocupada de forma exclusiva para la meta actual
-                            $uPiece->estado = 1;
-                            $uPiece->id_meta = $meta->id;
-                            $uPiece->save();
+                foreach ($candidatePieces as $uPiece) {
+                    if (!$this->verifiedRejectedPiece($uPiece, $class, $processName)) {
+                        continue;
+                    }
 
-                            return $uPiece;
+                    $metaPiece = $uPiece->id_meta ? Metas::query()->find($uPiece->id_meta) : null;
+                    $isSameMachine = $metaPiece && ($metaPiece->maquina == $meta->maquina);
+                    $isOrphan = !$metaPiece || !in_array($metaPiece->id, $activeMachineMetaIds);
+
+                    if ((int) $uPiece->estado === 0 && ($isSameMachine || $isOrphan)) {
+                        // Marcar la pieza como ocupada de forma exclusiva para la meta actual
+                        $uPiece->estado = 1;
+                        $uPiece->id_meta = $meta->id;
+                        $uPiece->save();
+
+                        return $uPiece;
+                    }
+
+                    // Recuperar mitades huérfanas en estado 1 cuya máquina ya fue liberada (fuera de ventana de gracia)
+                    $isOlderThanGraceWindow = !$uPiece->created_at || $uPiece->created_at->lt(now()->subSeconds(10));
+                    if ((int) $uPiece->estado === 1 && $isOrphan && $isOlderThanGraceWindow) {
+                        $uPiece->estado = 1;
+                        $uPiece->id_meta = $meta->id;
+                        $uPiece->save();
+
+                        return $uPiece;
+                    }
+                }
+
+                // 2b. Auto-recuperación: si en un proceso por mitades (ej. Cepillado) un juego tiene 1 mitad terminada (estado=2)
+                // y su pareja fue eliminada previamente, recrear la mitad faltante para no bloquear el juego ni el siguiente proceso
+                if (!$this->isWholeGameProcess((string) $processName, $class)) {
+                    $allInProcess = $modelPieces::query()
+                        ->where('id_proceso', '=', $process->id, 'and')
+                        ->lockForUpdate()
+                        ->get()
+                        ->groupBy('n_juego');
+
+                    foreach ($allInProcess as $nJuego => $rowsInGame) {
+                        if ($rowsInGame->count() === 1) {
+                            $existingHalf = $rowsInGame->first();
+                            if ((int) $existingHalf->estado === 2 && !empty($existingHalf->n_pieza)) {
+                                $noAssembly = substr((string) $nJuego, 0, -1);
+                                $existingLetter = strtoupper(substr((string) $existingHalf->n_pieza, -1));
+                                $missingLetter = $existingLetter === 'M' ? 'H' : ($existingLetter === 'H' ? 'M' : null);
+
+                                if ($missingLetter !== null && $noAssembly !== '') {
+                                    $newPiece = new $modelPieces();
+                                    $newPiece->id_pza = $noAssembly . $missingLetter . $process->id;
+                                    $newPiece->id_meta = $meta->id;
+                                    $newPiece->id_proceso = $process->id;
+                                    $newPiece->estado = 1;
+                                    $newPiece->n_pieza = $noAssembly . $missingLetter;
+                                    $newPiece->n_juego = $nJuego;
+                                    $newPiece->save();
+
+                                    return $newPiece;
+                                }
+                            }
                         }
                     }
                 }
@@ -3294,6 +3343,14 @@ class ProcessProductionController extends Controller
         //Obtener las piezas ocupadas en el proceso correspondiente
         $occupiedPieces = $modelPiecesProcess::query()->where('id_proceso', '=', $processDB->id, 'and')->whereIn('estado', [1, 2], 'and', false)->get();
 
+        // Juegos que ya tienen al menos una mitad maquinada (estado = 2)
+        $gamesWithFinishedHalf = [];
+        foreach ($machinedPiecesInProcess as $finishedPiece) {
+            if (!empty($finishedPiece->n_juego)) {
+                $gamesWithFinishedHalf[$finishedPiece->n_juego] = true;
+            }
+        }
+
         //Insertar los juegos ocupados en un array
         $occupiedAssemblies = [];
         foreach ($occupiedPieces as $piece) {
@@ -3302,7 +3359,16 @@ class ProcessProductionController extends Controller
                 // Evitar eliminar reservas creadas hace segundos por otra transacción concurrente en curso
                 $isOlderThanGraceWindow = !$piece->created_at || $piece->created_at->lt(now()->subSeconds(10));
 
-                // En procesos iniciales (ej. Cepillado) sin mediciones capturadas, eliminar el registro fantasma para liberar el juego
+                // Si la otra mitad del mismo juego ya fue maquinada (estado = 2), NO borrar la mitad pendiente:
+                // liberarla a estado = 0 para que otro operador pueda completarla y el juego pase al siguiente proceso.
+                if ($isOlderThanGraceWindow && !empty($piece->n_juego) && isset($gamesWithFinishedHalf[$piece->n_juego])) {
+                    $piece->estado = 0;
+                    $piece->save();
+
+                    continue;
+                }
+
+                // En procesos iniciales (ej. Cepillado) sin mediciones capturadas y sin otra mitad terminada, eliminar el registro fantasma para liberar el juego
                 if ($processString === 'Cepillado' && $isOlderThanGraceWindow && empty($piece->radiof_mordaza) && empty($piece->radiof_mayor)) {
                     $piece->delete();
 
@@ -4352,7 +4418,7 @@ class ProcessProductionController extends Controller
      * Verifica si una máquina está ocupada en el sistema considerando máquinas individuales y pareadas/duales.
      *
      * @param string|int|null $targetMachine
-     * @param int|null $ignoreMetaId
+     * @param int|array<int, int>|null $ignoreMetaId
      * @param bool $lockForUpdate
      * @return Maquinas|null
      */
@@ -4402,7 +4468,7 @@ class ProcessProductionController extends Controller
         $query = Maquinas::query()->whereIn('maquina', array_unique($conflicting), 'and', false);
         if (is_array($ignoreMetaId)) {
             if (! empty($ignoreMetaId)) {
-                $query->whereNotIn('id_meta', $ignoreMetaId, 'and', false);
+                $query->whereNotIn('id_meta', $ignoreMetaId, 'and');
             }
         } elseif ($ignoreMetaId) {
             $query->where('id_meta', '!=', $ignoreMetaId, 'and');
