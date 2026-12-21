@@ -66,6 +66,14 @@ class SaavedraSync extends Command
 
     protected bool $snapshotHashesDirty = false;
 
+    /**
+     * Huellas en memoria de registros recién descargados por PULL en el ciclo actual:
+     * [tabla => [pk_str => timestamp_str]]. Evita eco inmediato en PUSH sin perder cambios locales concurrentes.
+     *
+     * @var array<string, array<string, string>>
+     */
+    protected array $justPulledRows = [];
+
     protected bool $interactiveUi = false;
 
     protected int $currentTableIndex = 0;
@@ -259,7 +267,7 @@ class SaavedraSync extends Command
 
                 // PUSH: Local -> Nube
                 if (in_array($direction, ['push', 'both'], true)) {
-                    $pushed = $this->syncPush($table, $cloudUrl, $token, $force, $dryRun, $scanStartedAt);
+                    $pushed = $this->syncPush($table, $cloudUrl, $token, $force, $dryRun, $scanStartedAt, $direction === 'both');
                     $totalPushed += $pushed;
                     if ($pushed > 0) {
                         $tablesPushedCount++;
@@ -676,12 +684,14 @@ class SaavedraSync extends Command
             ];
         }
 
-        $response = $this->httpClient($timeout)
-            ->withHeaders([
-                'X-Sync-Token' => $token,
-                'Accept' => 'application/json',
-            ])
-            ->post("{$cloudUrl}/api/sync/changes", $payload);
+        $response = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl, $payload) {
+            return $this->httpClient($timeout)
+                ->withHeaders([
+                    'X-Sync-Token' => $token,
+                    'Accept' => 'application/json',
+                ])
+                ->post("{$cloudUrl}/api/sync/changes", $payload);
+        }, 'PREFLIGHT /api/sync/changes');
 
         if (in_array($response->status(), [404, 405], true)) {
             return ['success' => false, 'unsupported' => true, 'changed_tables' => []];
@@ -699,7 +709,7 @@ class SaavedraSync extends Command
     }
 
     /**
-     * FASE 0: Envía a cPanel únicamente las bajas locales ocurridas durante una ventana OFFLINE.
+     * FASE 0: Envía a cPanel las bajas locales pendientes (offline y, si está habilitado, también online).
      */
     protected function pushOfflineDeletions(string $cloudUrl, string $token, bool $dryRun): int
     {
@@ -707,13 +717,20 @@ class SaavedraSync extends Command
             return 0;
         }
 
-        $pending = DB::table('sync_deletions')
+        $pushOnline = (bool) config('sync.push_online_deletions', true);
+
+        $query = DB::table('sync_deletions')
             ->where('source_node', '=', 'local', 'and')
-            ->where('during_offline', '=', 1, 'and')
-            ->whereNull('synced_to_cloud_at')
+            ->whereNull('synced_to_cloud_at');
+
+        if (!$pushOnline) {
+            $query->where('during_offline', '=', 1, 'and');
+        }
+
+        $pending = $query
             ->orderBy('id', 'asc')
             ->limit(500)
-            ->get(['id', 'table_name', 'record_id', 'deleted_at']);
+            ->get(['id', 'table_name', 'record_id', 'during_offline', 'deleted_at']);
 
         if ($pending->isEmpty()) {
             return 0;
@@ -721,7 +738,8 @@ class SaavedraSync extends Command
 
         $total = $pending->count();
         if ($dryRun) {
-            $this->line("<fg=yellow>[SIM ]</> op=PUSH_DEL_OFFLINE pending={$total} (window=OFFLINE_RECOVERY)");
+            $scopeLabel = $pushOnline ? 'LOCAL_DELETIONS' : 'OFFLINE_RECOVERY';
+            $this->line("<fg=yellow>[SIM ]</> op=PUSH_DEL_LOCAL pending={$total} (scope={$scopeLabel})");
             return $total;
         }
 
@@ -736,6 +754,7 @@ class SaavedraSync extends Command
                 $payloadItems[] = [
                     'table_name' => (string) $row->table_name,
                     'record_id' => (string) $row->record_id,
+                    'during_offline' => (int) ($row->during_offline ?? 0),
                     'deleted_at' => (string) ($row->deleted_at ?? now()->toDateTimeString()),
                 ];
             }
@@ -748,7 +767,7 @@ class SaavedraSync extends Command
                             'Accept' => 'application/json',
                         ])
                         ->post("{$cloudUrl}/api/sync/push-deletions", ['deletions' => $payloadItems]);
-                }, 'PUSH_DEL_OFFLINE');
+                }, 'PUSH_DEL_LOCAL');
 
                 if (in_array($response->status(), [404, 405], true)) {
                     $this->line('<fg=yellow>[DEL ]</> endpoint=/api/sync/push-deletions status=404_NOT_DEPLOYED action=SKIP');
@@ -768,7 +787,7 @@ class SaavedraSync extends Command
         }
 
         if ($appliedTotal > 0) {
-            $this->line("<fg=cyan>[DEL ]</> op=PUSH_DEL_OFFLINE applied={$appliedTotal} (from offline window)");
+            $this->line("<fg=cyan>[DEL ]</> op=PUSH_DEL_LOCAL applied={$appliedTotal}");
             $this->logSync("[PUSH-DEL-OK] applied={$appliedTotal}");
         }
 
@@ -1101,51 +1120,76 @@ class SaavedraSync extends Command
     }
 
     /**
-     * Comprueba si la nube está disponible en tiempo récord.
+     * Comprueba si la nube está disponible con tolerancia a picos de latencia y reintento breve.
      */
     protected function checkConnectivity(string $cloudUrl, string $token): bool
     {
-        $pingTimeout = (int) config('sync.ping_timeout', 4);
+        $pingTimeout = max(4, (int) config('sync.ping_timeout', 12));
+        $maxRetries = max(0, (int) config('sync.ping_retries', 1));
+        $connectTimeout = min($pingTimeout, 10);
 
-        try {
-            $response = $this->httpClient($pingTimeout)
-                ->withHeaders(['X-Sync-Token' => $token])
-                ->get("{$cloudUrl}/api/sync/ping");
+        for ($attempt = 0; $attempt <= $maxRetries; $attempt++) {
+            try {
+                $response = $this->httpClient($pingTimeout, $connectTimeout)
+                    ->withHeaders(['X-Sync-Token' => $token])
+                    ->get("{$cloudUrl}/api/sync/ping");
 
-            return $response->successful() && ($response->json('success') === true);
-        } catch (\Throwable $e) {
-            return false;
+                if ($response->successful() && ($response->json('success') === true)) {
+                    return true;
+                }
+            } catch (\Throwable $e) {
+                // Reintentar si quedan intentos disponibles
+            }
+
+            if ($attempt < $maxRetries) {
+                $this->resetSharedHandler();
+                sleep(2);
+            }
         }
+
+        return false;
     }
 
     /**
      * Envía un lote de registros asegurando que el tamaño del payload HTTP
      * nunca supere 15 KB (15,000 bytes) para evitar bloqueos del proxy Nginx en Neubox.
      */
-    protected function postPushBatch(string $table, array $records, string $cloudUrl, string $token, int $timeout): array
-    {
+    protected function postPushBatch(
+        string $table,
+        array $records,
+        string $cloudUrl,
+        string $token,
+        int $timeout,
+        bool $returnSnapshotHash = false
+    ): array {
         $payload = [
             'table' => $table,
             'records' => $records,
         ];
+        if ($returnSnapshotHash) {
+            $payload['return_snapshot_hash'] = true;
+        }
         $json = json_encode($payload);
 
         // Si el payload excede 15 KB y hay más de 1 registro, dividir recursivamente a la mitad
-        if (strlen($json) > 15000 && count($records) > 1) {
+        if (strlen((string) $json) > 15000 && count($records) > 1) {
             $mid = (int) ceil(count($records) / 2);
             $part1 = array_slice($records, 0, $mid);
             $part2 = array_slice($records, $mid);
 
-            $res1 = $this->postPushBatch($table, $part1, $cloudUrl, $token, $timeout);
+            $res1 = $this->postPushBatch($table, $part1, $cloudUrl, $token, $timeout, false);
             if (!$res1['success']) {
                 return $res1;
             }
-            $res2 = $this->postPushBatch($table, $part2, $cloudUrl, $token, $timeout);
+            $res2 = $this->postPushBatch($table, $part2, $cloudUrl, $token, $timeout, $returnSnapshotHash);
             return [
                 'success' => $res2['success'],
                 'processed' => $res1['processed'] + $res2['processed'],
                 'rejected_deleted_ids' => array_merge($res1['rejected_deleted_ids'] ?? [], $res2['rejected_deleted_ids'] ?? []),
                 'skipped_stale_ids' => array_merge($res1['skipped_stale_ids'] ?? [], $res2['skipped_stale_ids'] ?? []),
+                'failed_count' => (int) ($res1['failed_count'] ?? 0) + (int) ($res2['failed_count'] ?? 0),
+                'failed_ids' => array_merge($res1['failed_ids'] ?? [], $res2['failed_ids'] ?? []),
+                'snapshot_hash' => $res2['snapshot_hash'] ?? null,
                 'error' => $res2['error'] ?? null,
             ];
         }
@@ -1160,11 +1204,15 @@ class SaavedraSync extends Command
         }, "PUSH {$table}");
 
         if ($response->successful() && $response->json('success') === true) {
+            $failedIds = (array) $response->json('failed_ids', []);
             return [
                 'success' => true,
                 'processed' => (int) ($response->json('processed') ?? count($records)),
                 'rejected_deleted_ids' => (array) $response->json('rejected_deleted_ids', []),
                 'skipped_stale_ids' => (array) $response->json('skipped_stale_ids', []),
+                'failed_count' => (int) ($response->json('failed_count') ?? count($failedIds)),
+                'failed_ids' => $failedIds,
+                'snapshot_hash' => $response->json('snapshot_hash'),
             ];
         }
 
@@ -1174,6 +1222,9 @@ class SaavedraSync extends Command
             'processed' => 0,
             'rejected_deleted_ids' => [],
             'skipped_stale_ids' => [],
+            'failed_count' => 0,
+            'failed_ids' => [],
+            'snapshot_hash' => null,
             'error' => $errorMsg,
         ];
     }
@@ -1181,8 +1232,15 @@ class SaavedraSync extends Command
     /**
      * Sube registros modificados localmente hacia la nube (PUSH).
      */
-    protected function syncPush(string $table, string $cloudUrl, string $token, bool $force, bool $dryRun, ?float $scanStartedAt = null): int
-    {
+    protected function syncPush(
+        string $table,
+        string $cloudUrl,
+        string $token,
+        bool $force,
+        bool $dryRun,
+        ?float $scanStartedAt = null,
+        bool $alignPullCheckpoint = false
+    ): int {
         $checkpoint = $this->getCheckpoint('push', $table);
         $lastSyncedAt = (!$force && $checkpoint) ? $checkpoint->last_synced_at : null;
         $lastSyncedId = (!$force && $checkpoint) ? $checkpoint->last_synced_id : null;
@@ -1199,6 +1257,9 @@ class SaavedraSync extends Command
         $tableStart = microtime(true);
         $tableDesc = $this->describeTable($table);
         $totalToPush = null;
+        $hadBatchFailure = false;
+        $lastRemoteSnapshotHash = null;
+        $justPulledForTable = $this->justPulledRows[$table] ?? [];
 
         // Optimización para tablas catálogo sin timestamps (ej. clases, procesos, maquinas):
         // Si tienen <= 3000 filas y su huella MD5 no cambió desde el último ciclo, omitir re-subida completa
@@ -1323,7 +1384,41 @@ class SaavedraSync extends Command
             }
 
             try {
-                $batchResult = $this->postPushBatch($table, $records->toArray(), $cloudUrl, $token, $timeout);
+                // Anti-Eco (PULL -> PUSH): omitir del envío HTTP filas recién descargadas de cPanel en este ciclo
+                $recordsToSend = [];
+                $timeCol = $hasUpdatedAt ? 'updated_at' : ($hasCreatedAt ? 'created_at' : null);
+                foreach ($records as $recObj) {
+                    $recArr = (array) $recObj;
+                    if ($timeCol !== null && !empty($justPulledForTable) && isset($recArr[$primaryKey])) {
+                        $pkStr = (string) $recArr[$primaryKey];
+                        $rowTs = isset($recArr[$timeCol]) ? (string) $recArr[$timeCol] : '';
+                        if (isset($justPulledForTable[$pkStr]) && $justPulledForTable[$pkStr] === $rowTs) {
+                            continue;
+                        }
+                    }
+                    $recordsToSend[] = $recObj;
+                }
+
+                // Si todo el lote eran filas recién bajadas por PULL, adelantar cursor push sin enviar eco a cPanel
+                if (empty($recordsToSend)) {
+                    $lastRecord = $records->last();
+                    if ($hasUpdatedAt && isset($lastRecord->updated_at)) {
+                        $lastSyncedAt = $lastRecord->updated_at;
+                    } elseif ($hasCreatedAt && isset($lastRecord->created_at)) {
+                        $lastSyncedAt = $lastRecord->created_at;
+                    }
+                    if (isset($lastRecord->{$primaryKey})) {
+                        $lastSyncedId = $lastRecord->{$primaryKey};
+                    }
+                    $this->updateCheckpoint('push', $table, $lastSyncedAt, $lastSyncedId, 0, 'success');
+                    if ($count < $batchSize) {
+                        break;
+                    }
+                    continue;
+                }
+
+                $isFinalSnapshotBatch = (!$hasUpdatedAt && !$hasCreatedAt && $currentLocalSnapshotHash !== null && $count < $batchSize);
+                $batchResult = $this->postPushBatch($table, $recordsToSend, $cloudUrl, $token, $timeout, $isFinalSnapshotBatch);
 
                 if ($batchResult['success']) {
                     // Si cPanel rechazó IDs por haber sido eliminados allá, obedecer y eliminarlos en local de inmediato
@@ -1345,6 +1440,48 @@ class SaavedraSync extends Command
                         }
                     }
 
+                    // Blindaje contra omisión silenciosa ([PUSH-SKIP] en cPanel): no adelantar checkpoint sobre filas fallidas
+                    $failedIds = $batchResult['failed_ids'] ?? [];
+                    $failedCount = (int) ($batchResult['failed_count'] ?? count($failedIds));
+                    if ($failedCount > 0) {
+                        $hadBatchFailure = true;
+                        $failedSet = array_flip(array_map('strval', $failedIds));
+                        $safePrevRecord = null;
+                        $succeededBeforeFail = 0;
+
+                        foreach ($records as $recObj) {
+                            $recPk = isset($recObj->{$primaryKey}) ? (string) $recObj->{$primaryKey} : '';
+                            if ($recPk !== '' && isset($failedSet[$recPk])) {
+                                break;
+                            }
+                            $safePrevRecord = $recObj;
+                            $succeededBeforeFail++;
+                        }
+
+                        if ($safePrevRecord !== null) {
+                            if ($hasUpdatedAt && isset($safePrevRecord->updated_at)) {
+                                $lastSyncedAt = $safePrevRecord->updated_at;
+                            } elseif ($hasCreatedAt && isset($safePrevRecord->created_at)) {
+                                $lastSyncedAt = $safePrevRecord->created_at;
+                            }
+                            if (isset($safePrevRecord->{$primaryKey})) {
+                                $lastSyncedId = $safePrevRecord->{$primaryKey};
+                            }
+                        }
+
+                        $idsPreview = implode(',', array_slice(array_map('strval', $failedIds), 0, 10));
+                        $errMsg = "cPanel omitió {$failedCount} registro(s) en PUSH (IDs: {$idsPreview})";
+                        $this->clearLiveLine();
+                        $this->line("<fg=yellow>[WARN]</> {$this->formatTableCounter()} op=PUSH table={$table} batch={$page} {$errMsg}");
+                        $this->logSync("[PUSH-WARN] table={$table} batch={$page} {$errMsg}", 'warning');
+                        $this->updateCheckpoint('push', $table, $lastSyncedAt, $lastSyncedId, $succeededBeforeFail, 'error', $errMsg);
+                        break;
+                    }
+
+                    if (!empty($batchResult['snapshot_hash'])) {
+                        $lastRemoteSnapshotHash = (string) $batchResult['snapshot_hash'];
+                    }
+
                     $lastRecord = $records->last();
 
                     if ($hasUpdatedAt && isset($lastRecord->updated_at)) {
@@ -1356,8 +1493,9 @@ class SaavedraSync extends Command
                         $lastSyncedId = $lastRecord->{$primaryKey};
                     }
 
-                    $totalPushed += $count;
-                    $this->updateCheckpoint('push', $table, $lastSyncedAt, $lastSyncedId, $count, 'success');
+                    $sentCount = count($recordsToSend);
+                    $totalPushed += $sentCount;
+                    $this->updateCheckpoint('push', $table, $lastSyncedAt, $lastSyncedId, $sentCount, 'success');
                     $this->renderProgressLine('PUSH', $table, $tableDesc, $totalPushed, $totalToPush, $tableStart, $page);
 
                     if ($count < $batchSize) {
@@ -1368,12 +1506,14 @@ class SaavedraSync extends Command
                         );
                         if (!$hasUpdatedAt && !$hasCreatedAt && $currentLocalSnapshotHash !== null) {
                             $this->snapshotHashes['push'][$table] = $currentLocalSnapshotHash;
+                            $this->snapshotHashes['pull'][$table] = $lastRemoteSnapshotHash ?: $currentLocalSnapshotHash;
                             $this->snapshotHashesDirty = true;
                             $this->updateCheckpoint('push', $table, null, null, 0, 'success');
                         }
                         break;
                     }
                 } else {
+                    $hadBatchFailure = true;
                     $this->clearLiveLine();
                     $errorMsg = $batchResult['error'] ?? 'Unknown HTTP error';
                     $this->line("<fg=red>[ERR ]</> {$this->formatTableCounter()} op=PUSH table={$table} batch={$page} error=\"{$errorMsg}\"");
@@ -1382,6 +1522,7 @@ class SaavedraSync extends Command
                     break;
                 }
             } catch (\Throwable $e) {
+                $hadBatchFailure = true;
                 $this->clearLiveLine();
                 $this->line("<fg=red>[EXCP]</> {$this->formatTableCounter()} op=PUSH table={$table} batch={$page} exception=\"" . $e->getMessage() . '"');
                 $this->logSync("[PUSH-EXCP] table={$table} batch={$page} exception=" . $e->getMessage(), 'error');
@@ -1390,6 +1531,26 @@ class SaavedraSync extends Command
             }
         } while ($count >= $batchSize);
 
+        // Anti-Eco (PUSH -> PULL): si subimos cambios limpios a cPanel en modo bidireccional,
+        // adelantar el checkpoint de PULL para que /api/sync/changes no vuelva a descargar lo recién subido
+        if (!$dryRun && !$hadBatchFailure && $totalPushed > 0 && $alignPullCheckpoint && ($hasUpdatedAt || $hasCreatedAt) && !empty($lastSyncedAt)) {
+            $pullCp = $this->getCheckpoint('pull', $table);
+            $curPullAt = $pullCp ? $pullCp->last_synced_at : null;
+            $curPullId = $pullCp ? (isset($pullCp->last_synced_id) ? (int) $pullCp->last_synced_id : null) : null;
+            $newPushId = is_numeric($lastSyncedId) ? (int) $lastSyncedId : null;
+
+            if ($this->isCursorAhead((string) $lastSyncedAt, $newPushId, $curPullAt, $curPullId)) {
+                $this->updateCheckpoint('pull', $table, (string) $lastSyncedAt, $newPushId, 0, 'success');
+            }
+        }
+
+        // Si terminó el ciclo de una tabla sin timestamps por count === 0 tras páginas llenas, alinear ambos hashes
+        if (!$dryRun && !$hadBatchFailure && $totalPushed > 0 && $count === 0 && !$hasUpdatedAt && !$hasCreatedAt && $currentLocalSnapshotHash !== null) {
+            $this->snapshotHashes['push'][$table] = $currentLocalSnapshotHash;
+            $this->snapshotHashes['pull'][$table] = $lastRemoteSnapshotHash ?: $currentLocalSnapshotHash;
+            $this->snapshotHashesDirty = true;
+        }
+
         if ($totalPushed > 0 && $count === 0) {
             $tableElapsed = microtime(true) - $tableStart;
             $this->renderCompletedTableLine('PUSH', $table, $tableDesc, $totalPushed, $tableElapsed, $dryRun, $page);
@@ -1397,6 +1558,8 @@ class SaavedraSync extends Command
                 "[PUSH-OK] {$this->formatTableCounter()} table={$table} module='{$tableDesc}' rows={$totalPushed} batches={$page} elapsed=" . $this->formatDuration($tableElapsed)
             );
         }
+
+        unset($this->justPulledRows[$table]);
 
         return $totalPushed;
     }
@@ -1523,11 +1686,17 @@ class SaavedraSync extends Command
                     } catch (\Throwable $e) {}
 
                     $cleanRecords = [];
+                    $pullTimeCol = ($meta && $meta['has_updated_at']) ? 'updated_at' : (($meta && $meta['has_created_at']) ? 'created_at' : null);
                     foreach ($records as $row) {
                         $row = (array) $row;
                         $cleanRow = array_intersect_key($row, $validColumns);
                         if (!empty($cleanRow)) {
                             $cleanRecords[] = $cleanRow;
+                            if (!$isSnapshot && $pullTimeCol !== null && isset($cleanRow[$primaryKey])) {
+                                $this->justPulledRows[$table][(string) $cleanRow[$primaryKey]] = isset($cleanRow[$pullTimeCol])
+                                    ? (string) $cleanRow[$pullTimeCol]
+                                    : '';
+                            }
                         }
                     }
 
@@ -1672,6 +1841,41 @@ class SaavedraSync extends Command
         }
 
         return $totalApplied;
+    }
+
+    /**
+     * Compara dos cursores (timestamp, id) y retorna true si el nuevo cursor está estrictamente adelantado.
+     */
+    protected function isCursorAhead(?string $newAt, ?int $newId, ?string $oldAt, ?int $oldId): bool
+    {
+        if (empty($newAt)) {
+            return false;
+        }
+        if (empty($oldAt)) {
+            return true;
+        }
+
+        $newTs = strtotime($newAt);
+        $oldTs = strtotime($oldAt);
+        if ($newTs !== false && $oldTs !== false) {
+            if ($newTs > $oldTs) {
+                return true;
+            }
+            if ($newTs < $oldTs) {
+                return false;
+            }
+            return ($newId ?? 0) > ($oldId ?? 0);
+        }
+
+        $cmp = strcmp($newAt, $oldAt);
+        if ($cmp > 0) {
+            return true;
+        }
+        if ($cmp < 0) {
+            return false;
+        }
+
+        return ($newId ?? 0) > ($oldId ?? 0);
     }
 
     /**
@@ -1869,9 +2073,11 @@ class SaavedraSync extends Command
 
         try {
             $this->renderLiveLine('[FS  ] GET /api/sync/files/manifest (fetching remote file index)...');
-            $response = $this->httpClient($timeout)
-                ->withHeaders(['X-Sync-Token' => $token])
-                ->get("{$cloudUrl}/api/sync/files/manifest");
+            $response = $this->sendWithResilience(function () use ($timeout, $token, $cloudUrl) {
+                return $this->httpClient($timeout)
+                    ->withHeaders(['X-Sync-Token' => $token])
+                    ->get("{$cloudUrl}/api/sync/files/manifest");
+            }, 'FS_MANIFEST');
             $this->clearLiveLine();
 
             if (!$response->successful() || $response->json('success') !== true) {
@@ -1908,6 +2114,7 @@ class SaavedraSync extends Command
             $conflictCapWarned = false;
 
             // 1. Evaluar archivos presentes en cPanel (Autoridad Cloud-First)
+            $mtimeTolerance = 2;
             if (in_array($direction, ['pull', 'both'], true)) {
                 foreach ($cloudFiles as $path => $cloudInfo) {
                     $lower = mb_strtolower($path);
@@ -1925,11 +2132,15 @@ class SaavedraSync extends Command
                             && (((int) $localMatch['size'] !== (int) ($baseMatch['size'] ?? -1))
                                 || ((int) $localMatch['mtime'] > (int) ($baseMatch['mtime'] ?? 0)));
 
-                        if ($cloudChanged && $localChanged && (int) $cloudInfo['size'] !== (int) $localMatch['size']) {
-                            // Conflicto real (tamaño distinto en ambos lados) -> Gana cPanel, respaldamos copia local
+                        $diffSize = (int) $cloudInfo['size'] !== (int) $localMatch['size'];
+                        $diffMtimeSignificant = abs((int) $cloudInfo['mtime'] - (int) $localMatch['mtime']) > $mtimeTolerance;
+
+                        if ($cloudChanged && $localChanged && ($diffSize || $diffMtimeSignificant)) {
+                            // Conflicto real (cambió en ambos lados) -> Gana cPanel, respaldamos copia local
                             $conflictPaths[$path] = $localMatch['path'];
                             $pullQueue[$path] = $cloudInfo;
-                        } elseif ((int) $cloudInfo['mtime'] > (int) $localMatch['mtime'] && (int) $cloudInfo['size'] !== (int) $localMatch['size']) {
+                        } elseif (((int) $cloudInfo['mtime'] > (int) $localMatch['mtime'] && $diffSize)
+                            || ($cloudChanged && (int) $cloudInfo['mtime'] > ((int) $localMatch['mtime'] + $mtimeTolerance))) {
                             $pullQueue[$path] = $cloudInfo;
                         }
                     }
@@ -1953,9 +2164,15 @@ class SaavedraSync extends Command
                         $pushQueue[$path] = $localInfo;
                     }
                 } elseif (in_array($direction, ['push', 'both'], true)) {
-                    // Existe en ambos: solo hacer PUSH si NO está en pullQueue y local es más reciente con tamaño distinto
+                    // Existe en ambos: solo hacer PUSH si NO está en pullQueue y local es más reciente (distinto tamaño o mtime > +2s con cambio vs baseline)
                     if (!isset($pullQueue[$path]) && !isset($pullQueue[$cloudMatch['path'] ?? $path])) {
-                        if ((int) $localInfo['mtime'] > (int) $cloudMatch['mtime'] && (int) $localInfo['size'] !== (int) $cloudMatch['size']) {
+                        $localChanged = ($baseMatch !== null)
+                            && (((int) $localInfo['size'] !== (int) ($baseMatch['size'] ?? -1))
+                                || ((int) $localInfo['mtime'] > (int) ($baseMatch['mtime'] ?? 0)));
+                        $diffSize = (int) $localInfo['size'] !== (int) $cloudMatch['size'];
+
+                        if (((int) $localInfo['mtime'] > (int) $cloudMatch['mtime'] && $diffSize)
+                            || ($localChanged && (int) $localInfo['mtime'] > ((int) $cloudMatch['mtime'] + $mtimeTolerance))) {
                             $pushQueue[$path] = $localInfo;
                         }
                     }
