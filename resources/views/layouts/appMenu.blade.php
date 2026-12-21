@@ -144,7 +144,11 @@
             </div>
 
             <!--Texto central-->
-            <span class="text-header">GRUPO INDUSTRIAL SAAVEDRA</span>
+            @hasSection('header-center')
+                @yield('header-center')
+            @else
+                <span class="text-header">GRUPO INDUSTRIAL SAAVEDRA</span>
+            @endif
             <!--Logo Saavedra-->
             <img src="{!! asset('images/logos/lg_saavedra.png') !!}" alt="logo" class="logo">
         @endauth
