@@ -23,7 +23,7 @@ const MENU_SEARCH_KEYWORDS = {
     "dibujos.manage": "dibujos planos maquinados pdf ingenieria especificaciones",
     "programas.manage": "programas cnc codigo g maquinado archivos control numerico",
     "manuales.manage": "manuales procesos procedimientos documentos pdf capacitacion",
-    "formatos.index": "formatos imprimir pdf plantillas requisicion interna vale consumo f-alt-rei 4alm-02 documentos almacen administracion",
+    "formatos.index": "formatos imprimir pdf plantillas requisicion interna vale consumo salida material tiempo extra rechazo material reparaciones f-alt-rei 4alm-02 f-pro-smt f-reh-cte 4alm-18 4prt-02 documentos almacen administracion",
     showPiecesReport_view: "reporte piezas produccion avance historial completadas resumen",
     productionData: "productividad datos estadisticas graficas eficiencia operadores tiempos metas",
     "operatorReports.index": "modificacion reportes operadores metas editar corregir reasignar eliminar contingencia fechas auditoria extemporaneos",

@@ -3,10 +3,50 @@
 <head>
     <meta charset="utf-8">
     <title>{{ $formato->nombre ?? 'Requisición Interna' }}</title>
+@php
+    $datos         = is_array($datos ?? null) ? $datos : [];
+    $codigo        = trim((string) ($campos['codigo'] ?? $formato->codigo ?? 'F-ALT-REI'));
+    $version       = trim((string) ($campos['version'] ?? '3'));
+    $fechaRevision = trim((string) ($campos['fecha_revision'] ?? '12 Febrero 2024'));
+    $folioInput    = isset($datos['folio']) ? trim((string) $datos['folio']) : '';
+    $folio         = $folioInput !== '' ? $folioInput : trim((string) ($campos['folio'] ?? ''));
+    $filas         = isset($datos['filas']) && is_array($datos['filas']) ? array_values($datos['filas']) : [];
+    $logoPath      = public_path('images/logos/lg_saavedra.png');
+
+    // Autoajuste dinámico según volumen de texto capturado para garantizar 1 sola página sin encimes
+    $totalVisualLines = 0;
+    for ($k = 0; $k < 18; $k++) {
+        $f = $filas[$k] ?? null;
+        if (! $f) {
+            $totalVisualLines += 1;
+            continue;
+        }
+        $descLen = mb_strlen((string) ($f['descripcion'] ?? ''), 'UTF-8');
+        $solLen  = mb_strlen((string) ($f['nombre_solicitante'] ?? ''), 'UTF-8');
+        $autLen  = mb_strlen((string) ($f['autoriza'] ?? ''), 'UTF-8');
+        $provLen = mb_strlen((string) ($f['recibe_proveedor'] ?? ''), 'UTF-8');
+        $rowLines = max(
+            1,
+            (int) ceil($descLen / 46),
+            (int) ceil($solLen / 20),
+            (int) ceil($autLen / 18),
+            (int) ceil($provLen / 16)
+        );
+        $totalVisualLines += $rowLines;
+    }
+
+    $densityLevel = $totalVisualLines > 32 ? 2 : ($totalVisualLines > 22 ? 1 : 0);
+    $pageMargin   = $densityLevel === 2 ? '5mm 7mm' : ($densityLevel === 1 ? '6mm 8mm' : '7mm 9mm');
+    $rowFontSize  = $densityLevel === 2 ? '5.6pt' : ($densityLevel === 1 ? '6.3pt' : '7pt');
+    $rowHeight    = $densityLevel === 2 ? '13px' : ($densityLevel === 1 ? '16px' : '19px');
+    $rowPadding   = $densityLevel === 2 ? '1px 2.5px' : '1.5px 3px';
+    $rowLineH     = $densityLevel === 2 ? '1.05' : '1.1';
+    $logoWidth    = $densityLevel === 2 ? '88px' : '102px';
+@endphp
     <style>
         @page {
             size: letter landscape;
-            margin: 7mm 9mm;
+            margin: {{ $pageMargin }};
         }
 
         body {
@@ -30,18 +70,18 @@
         .main-table td,
         .main-table th {
             border: 1px solid #000000;
-            padding: 3px 4px;
+            padding: 2.5px 3.5px;
             vertical-align: middle;
         }
 
         .logo-cell {
             text-align: center;
             vertical-align: middle;
-            padding: 4px 4px;
+            padding: 3px 4px;
         }
 
         .logo-cell img {
-            width: 102px;
+            width: {{ $logoWidth }};
             height: auto;
         }
 
@@ -50,7 +90,7 @@
             font-size: 10.5pt;
             font-weight: bold;
             letter-spacing: 0.2px;
-            padding: 4px 6px;
+            padding: 3.5px 6px;
         }
 
         .meta-inner-table {
@@ -62,7 +102,7 @@
         .meta-inner-table td {
             border: none;
             border-right: 1px solid #000000;
-            padding: 4px 6px;
+            padding: 3.5px 6px;
             font-size: 8pt;
             text-align: left;
             vertical-align: middle;
@@ -74,34 +114,35 @@
 
         .sub-banner {
             text-align: center;
-            font-size: 9pt;
+            font-size: 8.8pt;
             font-weight: bold;
             letter-spacing: 0.4px;
-            padding: 4px 6px;
+            padding: 3px 6px;
         }
 
         .col-head {
             text-align: center;
-            font-size: 7.8pt;
+            font-size: 7.6pt;
             font-weight: normal;
-            line-height: 1.2;
-            padding: 4px 3px;
+            line-height: 1.15;
+            padding: 3px 3px;
         }
 
         .col-head-sm {
             text-align: center;
-            font-size: 7pt;
+            font-size: 6.8pt;
             font-weight: normal;
-            line-height: 1.15;
-            padding: 3px 2px;
+            line-height: 1.12;
+            padding: 2.5px 2px;
         }
 
         .data-row td {
-            height: 19px;
-            padding: 1.5px 3px;
-            font-size: 7pt;
-            line-height: 1.1;
+            height: {{ $rowHeight }};
+            padding: {{ $rowPadding }};
+            font-size: {{ $rowFontSize }};
+            line-height: {{ $rowLineH }};
             word-wrap: break-word;
+            word-break: break-word;
             overflow: hidden;
         }
 
@@ -116,34 +157,23 @@
         .cell-prio {
             text-align: center;
             font-weight: bold;
-            font-size: 8.5pt;
+            font-size: 8pt;
         }
     </style>
 </head>
 <body>
-@php
-    $datos         = is_array($datos ?? null) ? $datos : [];
-    $codigo        = trim((string) ($campos['codigo'] ?? $formato->codigo ?? 'F-ALT-REI'));
-    $version       = trim((string) ($campos['version'] ?? '3'));
-    $fechaRevision = trim((string) ($campos['fecha_revision'] ?? '12 Febrero 2024'));
-    $folioInput    = isset($datos['folio']) ? trim((string) $datos['folio']) : '';
-    $folio         = $folioInput !== '' ? $folioInput : trim((string) ($campos['folio'] ?? ''));
-    $filas         = isset($datos['filas']) && is_array($datos['filas']) ? array_values($datos['filas']) : [];
-    $logoPath      = public_path('images/logos/lg_saavedra.png');
-@endphp
-
 <table class="main-table">
     <colgroup>
-        <col style="width: 7%;">
         <col style="width: 6.5%;">
-        <col style="width: 5%;">
-        <col style="width: 28.5%;">
-        <col style="width: 3.5%;">
-        <col style="width: 3.5%;">
-        <col style="width: 10%;">
-        <col style="width: 14%;">
+        <col style="width: 5.5%;">
+        <col style="width: 4.5%;">
+        <col style="width: 32%;">
+        <col style="width: 3%;">
+        <col style="width: 3%;">
+        <col style="width: 9.5%;">
+        <col style="width: 13.5%;">
         <col style="width: 12%;">
-        <col style="width: 10%;">
+        <col style="width: 10.5%;">
     </colgroup>
 
     {{-- Cabecera documental (3 filas) --}}

@@ -1141,6 +1141,49 @@ body.fmt-modal-open .fmt-wrapper * {
     gap: 0.85rem;
 }
 
+.fmt-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.fmt-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.75rem;
+}
+
+.fmt-total-bar {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+    background: #f0f7ff;
+    border: 1px solid rgba(3, 57, 102, 0.2);
+    border-radius: 10px;
+    padding: 0.6rem 0.95rem;
+    flex-wrap: wrap;
+}
+
+.fmt-total-bar label {
+    font-size: 0.82rem;
+    font-weight: 800;
+    color: var(--gis-blue);
+    margin: 0;
+}
+
+.fmt-total-bar input {
+    width: 110px;
+    padding: 0.42rem 0.6rem;
+    border-radius: 8px;
+    border: 1.5px solid var(--gis-blue);
+    font-weight: 800;
+    font-size: 0.9rem;
+    text-align: center;
+    color: var(--gis-blue);
+    background: #ffffff;
+}
+
 .fmt-fill-footer {
     justify-content: space-between;
 }
@@ -1162,7 +1205,9 @@ body.fmt-modal-open .fmt-wrapper * {
     .fmt-dynamic-fields-grid,
     .fmt-fields-summary,
     .fmt-vale-grid-header,
-    .fmt-vale-signs-row {
+    .fmt-vale-signs-row,
+    .fmt-grid-3,
+    .fmt-grid-4 {
         grid-template-columns: 1fr;
     }
 
