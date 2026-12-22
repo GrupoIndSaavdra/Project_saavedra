@@ -17,16 +17,10 @@
             <div>
                 <h1>Formatos</h1>
                 <p class="fmt-subtitle">
-                    Centro de formatos oficiales imprimibles y gestión de documentos PDF corporativos.
+                    Catálogo oficial de formatos editables y rellenables listos para impresión.
                     <span class="fmt-access-badge">Administración · Master · Sistemas</span>
                 </p>
             </div>
-        </div>
-
-        <div class="fmt-header-actions">
-            <button type="button" class="btns" id="btn-nuevo-formato" {{ !$tableReady ? 'disabled' : '' }}>
-                + Nuevo Formato
-            </button>
         </div>
     </div>
 
@@ -42,7 +36,7 @@
     <div class="filters-bar fmt-filters-bar">
         <div class="filter-group fmt-search-group">
             <label for="fmt-search">Buscar</label>
-            <input type="text" id="fmt-search" class="filter-input" placeholder="Nombre, código (F-ALT-REI, 4ALM-02) o descripción...">
+            <input type="text" id="fmt-search" class="filter-input" placeholder="Nombre, código (F-ALT-REI, 4ALM-02, F-PRO-SMT...) o descripción...">
         </div>
 
         <div class="filter-group">
@@ -52,15 +46,6 @@
                 @foreach($categoriasOptions as $catOpt)
                     <option value="{{ $catOpt }}">{{ $catOpt }}</option>
                 @endforeach
-            </select>
-        </div>
-
-        <div class="filter-group">
-            <label for="fmt-filter-tipo">Tipo</label>
-            <select id="fmt-filter-tipo" class="filter-select">
-                <option value="">Todos</option>
-                <option value="plantilla">Plantilla Editable</option>
-                <option value="archivo">PDF Subido</option>
             </select>
         </div>
 
@@ -81,7 +66,7 @@
     <!-- Catálogo de Formatos -->
     <div class="glass-panel fmt-catalog-panel">
         <div class="table-card-header">
-            <h2>Catálogo de Formatos Imprimibles</h2>
+            <h2>Catálogo de Formatos Oficiales</h2>
             <div class="fmt-header-badges">
                 <span class="table-results-badge" id="fmt-active-badge">0 Activos</span>
                 <span class="table-results-badge" id="fmt-results-badge">0 Resultados</span>
@@ -94,11 +79,11 @@
     </div>
 </div>
 
-<!-- Modal Alta / Edición de Formato -->
+<!-- Modal Editar Encabezado de Formato -->
 <div class="fmt-modal-overlay" id="fmt-modal-overlay" hidden aria-hidden="true">
     <div class="fmt-modal-card" role="dialog" aria-modal="true" aria-labelledby="fmt-modal-title">
         <div class="fmt-modal-header">
-            <h2 id="fmt-modal-title">Nuevo Formato</h2>
+            <h2 id="fmt-modal-title">Editar Encabezado</h2>
             <button type="button" class="fmt-modal-close" id="btn-close-modal" aria-label="Cerrar ventana">
                 <img src="{{ icon('cerrar') }}" alt="Cerrar">
             </button>
@@ -109,7 +94,7 @@
             <input type="hidden" id="fmt-id" value="">
 
             <div class="fmt-modal-body">
-                <!-- Sección dinámica de campos editables (solo cuando el formato tiene campos en BD) -->
+                <!-- Sección dinámica de campos editables del encabezado -->
                 <div class="fmt-dynamic-fields-box" id="fmt-dynamic-fields-box" hidden>
                     <div class="fmt-section-head">
                         <span class="fmt-section-badge">Editable en PDF</span>
@@ -122,7 +107,7 @@
                 <!-- Metadatos generales -->
                 <div class="fmt-form-group">
                     <label for="fmt-nombre">Nombre del Formato <span class="fmt-required">*</span></label>
-                    <input type="text" id="fmt-nombre" name="nombre" maxlength="160" required placeholder="Ej. Requisición Interna, Vale de Consumo, Solicitud de Compra">
+                    <input type="text" id="fmt-nombre" name="nombre" maxlength="160" required placeholder="Nombre del formato oficial">
                 </div>
 
                 <div class="fmt-form-row">
@@ -133,7 +118,7 @@
 
                     <div class="fmt-form-group">
                         <label for="fmt-categoria">Categoría / Área</label>
-                        <input type="text" id="fmt-categoria" name="categoria" list="fmt-categoria-datalist" maxlength="80" placeholder="Ej. Almacén, Administración">
+                        <input type="text" id="fmt-categoria" name="categoria" list="fmt-categoria-datalist" maxlength="80" placeholder="Ej. Almacén, Producción">
                         <datalist id="fmt-categoria-datalist">
                             @foreach($categoriasOptions as $catOpt)
                                 <option value="{{ $catOpt }}"></option>
@@ -146,46 +131,12 @@
                     <label for="fmt-descripcion">Descripción <span class="fmt-optional-tag">(Opcional)</span></label>
                     <textarea id="fmt-descripcion" name="descripcion" rows="2" maxlength="300" placeholder="Breve descripción del uso del formato..."></textarea>
                 </div>
-
-                <!-- Archivo PDF -->
-                <div class="fmt-form-group" id="fmt-file-section">
-                    <label for="fmt-archivo" id="fmt-archivo-label">
-                        Archivo PDF <span class="fmt-required" id="fmt-archivo-required">*</span>
-                        <span class="fmt-optional-tag" id="fmt-archivo-hint">(Solo .pdf · Máx. 15 MB)</span>
-                    </label>
-
-                    <!-- Estado actual del archivo si existe -->
-                    <div class="fmt-current-file-box" id="fmt-current-file-box" hidden>
-                        <div class="fmt-current-file-info">
-                            <img src="{{ icon('pdf') }}" alt="PDF" class="fmt-file-mini-icon">
-                            <div>
-                                <span id="fmt-current-file-name" class="fmt-current-file-name"></span>
-                                <span id="fmt-current-file-meta" class="fmt-current-file-meta"></span>
-                            </div>
-                        </div>
-                        <div class="fmt-current-file-actions">
-                            <button type="button" class="btns blue fmt-mini-btn" id="btn-preview-current-pdf">Ver</button>
-                            <button type="button" class="btns danger fmt-mini-btn" id="btn-restore-template" hidden>Restaurar Plantilla</button>
-                        </div>
-                    </div>
-
-                    <!-- Dropzone de subida de PDF -->
-                    <div class="fmt-dropzone" id="fmt-dropzone">
-                        <input type="file" id="fmt-archivo" name="archivo" accept="application/pdf,.pdf" hidden>
-                        <img src="{{ icon('upload') }}" alt="Subir PDF" class="fmt-dropzone-icon">
-                        <p class="fmt-dropzone-text" id="fmt-dropzone-text">
-                            Haz clic aquí o arrastra tu archivo <strong>.PDF</strong>
-                        </p>
-                        <span class="fmt-dropzone-sub" id="fmt-dropzone-sub">Máximo 15 MB · Formato PDF únicamente</span>
-                        <button type="button" class="fmt-dropzone-clear" id="btn-clear-selected-file" hidden>Quitar archivo seleccionado</button>
-                    </div>
-                </div>
             </div>
 
             <div class="fmt-modal-footer">
                 <button type="button" class="btns danger fmt-btn-compact" id="btn-cancel-modal">Cancelar</button>
-                <button type="submit" class="btns blue fmt-btn-compact" id="btn-save-formato">Guardar Formato</button>
-                <button type="button" class="btns fmt-btn-compact" id="btn-save-and-print" hidden>Guardar e Imprimir</button>
+                <button type="submit" class="btns blue fmt-btn-compact" id="btn-save-formato">Guardar Cambios</button>
+                <button type="button" class="btns fmt-btn-compact" id="btn-save-and-print">Guardar e Imprimir</button>
             </div>
         </form>
     </div>
@@ -275,10 +226,8 @@
     window.routes = {
         ...(window.routes || {}),
         'formatos.index':  @json(route('formatos.index')),
-        'formatos.store':  @json(route('formatos.store')),
         'formatos.update': @json(route('formatos.update', ['id' => '__ID__'])),
         'formatos.toggle': @json(route('formatos.toggle', ['id' => '__ID__'])),
-        'formatos.destroy':@json(route('formatos.destroy', ['id' => '__ID__'])),
         'formatos.pdf':    @json(route('formatos.pdf', ['id' => '__ID__'])),
         'formatos.generar':@json(route('formatos.generar', ['id' => '__ID__'])),
     };
