@@ -185,9 +185,14 @@ Route::middleware(['auth', 'perfil:9,10'])->controller(ProcessProductionControll
 //Ruta para ver el progreso de los procesos
 Route::get('/progresoOT', [ProgresoProcesosController::class, 'show'])->name('verProcesos');
 
-//Grupo de rutas para el controlador tiemposProduccionController
-Route::controller(tiemposProduccionController::class)->group(function () {
-    // Route::get('/tiemposProduccion/update', 'update')->name('actualizarClases');
+//Grupo de rutas para el controlador tiemposProduccionController (Catálogo de Tiempos — Solo Master, Supervisor y Sistemas)
+Route::middleware(['auth', 'perfil:1,3,10'])->controller(tiemposProduccionController::class)->group(function () {
+    Route::get('/tiemposProduccion/api/work-orders', 'listWorkOrders')->name('times.work_orders');
+    Route::get('/tiemposProduccion/api/class/{claseId}', 'showClassTimes')->whereNumber('claseId')->name('times.class.show');
+    Route::post('/tiemposProduccion/api/class/{claseId}', 'saveClassTimes')->whereNumber('claseId')->name('times.class.save');
+    Route::get('/tiemposProduccion/api/templates', 'getTemplates')->name('times.templates.index');
+    Route::post('/tiemposProduccion/api/templates', 'saveTemplate')->name('times.templates.save');
+    Route::get('/tiemposProduccion/api/logs', 'listLogs')->name('times.logs');
     Route::get('/tiemposProduccion/{clase?}', 'show')->name('showTimes');
     Route::post('/tiemposProduccion', 'store')->name('storeTimes');
 });
