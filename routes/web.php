@@ -976,10 +976,8 @@ Route::middleware(['auth', 'perfil:1,2,10'])
     ->controller(FormatoController::class)
     ->group(function () {
         Route::get('/', 'index')->name('index');
-        Route::post('/', 'store')->name('store');
         Route::post('/{id}', 'update')->whereNumber('id')->name('update');
         Route::patch('/{id}/toggle', 'toggleStatus')->whereNumber('id')->name('toggle');
-        Route::delete('/{id}', 'destroy')->whereNumber('id')->name('destroy');
         Route::get('/{id}/pdf', 'serve')->whereNumber('id')->name('pdf');
         Route::post('/{id}/generar', 'generateFilled')->whereNumber('id')->name('generar');
     });
