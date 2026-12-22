@@ -243,6 +243,8 @@ return [
         'pzas_liberadas',
         'fechas_procesos',
         'tiempos_produccion',
+        'catalogo_tiempos_estandar',
+        'tiempos_produccion_logs',
         'tratamiento_termicos',
 
         // 7. Calidad y Rechazos

@@ -17,6 +17,7 @@ const MENU_SEARCH_KEYWORDS = {
     "pta.segunda_pasada": "pta soldadura segunda pasada 2da reproceso recubrimiento",
     "materiales.index": "catalogo materiales acero hierro fundicion aleacion materia prima",
     "catalogo.clases_procesos.index": "catalogo clases procesos molde fondo bombillo corona obturador plato embudo plantillas tiempos",
+    showTimes: "catalogo tiempos produccion estandar minutos procesos plantilla modificar ot supervisor master",
     "ayudas_fundicion.manage": "ayudas visuales fundicion pdf documentos guias instructivos",
     "ayudas.manage": "ayudas visuales maquinados pdf documentos guias instructivos",
     "fundicion.manage": "dibujos planos fundicion pdf ingenieria especificaciones",
@@ -872,7 +873,10 @@ function getRoutes(profile) {
             title: "Catálogos",
             routes: [
                 ["materiales.index", "Catálogo de Materiales"],
-                ...(["1", "10", "0"].includes(String(profile)) || isSistemas ? [["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"]] : []),
+                ...(["1", "10", "0"].includes(String(profile)) || isSistemas ? [
+                    ["catalogo.clases_procesos.index", "Catálogo de Clases y Procesos"],
+                    ["showTimes", "Catálogo de Tiempos"],
+                ] : []),
             ],
         },
         {
@@ -1161,6 +1165,12 @@ function getRoutes(profile) {
                     routes: [
                         ["pta.analysis", "Análisis de Resultados PTA"],
                         ["pta.segunda_pasada", "Segunda Pasada PTA"],
+                    ],
+                },
+                {
+                    title: "Catálogos",
+                    routes: [
+                        ["showTimes", "Catálogo de Tiempos"],
                     ],
                 },
                 {
