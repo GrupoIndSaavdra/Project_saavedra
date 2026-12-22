@@ -226,18 +226,12 @@ class ClassController extends Controller
         }
         $class->save(); //Guardo los cambios.
 
-        //Establecer los tiempos de producción
+        // Establecer los tiempos de producción (conserva tiempos personalizados si no cambió tamaño)
         $controllerProductionTime = new tiemposProduccionController();
         $controllerProductionTime->setProductionTimes($class);
 
-        //Actualizar las metas que tengan relacion con la clase
-        $goals = Metas::query()->where('id_clase', $class->id)->get();
-        if (count($goals) > 0) {
-            foreach ($goals as $goal) {
-                $hrsWorked = $this->calculateHrs($goal->h_inicio, $goal->h_termino);
-                $clase = $this->AsignMetaData($goal, $hrsWorked, $workOrder, $class->nombre, $goal->proceso); //Asigno los datos de la meta.
-            }
-        }
+        // Blindaje de integridad histórica: NO se recalculan `metas` ya iniciadas o cerradas al editar una clase.
+        // Cualquier cambio de tamaño o tiempo estándar aplica exclusivamente a nuevos reportes de producción.
 
         //Actualizar los procesos de la clase ÚNICAMENTE si no es edición de almacén, no es parcial_edit,
         // y la petición incluye payload de operaciones, proviene de programación o cambió el nombre
@@ -785,7 +779,14 @@ class ClassController extends Controller
      */
     public function addHrsMnts($date, $hours, $minutes)
     {
-        while ($hours != 0) {
+        $hours = (int) $hours;
+        $minutes = (int) $minutes;
+        if ($hours < 0) {
+            return $date;
+        }
+        $safetyGuard = 0;
+        while ($hours > 0 && $safetyGuard < 50000) {
+            $safetyGuard++;
             if ($minutes >= 60) {
                 $hours++;
                 $minutes -= 60;
@@ -860,8 +861,9 @@ class ClassController extends Controller
         $procName = $procesos[$i] ?? null;
         if ($procName) {
             $t_estandar = tiempoproduccion::query()->where('id_clase', '=', $clase->id, 'and')->where('proceso', '=', $procName, 'and')->first();
-            if ($t_estandar && $t_estandar->tiempo != 0) {
-                $juegos = 420 / $t_estandar->tiempo;
+            $tiempoNum = $t_estandar && is_numeric($t_estandar->tiempo) ? (float) $t_estandar->tiempo : 0;
+            if ($tiempoNum > 0) {
+                $juegos = 420 / $tiempoNum;
                 $juegos = floor($juegos * 10) / 10;
             }
         }
@@ -904,8 +906,9 @@ class ClassController extends Controller
         }
         $goal->id_clase = $class->id;
 
-        $time = tiempoproduccion::query()->where('id_clase', '=', $class->id, 'and')->where('proceso', '=', $process, 'and')->first();
-        $goal->t_estandar = $time->tiempo ?? 0;
+        $procKey = \App\Services\ProductionTimesService::toTiempoKey((string) $process);
+        $time = tiempoproduccion::query()->where('id_clase', '=', $class->id, 'and')->where('proceso', '=', $procKey, 'and')->first();
+        $goal->t_estandar = ($time && is_numeric($time->tiempo)) ? (int) round((float) $time->tiempo) : 0;
         $goal->meta = $this->calculateGoal($goal->t_estandar, $hrsWorked) ?? 0; //Se calcula la meta.
 
         $goal->save();

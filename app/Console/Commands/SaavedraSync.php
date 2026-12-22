@@ -2718,6 +2718,8 @@ class SaavedraSync extends Command
             'pzas_liberadas' => 'Calidad · Piezas Liberadas',
             'fechas_procesos' => 'Producción · Cronología de Procesos',
             'tiempos_produccion' => 'Productividad · Tiempos Estándar y Reales',
+            'catalogo_tiempos_estandar' => 'Catálogos · Plantilla Maestra de Tiempos',
+            'tiempos_produccion_logs' => 'Auditoría · Bitácora de Tiempos de Producción',
             'tratamiento_termicos' => 'Producción · Tratamientos Térmicos',
             'scar_modelos' => 'Calidad · Reportes SCAR / No Conformidad',
             'scar_logs' => 'Calidad · Historial de SCARs',

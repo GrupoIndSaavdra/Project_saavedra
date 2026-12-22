@@ -1,226 +1,1272 @@
-/* global.css: reset, Poppins, variables GIS */
-@import "../global.css";
+/* =============================================================================
+   PRODUCTIONTIMES.CSS — Catálogo de Tiempos de Producción
+   Reutiliza Design System GIS (global.css cargado desde appMenu.css)
+   ============================================================================= */
 
-/* Estilos del formulario de busqueda */
-form {
-    display: flex;
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: center;
-    width: 100%;
-    height: calc(100vh - 5rem);
-    box-sizing: border-box;
-}
-.search {
-    margin: auto;
+.cat-wrapper.tp-wrapper {
+    width: 96%;
+    max-width: 100%;
+    margin: 22px auto 44px;
     display: flex;
     flex-direction: column;
+    gap: 16px;
+    box-sizing: border-box;
+}
+
+/* ── Encabezado oficial de Catálogos GIS (Azul degradado) ──────────────── */
+.glass-panel.cat-header-panel,
+.cat-header-panel {
+    display: flex;
     align-items: center;
-    text-align: center;
-    width: 40%;
-    padding: 1.7%;
-    background: var(--glass-bg-white) !important;
-    -webkit-backdrop-filter: blur(15px);
-    backdrop-filter: blur(15px);
-    border: 5px solid var(--glass-border-white) !important;
-    box-shadow: var(--glass-shadow) !important;
-    border-radius: 16px;
+    justify-content: space-between;
+    gap: 1.25rem;
+    padding: 1.35rem 1.8rem;
+    flex-wrap: wrap;
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    contain: layout style;
 }
-h2 {
-    font-size: 1.8em;
-    margin: 1em;
-    color: #404040;
-    font-weight: 100;
+
+.cat-header-info {
+    flex: 1 1 360px;
+    min-width: 0;
 }
-.lg-saavedra {
-    width: 25em;
-    padding: 2em 0;
+
+.cat-title-row {
+    display: flex;
+    align-items: center;
+    gap: 1.1rem;
 }
-.form-select {
-    width: 90%;
-    border-radius: 5px;
-    padding: 0.8em 1em;
-    border: 1px solid #00000033;
-    text-align: center;
-    font-size: 1.3em;
-    margin: 0.5em;
-    letter-spacing: 1px;
-    background: var(--gis-blue);
+
+/* Iconos grandes y nítidos en cabecera */
+.cat-header-icon.tp-header-icon {
+    width: 68px;
+    height: 68px;
+    padding: 8px;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.18);
+    border: 1.5px solid rgba(255, 255, 255, 0.32);
+    object-fit: contain;
+    flex-shrink: 0;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+}
+
+.cat-title-row h1 {
+    margin: 0 0 0.25rem;
+    font-size: 1.6rem;
+    color: var(--gis-white);
+    font-weight: 800;
+    line-height: 1.2;
+}
+
+.cat-subtitle {
+    margin: 0;
+    color: rgba(255, 255, 255, 0.88);
+    font-size: 0.92rem;
+    line-height: 1.45;
+}
+
+.cat-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.tp-shield-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    border: 1.5px solid rgba(167, 243, 208, 0.55);
+    color: #ffffff;
+    font-size: 0.88rem;
+    font-weight: 700;
+    box-shadow: 0 4px 12px rgba(0, 10, 25, 0.22);
+}
+
+.tp-pill-icon {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+/* Alerta tablas faltantes */
+.cat-alert-missing {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 20px;
+    border-left: 4px solid var(--gis-red, #9c0303);
+    color: #7f1d1d;
+    font-size: 0.92rem;
+}
+
+.tp-alert-icon {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+/* ── Pestañas estilo Catálogo con iconos generosos ─────────────────────── */
+.cat-tabs-bar {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.cat-tab-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 10px 20px;
+    border-radius: 14px;
+    border: 1.5px solid rgba(3, 57, 102, 0.18);
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(12px);
+    color: var(--gis-blue, #033966);
+    font-weight: 700;
+    font-size: 0.96rem;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.cat-tab-icon-wrap.tp-tab-icon-wrap {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.98);
+    border: 1px solid rgba(3, 57, 102, 0.14);
+    padding: 4px;
+    flex-shrink: 0;
+    box-shadow: 0 2px 6px rgba(3, 57, 102, 0.14);
+}
+
+.cat-tab-icon {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+}
+
+.cat-tab-btn:hover {
+    background: rgba(255, 255, 255, 0.98);
+    transform: translateY(-1px);
+}
+
+.cat-tab-btn.active {
+    background: var(--gis-blue, #033966);
+    color: #ffffff;
+    border-color: var(--gis-blue, #033966);
+    box-shadow: var(--shadow-blue, 0 8px 20px rgba(3, 57, 102, 0.25));
+}
+
+.cat-tab-btn.active .cat-tab-icon-wrap {
+    background: #ffffff;
+    border-color: rgba(255, 255, 255, 0.85);
+}
+
+.cat-tab-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    background: rgba(3, 57, 102, 0.12);
+    color: var(--gis-blue, #033966);
+}
+
+.cat-tab-btn.active .cat-tab-count {
+    background: rgba(255, 255, 255, 0.22);
     color: #ffffff;
 }
-.form-label {
-    font-size: 1.3rem;
-    font-weight: 700;
-    color: var(--gis-blue);
+
+.cat-tab-panel {
+    display: none;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+    max-width: 100%;
 }
 
-/* Estilos de la tabla de los tiempos de producción */
-.div-table {
-    opacity: 0;
-    transform: scale(0.95);
-    transition: opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
-    box-sizing: border-box;
-    width: 45%;
-    max-height: 85vh;
-    padding: 1em;
-    margin: 0 5em;
-    background: var(--glass-bg-white) !important;
-    -webkit-backdrop-filter: blur(15px);
-    backdrop-filter: blur(15px);
-    border: 5px solid var(--glass-border-white) !important;
-    box-shadow: var(--glass-shadow) !important;
-    border-radius: 16px;
+.cat-tab-panel.active {
+    display: flex;
+}
+
+/* ── Barra de Filtros (Azul degradado GIS) ─────────────────────────────── */
+.filters-bar.cat-filters-bar {
+    margin-bottom: 0;
+    background: var(--glass-bg-blue) !important;
+    border: 1.5px solid var(--glass-border-blue) !important;
+    box-shadow: var(--glass-shadow-dark) !important;
+    color: var(--gis-white) !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 14px;
+    padding: 16px 20px;
+}
+
+.filters-bar.cat-filters-bar .filter-group {
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    overflow-y: auto;
-    overflow-x: auto;
-}
-.div-table.show {
-    opacity: 1;
-    transform: scale(1);
-    transition: opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
-}
-.div-table label {
-    font-size: 1.5em;
-    font-weight: 700;
-    color: #404040;
-    margin: 0.5em 0;
-}
-.table {
-    width: 80%;
-    font-size: 1.3em;
-}
-td,
-th {
-    padding: 1em;
-    text-align: center;
-    border: 1px solid #00000033;
-}
-th {
-    color: #fff;
-    background: var(--gis-blue);
-}
-td {
-    color: #404040;
-    background: #f0f0f0;
-}
-.celdas {
-    padding: 6px;
-    text-align: center;
-    font-size: 1em;
-    border: none;
-    width: 100%;
-}
-#btnTabla {
-    background: rgba(0, 128, 0, 0.849);
-    color: white;
-    font-size: 1.5em;
-    font-weight: bold;
-    padding: 0.5em 1em;
-    border: none;
-    border-radius: 5px;
-    transition: 0.3s;
-    margin: 1em;
-}
-#btnTabla:hover {
-    background-color: rgba(0, 100, 0, 0.93);
-    transition: 0.3s;
+    gap: 5px;
+    min-width: 170px;
+    flex: 1 1 180px;
 }
 
-#tabla {
+.filters-bar.cat-filters-bar .cat-search-group {
+    flex: 1.3 1 240px;
+}
+
+.filters-bar.cat-filters-bar .tp-filter-wide {
+    flex: 1.4 1 230px;
+}
+
+.filters-bar.cat-filters-bar .filter-group label {
+    color: var(--gis-white) !important;
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+    white-space: nowrap;
+}
+
+.cat-filters-bar .filter-input,
+.cat-filters-bar .filter-select {
+    width: 100%;
+    height: 42px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(147, 197, 253, 0.55);
+    background: var(--gis-white);
+    color: var(--gis-gray);
+    font-size: 0.9rem;
+    font-weight: 600;
+    transition: border-color var(--trans), box-shadow var(--trans);
+}
+
+.cat-filters-bar .filter-select:disabled {
+    background: rgba(255, 255, 255, 0.72);
+    color: #6b7280;
+    cursor: not-allowed;
+}
+
+.cat-filters-bar .filter-input:focus,
+.cat-filters-bar .filter-select:focus {
+    outline: none;
+    border-color: #38bdf8;
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.35);
+}
+
+.tp-filter-clear-btn {
+    height: 42px;
+    background: rgba(255, 255, 255, 0.16) !important;
+    border: 1.5px solid rgba(147, 197, 253, 0.55) !important;
+    color: var(--gis-white) !important;
+    box-shadow: 0 4px 10px rgba(0, 10, 25, 0.25) !important;
+    flex-shrink: 0;
+}
+
+.tp-filter-clear-btn:hover {
+    background: rgba(255, 255, 255, 0.28) !important;
+    border-color: #93c5fd !important;
+}
+
+/* ── Estado Vacío ──────────────────────────────────────────────────────── */
+.tp-empty-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 46px 24px;
+    gap: 12px;
+}
+
+.tp-empty-icon {
+    width: 72px;
+    height: 72px;
+    object-fit: contain;
+    opacity: 0.92;
+}
+
+.tp-empty-card h3 {
+    margin: 4px 0 0;
+    font-size: 1.25rem;
+    font-weight: 800;
+    color: var(--gis-blue, #033966);
+}
+
+.tp-empty-card p {
+    margin: 0;
+    max-width: 620px;
+    font-size: 0.94rem;
+    color: #4b5563;
+    line-height: 1.55;
+}
+
+/* ── Resumen de Clase y Banners ────────────────────────────────────────── */
+.tp-editor-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.tp-summary-strip {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(120px, 1fr));
+    gap: 12px;
+    padding: 14px 18px;
+}
+
+.tp-summary-chip {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(3, 57, 102, 0.05);
+    border: 1px solid rgba(3, 57, 102, 0.12);
+    min-width: 0;
+}
+
+.tp-chip-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: #526477;
+}
+
+.tp-chip-value {
+    font-size: 0.96rem;
+    font-weight: 800;
+    color: var(--gis-blue, #033966);
+    word-break: break-word;
+}
+
+.tp-operators-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+    padding: 15px 18px;
+    border-left: 5px solid #d97706 !important;
+    background: rgba(255, 251, 235, 0.94) !important;
+}
+
+.tp-info-banner {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    border-left: 5px solid var(--gis-blue, #033966) !important;
+    background: rgba(239, 246, 255, 0.92) !important;
+}
+
+.tp-banner-icon {
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.tp-banner-content {
+    flex: 1 1 0%;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.tp-banner-content > strong {
+    display: block;
+    font-size: 0.96rem;
+    color: #1f2937;
+    margin-bottom: 3px;
+}
+
+.tp-banner-content p {
+    margin: 0;
+    font-size: 0.88rem;
+    color: #374151;
+    line-height: 1.45;
+}
+
+.tp-active-ops-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.tp-op-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #fef3c7;
+    border: 1px solid #f59e0b;
+    color: #92400e;
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+/* ── Tarjeta de Tabla y Botones de Acción ──────────────────────────────── */
+.cat-table-card {
+    padding: 18px 20px;
+}
+
+.tp-table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+.tp-header-left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.cat-header-badges {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.tp-badge-dirty {
+    background: #fef3c7 !important;
+    color: #92400e !important;
+    border: 1px solid #f59e0b !important;
+}
+
+.tp-table-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.tp-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 18px !important;
+    font-size: 0.88rem !important;
+    font-weight: 700 !important;
+}
+
+.tp-btn-icon {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.cat-btn-compact {
+    padding: 8px 18px;
+    font-size: 0.86rem;
+}
+
+.cat-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin-top: 12px;
+}
+
+.tp-table {
     width: 100%;
     border-collapse: collapse;
-    margin-top: 20px;
 }
-@media (max-width: 991.98px) {
-    .lg-saavedra {
-        width: 50%;
-        padding: 1em;
+
+.tp-table th,
+.tp-table td {
+    vertical-align: middle;
+}
+
+.tp-table thead th:not(:first-child),
+.tp-matrix-table thead th:not(:first-child) {
+    text-align: center;
+}
+
+.tp-proc-name {
+    font-weight: 700;
+    color: #1e293b;
+    font-size: 0.94rem;
+}
+
+.tp-proc-sub {
+    display: block;
+    font-size: 0.76rem;
+    color: #64748b;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+/* Badges de estado */
+.tp-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tp-status-active {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+.tp-status-inactive {
+    background: #f1f5f9;
+    color: #475569;
+    border: 1px solid #cbd5e1;
+}
+
+.tp-status-machining {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+    margin-left: 6px;
+}
+
+/* Control numérico con botones - / + */
+.tp-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    justify-content: center;
+}
+
+.tp-step-btn {
+    width: 34px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1.5px solid rgba(3, 57, 102, 0.22);
+    background: #ffffff;
+    color: var(--gis-blue, #033966);
+    font-size: 1.1rem;
+    font-weight: 800;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tp-step-btn:hover {
+    background: #e0f2fe;
+    border-color: var(--gis-blue, #033966);
+}
+
+.tp-time-input {
+    width: 92px;
+    height: 36px;
+    text-align: center;
+    font-size: 0.98rem;
+    font-weight: 800;
+    color: #0f172a;
+    border: 1.5px solid rgba(3, 57, 102, 0.25);
+    border-radius: 9px;
+    background: #ffffff;
+    transition: all 0.15s ease;
+    -moz-appearance: textfield;
+    appearance: textfield;
+}
+
+.tp-time-input::-webkit-outer-spin-button,
+.tp-time-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+.tp-time-input:focus {
+    outline: none;
+    border-color: var(--gis-blue, #033966);
+    box-shadow: 0 0 0 3px rgba(3, 57, 102, 0.18);
+}
+
+.tp-time-input.is-dirty {
+    border-color: #d97706;
+    background: #fffbeb;
+    color: #92400e;
+}
+
+.tp-time-input.is-invalid {
+    border-color: var(--gis-red, #9c0303);
+    background: #fef2f2;
+    color: #991b1b;
+}
+
+tr.tp-row-dirty {
+    background: rgba(254, 243, 199, 0.42) !important;
+}
+
+.tp-diff-pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 800;
+    white-space: nowrap;
+}
+
+.tp-diff-neutral {
+    background: #f1f5f9;
+    color: #64748b;
+}
+
+.tp-diff-up {
+    background: #fee2e2;
+    color: #991b1b;
+}
+
+.tp-diff-down {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.tp-meta-val {
+    font-weight: 700;
+    color: var(--gis-blue, #033966);
+    white-space: nowrap;
+}
+
+.tp-meta-val-ext {
+    font-weight: 700;
+    color: #0a8504;
+    white-space: nowrap;
+}
+
+/* ── Guía de medidas oficiales (Chico / Mediano / Grande) ──────────────── */
+.tp-size-guide {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.tp-size-guide-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 11px;
+    border-radius: 999px;
+    font-size: 0.79rem;
+    font-weight: 600;
+}
+
+.tp-size-chico {
+    background: #dbeafe;
+    color: #1e40af;
+    border: 1px solid #93c5fd;
+}
+
+.tp-size-mediano {
+    background: #fef3c7;
+    color: #92400e;
+    border: 1px solid #fcd34d;
+}
+
+.tp-size-grande {
+    background: #dcfce7;
+    color: #166534;
+    border: 1px solid #86efac;
+}
+
+/* ── Celda de matriz comparativa (Chico | Mediano | Grande) ────────────── */
+.tp-matrix-cell {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 2px;
+}
+
+.tp-matrix-metas {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    font-size: 0.75rem;
+}
+
+.tp-meta-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tp-meta-420 {
+    background: rgba(3, 57, 102, 0.09);
+    color: var(--gis-blue, #033966);
+}
+
+.tp-meta-660 {
+    background: rgba(10, 133, 4, 0.11);
+    color: #0a8504;
+}
+
+.tp-matrix-base-hint {
+    font-size: 0.72rem;
+    color: #64748b;
+}
+
+.tp-matrix-base-hint.is-changed {
+    color: #b45309;
+    font-weight: 700;
+}
+
+/* ── Bitácora ──────────────────────────────────────────────────────────── */
+.tp-scope-badge {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.tp-scope-ot {
+    background: #dbeafe;
+    color: #1e40af;
+    border: 1px solid #93c5fd;
+}
+
+.tp-scope-tpl {
+    background: #ede9fe;
+    color: #5b21b6;
+    border: 1px solid #c4b5fd;
+}
+
+.tp-log-changes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.tp-log-pill {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 8px;
+    background: rgba(3, 57, 102, 0.08);
+    color: #0f172a;
+    font-size: 0.78rem;
+    font-weight: 600;
+}
+
+.tp-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    margin-top: 14px;
+    font-weight: 700;
+    color: var(--gis-blue, #033966);
+}
+
+/* ── Modal de Confirmación ─────────────────────────────────────────────── */
+.cat-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9990;
+    background: rgba(3, 25, 48, 0.56);
+    backdrop-filter: blur(5px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.cat-modal-box.tp-modal-box {
+    width: 100%;
+    max-width: 640px;
+    max-height: 90vh;
+    background: #ffffff;
+    border-radius: 20px;
+    box-shadow: 0 24px 60px rgba(0, 15, 35, 0.35);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.cat-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.4rem;
+    background: var(--glass-bg-blue);
+    color: #ffffff;
+}
+
+.tp-modal-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.tp-modal-header-icon {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+}
+
+.cat-modal-header h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.cat-modal-close {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 10px;
+    width: 40px;
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 6px;
+}
+
+.cat-modal-close img {
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
+}
+
+.cat-modal-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+
+.cat-modal-body {
+    padding: 1.25rem 1.4rem;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.tp-modal-context {
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #f1f5f9;
+    border: 1px solid #cbd5e1;
+    font-weight: 700;
+    color: var(--gis-blue, #033966);
+    font-size: 0.92rem;
+}
+
+.tp-modal-shield-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #ecfdf5;
+    border: 1px solid #6ee7b7;
+    color: #065f46;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.tp-note-icon {
+    width: 26px;
+    height: 26px;
+    object-fit: contain;
+    flex-shrink: 0;
+}
+
+.tp-diff-box {
+    border: 1.5px solid rgba(3, 57, 102, 0.16);
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.tp-diff-header {
+    background: rgba(3, 57, 102, 0.08);
+    padding: 8px 14px;
+    font-size: 0.84rem;
+    font-weight: 800;
+    color: var(--gis-blue, #033966);
+}
+
+.tp-diff-list {
+    max-height: 210px;
+    overflow-y: auto;
+    padding: 8px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.tp-diff-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed rgba(3, 57, 102, 0.12);
+    font-size: 0.88rem;
+}
+
+.tp-diff-row:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.cat-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 12px;
+}
+
+.cat-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.cat-field label {
+    font-size: 0.84rem;
+    font-weight: 700;
+    color: var(--gis-blue, #033966);
+}
+
+.cat-required {
+    color: var(--gis-red, #9c0303);
+}
+
+.cat-field select,
+.cat-field textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(3, 57, 102, 0.22);
+    font-family: inherit;
+    font-size: 0.9rem;
+    color: #1f2937;
+    background: #ffffff;
+}
+
+.cat-field select:focus,
+.cat-field textarea:focus {
+    outline: none;
+    border-color: var(--gis-blue, #033966);
+    box-shadow: 0 0 0 3px rgba(3, 57, 102, 0.14);
+}
+
+.cat-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 1rem 1.4rem;
+    background: #f8fafc;
+    border-top: 1px solid #e2e8f0;
+}
+
+.tp-loading-row {
+    text-align: center;
+    padding: 28px 14px !important;
+    color: #475569;
+    font-weight: 600;
+}
+
+.tp-loading-spinner {
+    width: 34px;
+    height: 34px;
+    vertical-align: middle;
+    margin-right: 10px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════ */
+/* RESPONSIVE (TABLET Y MÓVIL — ESTILO TARJETAS LIMPIAS DE CATÁLOGOS)     */
+/* ══════════════════════════════════════════════════════════════════════ */
+@media (max-width: 1100px) {
+    .tp-summary-strip {
+        grid-template-columns: repeat(3, minmax(120px, 1fr));
     }
-    form {
+}
+
+@media (max-width: 768px) {
+    .cat-wrapper.tp-wrapper {
+        width: 96%;
+        max-width: 100%;
+        margin: 14px auto 32px;
+        gap: 12px;
+        overflow-x: hidden;
+    }
+
+    .tp-info-banner,
+    .tp-operators-banner {
         flex-direction: column;
-        align-items: center;
-        margin-top: 1em;
-        overflow-y: auto;
-        overflow-x: auto;
-    }
-
-    .search {
-        width: 95%;
-        margin: 1em 0;
-        padding: 1em;
-        font-size: 0.7em;
-    }
-
-    .form-select {
-        width: 80%;
-        font-size: 1.3em;
-        padding: 0.5em;
-    }
-
-    .form-label {
-        font-size: 1.2em;
-        margin: 0em 0.2em;
-    }
-
-    h1,
-    h2,
-    h3 {
-        font-size: 1.5em;
-        margin: 0.5em;
-    }
-
-    .filtros,
-    .filtros2 {
-        font-size: 0.8em;
-        padding: 0.5em;
-    }
-
-    /* TABLA */
-        /* Tabla responsiva con encabezados fijos y scroll */
-    .div-table {
-        width: 100%;
-        max-height: 90vh; /* Más altura si quieres */
-        padding: 1em;
-        overflow-x: auto;
-        overflow-y: auto;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px 14px;
+        max-width: 100%;
         box-sizing: border-box;
-        margin-top: 1em;
+    }
+
+    .tp-size-guide-chip {
+        white-space: normal;
+        max-width: 100%;
+        font-size: 0.76rem;
+    }
+
+    .filters-bar.cat-filters-bar .filter-group,
+    .filters-bar.cat-filters-bar .cat-search-group,
+    .filters-bar.cat-filters-bar .tp-filter-wide {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+    }
+
+    .cat-filters-bar .filter-select,
+    .cat-filters-bar .filter-input {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        text-overflow: ellipsis;
+    }
+
+    .tp-table-header h2,
+    .table-card-header h2 {
+        font-size: 0.98rem;
+        word-break: break-word;
+    }
+
+    .tp-matrix-cell {
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .tp-stepper {
+        max-width: 100%;
+    }
+
+    .cat-header-panel {
+        padding: 1.1rem 1.2rem;
+    }
+
+    .cat-header-icon.tp-header-icon {
+        width: 56px;
+        height: 56px;
+    }
+
+    .cat-title-row h1 {
+        font-size: 1.28rem;
+    }
+
+    .cat-subtitle {
+        font-size: 0.84rem;
+    }
+
+    .tp-shield-pill {
+        width: 100%;
+        justify-content: center;
+        font-size: 0.82rem;
+    }
+
+    .cat-tabs-bar {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .cat-tab-btn {
+        justify-content: flex-start;
+        padding: 10px 14px;
+        width: 100%;
+    }
+
+    .cat-tab-count {
+        margin-left: auto;
+    }
+
+    .filters-bar.cat-filters-bar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 14px;
+        gap: 10px;
+    }
+
+    .filters-bar.cat-filters-bar .filter-group {
+        min-width: 0;
+        flex: 1 1 auto;
+    }
+
+    .tp-filter-clear-btn {
+        width: 100%;
+    }
+
+    .tp-summary-strip {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding: 12px;
+        gap: 8px;
+    }
+
+    .tp-table-header {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .tp-table-actions {
+        width: 100%;
+        flex-direction: column;
+    }
+
+    .tp-action-btn {
+        width: 100%;
+    }
+
+    .cat-table-card {
+        padding: 12px;
+        max-width: 100%;
+        overflow: hidden;
+    }
+
+    .cat-table-scroll {
+        overflow-x: visible;
+        max-width: 100%;
+    }
+
+    /* Tarjetas móviles limpias (sin scroll horizontal incómodo) */
+    .gis-table.tp-table,
+    .tp-table {
+        display: block !important;
+        min-width: 0 !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        border-collapse: separate;
+        border-spacing: 0;
+    }
+
+    .tp-table thead {
+        display: none !important;
+    }
+
+    .tp-table tbody {
+        display: flex !important;
+        flex-direction: column;
+        gap: 12px;
+        width: 100%;
+        max-width: 100%;
+    }
+
+    .tp-table tbody tr {
+        display: block !important;
+        width: 100%;
+        max-width: 100%;
+        box-sizing: border-box;
+        background: rgba(255, 255, 255, 0.97);
+        border: 1.5px solid rgba(3, 57, 102, 0.14);
+        border-radius: 14px;
+        padding: 10px 12px;
+        box-shadow: 0 3px 10px rgba(3, 57, 102, 0.08);
+    }
+
+    .tp-table tbody tr td {
+        display: flex !important;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 8px 0;
+        border: none;
+        border-bottom: 1px dashed rgba(3, 57, 102, 0.12);
+        text-align: right;
+        white-space: normal;
+        width: 100% !important;
+        max-width: 100%;
+        box-sizing: border-box;
+    }
+
+    .tp-time-input {
+        width: 74px;
+    }
+
+    .tp-table tbody tr td:last-child {
+        border-bottom: none;
+    }
+
+    .tp-table tbody tr td::before {
+        content: attr(data-label);
+        font-size: 0.74rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.35px;
+        color: var(--gis-blue, #033966);
+        text-align: left;
+        flex-shrink: 0;
+    }
+
+    .tp-table tbody tr td[data-label="Proceso"],
+    .tp-table tbody tr td[data-label="Cambios Realizados"] {
+        flex-direction: column;
+        align-items: flex-start;
+        text-align: left;
+    }
+
+    .tp-matrix-table tbody tr td .tp-matrix-cell {
+        align-items: flex-end;
+    }
+
+    .tp-matrix-table tbody tr td .tp-matrix-metas {
+        justify-content: flex-end;
+    }
+
+    .tp-table tbody tr td.tp-loading-row {
         display: block;
+        text-align: center;
+        border-bottom: none;
     }
 
-    .table {
-        font-size: 0.8rem;
-        width: 1000px; /* Fuerza ancho para evitar que se rompa la tabla */
-        table-layout: auto;
-        border-collapse: collapse;
+    .tp-table tbody tr td.tp-loading-row::before {
+        display: none;
     }
 
-    .table th {
-        position: sticky;
-        top: 0;
-        background: var(--gis-blue);
-        color: white;
-        z-index: 10;
-        padding: 0.6em;
-        white-space: nowrap;
+    .cat-modal-footer {
+        flex-direction: column-reverse;
+        align-items: stretch;
     }
 
-    td, th {
-        padding: 0.6em;
-        font-size: 1em;
-        white-space: nowrap;
-    }
-
-    #btnTabla {
-        font-size: 1em;
-        transform: translateX(200%);
-        padding: 0.5em 1em;
-    }
-    .alert {
-        font-size: 1em;
-        width: 90%;
+    .cat-modal-footer .btns {
+        width: 100%;
     }
 }

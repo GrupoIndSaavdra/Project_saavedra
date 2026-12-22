@@ -10,9 +10,15 @@ class tiempoproduccion extends Model
     protected $table = 'tiempos_produccion';
 
     protected $fillable = [
+        'id_clase',
         'clase',
         'tamanio',
         'proceso',
-        'tiempo'
+        'tiempo',
     ];
+
+    public function claseModel()
+    {
+        return $this->belongsTo(Clase::class, 'id_clase');
+    }
 }
