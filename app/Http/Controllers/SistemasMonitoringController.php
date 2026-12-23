@@ -23,14 +23,16 @@ class SistemasMonitoringController extends Controller
     {
         $validated = $request->validate([
             'range' => 'nullable|string|in:1h,24h,72h',
+            'source' => 'nullable|string|in:auto,local,cpanel',
             'force' => 'nullable|boolean',
         ]);
 
         $range = (string) ($validated['range'] ?? '24h');
+        $source = (string) ($validated['source'] ?? 'auto');
         $force = (bool) ($validated['force'] ?? false);
 
         try {
-            $payload = $monitoring->getDashboardPayload($range, $force);
+            $payload = $monitoring->getDashboardPayload($range, $force, $source);
 
             return response()->json([
                 'success' => true,

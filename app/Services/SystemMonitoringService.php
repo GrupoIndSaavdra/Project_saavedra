@@ -18,39 +18,47 @@ class SystemMonitoringService
 
     /**
      * Construye el payload completo para el Dashboard de Monitoreo de Sistemas.
+     *
+     * @param  string  $range   Ventana temporal ('1h', '24h', '72h')
+     * @param  bool    $forceRefresh
+     * @param  string  $source  Servidor seleccionado para métricas de rendimiento ('auto', 'local', 'cpanel')
      */
-    public function getDashboardPayload(string $range = '24h', bool $forceRefresh = false): array
+    public function getDashboardPayload(string $range = '24h', bool $forceRefresh = false, string $source = 'auto'): array
     {
         $range = in_array($range, ['1h', '24h', '72h'], true) ? $range : '24h';
         $isCloud = SyncDeletionTracker::isCloudNode();
         $isDev = $this->isDevEnvironment();
 
-        $performance = $this->getResponseTimeMetrics($range);
+        // Resolver servidor seleccionado por defecto según entorno
+        $selectedSource = in_array($source, ['local', 'cpanel'], true)
+            ? $source
+            : ($isCloud || $isDev ? 'cpanel' : 'local');
 
         $remoteCloudMetrics = null;
         if (! $isCloud) {
+            $cloudRange = ($selectedSource === 'cpanel') ? $range : '24h';
             $remoteCloudMetrics = $this->fetchRemoteNodeMetrics(
                 (string) config('sync.cloud_url', ''),
-                'sistemas_monitoring_cloud_sync_v1',
-                $forceRefresh
+                "sistemas_monitoring_cloud_sync_v2_{$cloudRange}",
+                $forceRefresh,
+                $cloudRange
             );
         }
 
+        $remoteLocalMetrics = null;
         if ($isCloud) {
             $currentDisk = $this->getCurrentNodeDiskMetrics($forceRefresh);
             $cpanelDisk = $this->getCpanelDiskMetrics($forceRefresh, $currentDisk, null);
             $localTelemetry = $this->getSavedLocalTelemetry();
             $localDisk = $this->formatLocalDiskFromTelemetry($localTelemetry);
-            $remotePerfSummary = $localTelemetry['response_summary'] ?? null;
         } elseif ($isDev) {
-            // En entorno de pruebas (laptop dev) NUNCA leemos el disco local de desarrollo:
-            // consultamos primero el servidor real de Planta Tecámac (SYNC_LOCAL_URL) y,
-            // si no es alcanzable desde esta red, usamos la telemetría guardada en cPanel.
             $localServerUrl = (string) config('sync.local_url', '');
+            $localRange = ($selectedSource === 'local') ? $range : '24h';
             $remoteLocalMetrics = $this->fetchRemoteNodeMetrics(
                 $localServerUrl,
-                'sistemas_monitoring_local_srv_v1',
-                $forceRefresh
+                "sistemas_monitoring_local_srv_v2_{$localRange}",
+                $forceRefresh,
+                $localRange
             );
 
             if (is_array($remoteLocalMetrics) && ! empty($remoteLocalMetrics['disk']['available'])) {
@@ -75,53 +83,32 @@ class SystemMonitoringService
             }
 
             $cpanelDisk = $this->getCpanelDiskMetrics($forceRefresh, null, $remoteCloudMetrics);
-            $remotePerfSummary = is_array($remoteCloudMetrics) ? ($remoteCloudMetrics['response_summary'] ?? null) : null;
         } else {
             // Servidor físico real de Planta Tecámac
             $localDisk = $this->getCurrentNodeDiskMetrics($forceRefresh);
             $localDisk['source'] = 'live';
             $localDisk['source_label'] = 'Lectura en tiempo real';
             $cpanelDisk = $this->getCpanelDiskMetrics($forceRefresh, null, $remoteCloudMetrics);
-            $remotePerfSummary = is_array($remoteCloudMetrics) ? ($remoteCloudMetrics['response_summary'] ?? null) : null;
         }
+
+        // Resolver las métricas de rendimiento (view_performance_logs) del servidor SELECCIONADO
+        $performance = $this->resolveSelectedPerformance(
+            $selectedSource,
+            $range,
+            $isCloud,
+            $isDev,
+            $remoteCloudMetrics,
+            $remoteLocalMetrics,
+            $isCloud ? ($localTelemetry ?? null) : ($remoteCloudMetrics['local_telemetry'] ?? null)
+        );
 
         $nodeType = $isCloud ? 'cpanel' : ($isDev ? 'dev' : 'local');
         $nodeLabel = $isCloud ? 'cPanel / Nube' : ($isDev ? 'Entorno de Pruebas (Dev)' : 'Servidor Local');
 
-        $performance['comparison'] = [
-            'current' => [
-                'node' => $nodeType,
-                'label' => $isCloud ? 'cPanel (Nube)' : ($isDev ? 'BD Local (Dev)' : 'Servidor Local'),
-                'avg_ms' => $performance['summary']['avg_ms'],
-                'p95_ms' => $performance['summary']['p95_ms'],
-                'max_ms' => $performance['summary']['max_ms'],
-                'total_requests' => $performance['summary']['total_requests'],
-                'slow_count' => $performance['summary']['slow_count'],
-                'available' => $performance['table_exists'],
-            ],
-            'remote' => $remotePerfSummary ? [
-                'node' => $isCloud ? 'local' : 'cpanel',
-                'label' => $isCloud ? 'Servidor Local (Planta)' : 'cPanel (Nube)',
-                'avg_ms' => (float) ($remotePerfSummary['avg_ms'] ?? 0),
-                'p95_ms' => (float) ($remotePerfSummary['p95_ms'] ?? 0),
-                'max_ms' => (float) ($remotePerfSummary['max_ms'] ?? 0),
-                'total_requests' => (int) ($remotePerfSummary['total_requests'] ?? 0),
-                'slow_count' => (int) ($remotePerfSummary['slow_count'] ?? 0),
-                'reported_at' => $remotePerfSummary['reported_at'] ?? null,
-                'available' => true,
-            ] : [
-                'node' => $isCloud ? 'local' : 'cpanel',
-                'label' => $isCloud ? 'Servidor Local (Planta)' : 'cPanel (Nube)',
-                'available' => false,
-                'reason' => $isCloud
-                    ? 'Aún no se recibe telemetría reciente desde el servidor local.'
-                    : 'Sin conexión o sin token configurado hacia la API de cPanel.',
-            ],
-        ];
-
         return [
             'generated_at' => now()->toIso8601String(),
             'generated_at_human' => now()->format('d/m/Y H:i:s'),
+            'selected_source' => $selectedSource,
             'current_node' => [
                 'type' => $nodeType,
                 'label' => $nodeLabel,
@@ -137,17 +124,180 @@ class SystemMonitoringService
     }
 
     /**
+     * Resuelve las métricas de rendimiento (KPIs, tendencia, rutas lentas y peticiones)
+     * correspondientes al servidor seleccionado por el usuario ('local' o 'cpanel').
+     */
+    protected function resolveSelectedPerformance(
+        string $selectedSource,
+        string $range,
+        bool $isCloud,
+        bool $isDev,
+        ?array $remoteCloudMetrics,
+        ?array $remoteLocalMetrics,
+        ?array $localTelemetry
+    ): array {
+        $canPrune = ($selectedSource === 'cpanel' && $isCloud)
+            || ($selectedSource === 'local' && ! $isCloud && ! $isDev);
+
+        if ($selectedSource === 'cpanel') {
+            $sourceLabel = 'Servidor cPanel · Neubox';
+            $sourceHost = (string) (parse_url((string) config('sync.cloud_url', 'https://api.grupoindsaavedra.com'), PHP_URL_HOST) ?: 'api.grupoindsaavedra.com');
+
+            if ($isCloud) {
+                $perf = $this->getResponseTimeMetrics($range);
+                $perf['source'] = 'cpanel';
+                $perf['source_label'] = $sourceLabel;
+                $perf['source_host'] = $sourceHost;
+                $perf['source_mode'] = 'En vivo';
+                $perf['available'] = true;
+                $perf['can_prune'] = true;
+
+                return $perf;
+            }
+
+            if (is_array($remoteCloudMetrics) && is_array($remoteCloudMetrics['performance'] ?? null)) {
+                $perf = $remoteCloudMetrics['performance'];
+                $perf['source'] = 'cpanel';
+                $perf['source_label'] = $sourceLabel;
+                $perf['source_host'] = $sourceHost;
+                $perf['source_mode'] = 'Remoto en vivo (Sync API)';
+                $perf['available'] = true;
+                $perf['can_prune'] = false;
+
+                return $perf;
+            }
+
+            $cloudErr = (! empty($remoteCloudMetrics['disk']['available']))
+                ? 'cPanel respondió disco pero aún no tiene desplegada la consulta de tiempos de respuesta remotos.'
+                : ($remoteCloudMetrics['error'] ?? 'No se pudieron consultar los tiempos de respuesta de cPanel.');
+
+            return $this->emptyPerformancePayload(
+                $range,
+                'cpanel',
+                $sourceLabel,
+                $sourceHost,
+                $cloudErr
+            );
+        }
+
+        // selectedSource === 'local'
+        $sourceLabel = 'Servidor Local · Planta Tecámac';
+        $sourceHost = (string) (parse_url((string) config('sync.local_url', 'http://192.168.1.81'), PHP_URL_HOST) ?: '192.168.1.81');
+
+        if (! $isCloud && ! $isDev) {
+            $perf = $this->getResponseTimeMetrics($range);
+            $perf['source'] = 'local';
+            $perf['source_label'] = $sourceLabel;
+            $perf['source_host'] = (string) gethostname();
+            $perf['source_mode'] = 'En vivo';
+            $perf['available'] = true;
+            $perf['can_prune'] = true;
+
+            return $perf;
+        }
+
+        // Desde Dev en LAN: lectura remota en vivo desde 192.168.1.81
+        if (is_array($remoteLocalMetrics) && is_array($remoteLocalMetrics['performance'] ?? null)) {
+            $perf = $remoteLocalMetrics['performance'];
+            $perf['source'] = 'local';
+            $perf['source_label'] = $sourceLabel;
+            $perf['source_host'] = (string) ($remoteLocalMetrics['hostname'] ?? $sourceHost);
+            $perf['source_mode'] = 'Remoto en vivo (Planta)';
+            $perf['available'] = true;
+            $perf['can_prune'] = false;
+
+            return $perf;
+        }
+
+        // Desde cPanel (o Dev fuera de LAN): leer telemetría empujada por saavedra:sync
+        if (is_array($localTelemetry)) {
+            $byRange = $localTelemetry['performance_by_range'] ?? null;
+            $snapPerf = (is_array($byRange) && is_array($byRange[$range] ?? null))
+                ? $byRange[$range]
+                : ($localTelemetry['performance'] ?? null);
+
+            if (is_array($snapPerf)) {
+                $perf = $snapPerf;
+                $perf['source'] = 'local';
+                $perf['source_label'] = $sourceLabel;
+                $perf['source_host'] = (string) ($localTelemetry['hostname'] ?? $sourceHost);
+                $perf['source_mode'] = 'Telemetría sync';
+                $perf['reported_at'] = $localTelemetry['reported_at'] ?? null;
+                $perf['available'] = true;
+                $perf['can_prune'] = false;
+
+                return $perf;
+            }
+        }
+
+        $localErr = $isCloud
+            ? 'Esperando telemetría de tiempos de respuesta desde Planta Tecámac (se envía en cada saavedra:sync).'
+            : ((! empty($remoteLocalMetrics['disk']['available']))
+                ? "El servidor local ({$sourceHost}) respondió disco pero aún no tiene desplegada la consulta de tiempos de respuesta remotos."
+                : ($remoteLocalMetrics['error'] ?? "No se pudieron consultar los tiempos de respuesta del servidor local ({$sourceHost})."));
+
+        return $this->emptyPerformancePayload(
+            $range,
+            'local',
+            $sourceLabel,
+            $sourceHost,
+            $localErr
+        );
+    }
+
+    /**
+     * Estructura vacía consistente cuando no hay telemetría/conexión de rendimiento del nodo elegido.
+     */
+    protected function emptyPerformancePayload(
+        string $range,
+        string $source,
+        string $sourceLabel,
+        string $sourceHost,
+        string $error
+    ): array {
+        return [
+            'available' => false,
+            'table_exists' => false,
+            'range' => $range,
+            'source' => $source,
+            'source_label' => $sourceLabel,
+            'source_host' => $sourceHost,
+            'source_mode' => 'Sin datos',
+            'can_prune' => false,
+            'error' => $error,
+            'summary' => [
+                'total_requests' => 0,
+                'avg_ms' => 0,
+                'min_ms' => 0,
+                'max_ms' => 0,
+                'p95_ms' => 0,
+                'fast_count' => 0,
+                'moderate_count' => 0,
+                'slow_count' => 0,
+                'error_count' => 0,
+                'status' => 'ok',
+            ],
+            'series' => [],
+            'top_slow_routes' => [],
+            'recent_requests' => [],
+        ];
+    }
+
+    /**
      * Genera el paquete de métricas para responder en GET /api/sync/server-metrics.
      */
-    public function getRemoteApiPayload(): array
+    public function getRemoteApiPayload(string $range = '24h'): array
     {
+        $range = in_array($range, ['1h', '24h', '72h'], true) ? $range : '24h';
         $isCloud = SyncDeletionTracker::isCloudNode();
         $currentDisk = $this->getCurrentNodeDiskMetrics(false);
         $diskPayload = $isCloud
             ? $this->getCpanelDiskMetrics(false, $currentDisk, null)
             : $currentDisk;
 
-        $perfSummary = $this->getResponseTimeSummary('24h');
+        $perfFull = $this->getResponseTimeMetrics($range);
+        $perfSummary = $perfFull['summary'];
+        $perfSummary['reported_at'] = now()->toIso8601String();
 
         $payload = [
             'node' => $isCloud ? 'cpanel' : 'local',
@@ -156,6 +306,7 @@ class SystemMonitoringService
             'os' => PHP_OS_FAMILY,
             'disk' => $diskPayload,
             'response_summary' => $perfSummary,
+            'performance' => $perfFull,
             'reported_at' => now()->toIso8601String(),
         ];
 
@@ -176,7 +327,20 @@ class SystemMonitoringService
         if (isset($disk['drive']) && is_string($disk['drive'])) {
             $disk['drive'] = str_replace('\\', '', $disk['drive']);
         }
-        $perfSummary = $this->getResponseTimeSummary('24h');
+
+        // Incluir métricas por ventana (1h, 24h, 72h) de forma compacta (<10 KB) y segura contra WAF
+        $limits = [
+            '1h' => [5, 5],
+            '24h' => [6, 8],
+            '72h' => [5, 5],
+        ];
+        $perfByRange = [];
+        foreach ($limits as $r => [$topLim, $recLim]) {
+            $perfByRange[$r] = $this->sanitizePerformanceForTelemetry($this->getResponseTimeMetrics($r, $topLim, $recLim));
+        }
+
+        $perfSummary = $perfByRange['24h']['summary'];
+        $perfSummary['reported_at'] = now()->toIso8601String();
 
         return [
             'node' => 'local',
@@ -185,8 +349,92 @@ class SystemMonitoringService
             'os' => PHP_OS_FAMILY,
             'disk' => $disk,
             'response_summary' => $perfSummary,
+            'performance_by_range' => $perfByRange,
             'reported_at' => now()->toIso8601String(),
         ];
+    }
+
+    /**
+     * Compacta y sanitiza métricas de telemetría para mantener el POST <10 KB
+     * y evitar falsos positivos WAF/ModSecurity en Neubox.
+     */
+    protected function sanitizePerformanceForTelemetry(array $perf): array
+    {
+        $cleanStr = static function ($val, int $max = 70): string {
+            $s = (string) ($val ?? '');
+            $qPos = strpos($s, '?');
+            if ($qPos !== false) {
+                $s = substr($s, 0, $qPos);
+            }
+            $s = str_replace(['\\', 'http://', 'https://'], ['', '', ''], $s);
+
+            return mb_substr($s, 0, $max);
+        };
+
+        // Downsample serie si supera 18 puntos (ej. ventana 72h)
+        $series = is_array($perf['series'] ?? null) ? $perf['series'] : [];
+        if (count($series) > 18) {
+            $chunkSize = (int) ceil(count($series) / 18);
+            $compactSeries = [];
+            foreach (array_chunk($series, $chunkSize) as $chunk) {
+                $hits = 0;
+                $weightedAvg = 0.0;
+                $maxMs = 0.0;
+                foreach ($chunk as $pt) {
+                    $h = max(1, (int) ($pt['hits'] ?? 1));
+                    $hits += $h;
+                    $weightedAvg += ((float) ($pt['avg_ms'] ?? 0)) * $h;
+                    $maxMs = max($maxMs, (float) ($pt['max_ms'] ?? 0));
+                }
+                $compactSeries[] = [
+                    'label' => (string) ($chunk[0]['label'] ?? ''),
+                    'avg_ms' => round($weightedAvg / max(1, $hits), 1),
+                    'max_ms' => round($maxMs, 1),
+                    'hits' => $hits,
+                ];
+            }
+            $perf['series'] = $compactSeries;
+        } else {
+            $perf['series'] = array_map(static fn ($pt) => [
+                'label' => (string) ($pt['label'] ?? ''),
+                'avg_ms' => (float) ($pt['avg_ms'] ?? 0),
+                'max_ms' => (float) ($pt['max_ms'] ?? 0),
+                'hits' => (int) ($pt['hits'] ?? 0),
+            ], $series);
+        }
+
+        $top = [];
+        foreach (($perf['top_slow_routes'] ?? []) as $row) {
+            $top[] = [
+                'route' => $cleanStr($row['route'] ?? ''),
+                'url' => $cleanStr($row['url'] ?? ''),
+                'vista' => $cleanStr($row['vista'] ?? ''),
+                'hits' => (int) ($row['hits'] ?? 0),
+                'avg_ms' => (float) ($row['avg_ms'] ?? 0),
+                'max_ms' => (float) ($row['max_ms'] ?? 0),
+                'status' => (string) ($row['status'] ?? 'ok'),
+                'last_seen' => (string) ($row['last_seen'] ?? '—'),
+            ];
+        }
+        $perf['top_slow_routes'] = $top;
+
+        $recent = [];
+        foreach (($perf['recent_requests'] ?? []) as $row) {
+            $recent[] = [
+                'url' => $cleanStr($row['url'] ?? ''),
+                'ruta' => $cleanStr($row['ruta'] ?? ''),
+                'vista' => $cleanStr($row['vista'] ?? ''),
+                'metodo' => (string) ($row['metodo'] ?? 'GET'),
+                'tiempo_ms' => (float) ($row['tiempo_ms'] ?? 0),
+                'matricula' => $cleanStr($row['matricula'] ?? '—', 24),
+                'status_code' => (int) ($row['status_code'] ?? 200),
+                'status' => (string) ($row['status'] ?? 'ok'),
+                'created_at' => (string) ($row['created_at'] ?? '—'),
+            ];
+        }
+        $perf['recent_requests'] = $recent;
+
+        return $perf;
     }
 
     /**
@@ -355,7 +603,7 @@ class SystemMonitoringService
     /**
      * Consulta la tabla view_performance_logs para estadísticas, tendencia, top rutas y peticiones recientes.
      */
-    public function getResponseTimeMetrics(string $range = '24h'): array
+    public function getResponseTimeMetrics(string $range = '24h', int $topLimit = 10, int $recentLimit = 30): array
     {
         if (! Schema::hasTable('view_performance_logs')) {
             return [
@@ -423,7 +671,7 @@ class SystemMonitoringService
             ->where('created_at', '>=', $since)
             ->groupBy('route_key')
             ->orderByDesc('avg_ms')
-            ->limit(10)
+            ->limit($topLimit)
             ->get();
 
         $topSlowRoutes = [];
@@ -456,7 +704,7 @@ class SystemMonitoringService
             ])
             ->where('created_at', '>=', $since)
             ->orderByDesc('id')
-            ->limit(30)
+            ->limit($recentLimit)
             ->get();
 
         $recentRequests = [];
@@ -888,7 +1136,7 @@ class SystemMonitoringService
      * Consulta las métricas remotas de otro nodo (cPanel o Servidor Local Planta)
      * vía GET {baseUrl}/api/sync/server-metrics con X-Sync-Token.
      */
-    protected function fetchRemoteNodeMetrics(string $baseUrl, string $cacheKey, bool $forceRefresh = false): ?array
+    protected function fetchRemoteNodeMetrics(string $baseUrl, string $cacheKey, bool $forceRefresh = false, string $range = '24h'): ?array
     {
         $token = $this->resolveSyncToken();
         $cleanUrl = rtrim(trim($baseUrl), '/');
@@ -915,8 +1163,8 @@ class SystemMonitoringService
                 'Accept' => 'application/json',
             ])
                 ->withOptions(['verify' => (bool) config('sync.ssl_verify', false)])
-                ->timeout(max(2, (int) config('sync.ping_timeout', 4)))
-                ->get("{$cleanUrl}/api/sync/server-metrics");
+                ->timeout(max(6, (int) config('sync.ping_timeout', 4)))
+                ->get("{$cleanUrl}/api/sync/server-metrics", ['range' => $range]);
 
             $pingMs = round((microtime(true) - $started) * 1000, 1);
 

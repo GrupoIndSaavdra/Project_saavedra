@@ -80,9 +80,9 @@
             </aside>
         </div>
 
-        {{-- ═══ FILA 2: Tarjetas de Servidores (Cristal Azul Oscuro + Borde Neón) ═══ --}}
-        <section class="sis-servers-grid" aria-label="Espacio en disco de servidores">
-            <article class="sis-node-card" id="cardLocalServer" data-tier="none">
+        {{-- ═══ FILA 2: Tarjetas de Servidores Seleccionables (Cristal Azul Oscuro + Borde Neón) ═══ --}}
+        <section class="sis-servers-grid" aria-label="Espacio en disco de servidores (clic para ver sus tiempos de respuesta)">
+            <article class="sis-node-card is-selectable" id="cardLocalServer" data-tier="none" data-source="local" role="button" tabindex="0" aria-pressed="false">
                 <header class="sis-node-header">
                     <div class="sis-node-id">
                         <span class="sis-node-icon sis-node-icon--blue" aria-hidden="true">
@@ -100,6 +100,7 @@
                         </div>
                     </div>
                     <div class="sis-node-badges">
+                        <span class="sis-select-pill" id="localSelectPill">Clic para ver métricas</span>
                         <span class="sis-mini-badge sis-mini-badge--cyan" id="localPingBadge" hidden></span>
                         <span class="sis-mini-badge" id="localSourceBadge"><span class="sk-inline sk-w-70"></span></span>
                     </div>
@@ -122,7 +123,7 @@
                 </div>
             </article>
 
-            <article class="sis-node-card" id="cardCpanelServer" data-tier="none">
+            <article class="sis-node-card is-selectable" id="cardCpanelServer" data-tier="none" data-source="cpanel" role="button" tabindex="0" aria-pressed="false">
                 <header class="sis-node-header">
                     <div class="sis-node-id">
                         <span class="sis-node-icon sis-node-icon--green" aria-hidden="true">
@@ -137,6 +138,7 @@
                         </div>
                     </div>
                     <div class="sis-node-badges">
+                        <span class="sis-select-pill" id="cpanelSelectPill">Clic para ver métricas</span>
                         <span class="sis-mini-badge sis-mini-badge--cyan" id="cpanelPingBadge" hidden></span>
                         <span class="sis-mini-badge" id="cpanelSourceBadge"><span class="sk-inline sk-w-70"></span></span>
                     </div>
@@ -158,6 +160,24 @@
                     </div>
                 </div>
             </article>
+        </section>
+
+        {{-- ═══ BARRA DE ORIGEN ACTIVO (Deja 100% claro de qué servidor son las métricas de abajo) ═══ --}}
+        <section class="sis-source-bar glass-panel-blue" aria-label="Origen de métricas de rendimiento">
+            <div class="sis-source-info">
+                <span class="sis-source-kicker">TIEMPOS DE RESPUESTA DE:</span>
+                <strong class="sis-source-active-name" id="perfSourceLabel">
+                    <span class="sk-inline sk-w-160"></span>
+                </strong>
+                <span class="sis-mini-badge sis-mini-badge--cyan" id="perfSourceMeta">
+                    <span class="sk-inline sk-w-70"></span>
+                </span>
+            </div>
+
+            <div class="sis-source-switch" role="group" aria-label="Cambiar servidor de métricas">
+                <button type="button" class="sis-source-btn" data-source-btn="local">Servidor Local</button>
+                <button type="button" class="sis-source-btn" data-source-btn="cpanel">Servidor cPanel</button>
+            </div>
         </section>
 
         {{-- ═══ FILA 3: Strip de 3 KPIs de Rendimiento repartidos en todo el ancho ═══ --}}
