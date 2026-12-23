@@ -2827,15 +2827,19 @@ class SaavedraSync extends Command
         try {
             $snapshot = app(SystemMonitoringService::class)->buildTelemetrySnapshot();
 
-            Http::withHeaders([
+            $resp = Http::withHeaders([
                 'X-Sync-Token' => $token,
                 'Accept' => 'application/json',
             ])
                 ->withOptions(['verify' => (bool) config('sync.ssl_verify', false)])
-                ->timeout(max(2, (int) config('sync.ping_timeout', 4)))
+                ->timeout(max(10, (int) config('sync.ping_timeout', 4)))
                 ->post("{$cloudUrl}/api/sync/telemetry", $snapshot);
+
+            if (! $resp->successful()) {
+                $this->logSync("[TELEMETRY] Fallo HTTP {$resp->status()} al enviar snapshot local a cPanel", 'warning');
+            }
         } catch (\Throwable $e) {
-            // Best-effort: jamás interrumpir ni fallar la sincronización por telemetría
+            $this->logSync('[TELEMETRY] Excepción al enviar snapshot local: ' . $e->getMessage(), 'warning');
         }
     }
 

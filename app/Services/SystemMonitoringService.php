@@ -168,16 +168,19 @@ class SystemMonitoringService
 
     /**
      * Construye el snapshot ligero que el servidor local empuja a cPanel durante saavedra:sync.
+     * Evita URLs (http://) y barras invertidas (C:\) para no disparar reglas WAF/ModSecurity en Neubox.
      */
     public function buildTelemetrySnapshot(): array
     {
         $disk = $this->getCurrentNodeDiskMetrics(false);
+        if (isset($disk['drive']) && is_string($disk['drive'])) {
+            $disk['drive'] = str_replace('\\', '', $disk['drive']);
+        }
         $perfSummary = $this->getResponseTimeSummary('24h');
 
         return [
             'node' => 'local',
             'hostname' => (string) gethostname(),
-            'app_url' => (string) config('app.url', ''),
             'php_version' => PHP_VERSION,
             'os' => PHP_OS_FAMILY,
             'disk' => $disk,
@@ -282,12 +285,10 @@ class SystemMonitoringService
 
         // 1. Intentar cPanel UAPI si está configurado
         if ($this->isCpanelUapiConfigured()) {
-            $uapi = $forceRefresh
-                ? $this->queryCpanelUapi()
-                : Cache::store('file')->remember($cacheKey, $ttl, fn () => $this->queryCpanelUapi());
-
-            if ($forceRefresh) {
-                Cache::store('file')->put($cacheKey, $uapi, $ttl);
+            $uapi = ! $forceRefresh ? $this->safeCacheGet($cacheKey) : null;
+            if (! is_array($uapi)) {
+                $uapi = $this->queryCpanelUapi();
+                $this->safeCachePut($cacheKey, $uapi, $ttl);
             }
 
             if (! empty($uapi['available'])) {
@@ -554,8 +555,8 @@ class SystemMonitoringService
         $cacheKey = 'sistemas_monitoring_cpanel_native_quota_v1';
         $ttl = max(60, (int) config('services.monitoring.cache_ttl_seconds', 60));
 
-        if (! $forceRefresh && Cache::store('file')->has($cacheKey)) {
-            $cached = Cache::store('file')->get($cacheKey);
+        if (! $forceRefresh) {
+            $cached = $this->safeCacheGet($cacheKey);
             if (is_array($cached)) {
                 return $cached;
             }
@@ -587,7 +588,7 @@ class SystemMonitoringService
                             'Cuota cPanel (Neubox)',
                             $accountUser
                         );
-                        Cache::store('file')->put($cacheKey, $result, $ttl);
+                        $this->safeCachePut($cacheKey, $result, $ttl);
 
                         return $result;
                     }
@@ -611,7 +612,7 @@ class SystemMonitoringService
                         'Cuota cPanel (Neubox)',
                         $accountUser
                     );
-                    Cache::store('file')->put($cacheKey, $result, $ttl);
+                    $this->safeCachePut($cacheKey, $result, $ttl);
 
                     return $result;
                 }
@@ -634,7 +635,7 @@ class SystemMonitoringService
                 'Cuota cPanel (' . rtrim(rtrim(number_format($quotaGb, 1, '.', ''), '0'), '.') . ' GB)',
                 $accountUser
             );
-            Cache::store('file')->put($cacheKey, $result, max(300, $ttl));
+            $this->safeCachePut($cacheKey, $result, max(300, $ttl));
 
             return $result;
         }
@@ -898,8 +899,11 @@ class SystemMonitoringService
 
         $ttl = max(15, (int) config('services.monitoring.cache_ttl_seconds', 60));
 
-        if (! $forceRefresh && Cache::store('file')->has($cacheKey)) {
-            return Cache::store('file')->get($cacheKey);
+        if (! $forceRefresh) {
+            $cached = $this->safeCacheGet($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
         }
 
         $started = microtime(true);
@@ -935,7 +939,7 @@ class SystemMonitoringService
 
             $payload = $data['data'] ?? [];
             $payload['ping_ms'] = $pingMs;
-            Cache::store('file')->put($cacheKey, $payload, $ttl);
+            $this->safeCachePut($cacheKey, $payload, $ttl);
 
             return $payload;
         } catch (\Throwable $e) {
@@ -995,8 +999,11 @@ class SystemMonitoringService
         $cacheKey = 'sistemas_monitoring_storage_breakdown_v1';
         $ttl = max(60, (int) config('services.monitoring.dir_size_cache_ttl_seconds', 300));
 
-        if (! $forceRefresh && Cache::store('file')->has($cacheKey)) {
-            return Cache::store('file')->get($cacheKey);
+        if (! $forceRefresh) {
+            $cached = $this->safeCacheGet($cacheKey);
+            if (is_array($cached)) {
+                return $cached;
+            }
         }
 
         $docsDir = storage_path('app/' . trim((string) config('sync.files_relative_dir', 'DOCUMENTACION_GIS'), '/\\'));
@@ -1031,9 +1038,33 @@ class SystemMonitoringService
             ],
         ];
 
-        Cache::store('file')->put($cacheKey, $breakdown, $ttl);
+        $this->safeCachePut($cacheKey, $breakdown, $ttl);
 
         return $breakdown;
+    }
+
+    /**
+     * Lectura segura del caché en disco (tolerante a conflictos de permisos NTFS entre Apache y CLI).
+     */
+    protected function safeCacheGet(string $key): mixed
+    {
+        try {
+            return Cache::store('file')->get($key);
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Escritura segura del caché en disco (jamás interrumpe métricas ni telemetría si falla un permiso).
+     */
+    protected function safeCachePut(string $key, mixed $value, int $ttl): void
+    {
+        try {
+            Cache::store('file')->put($key, $value, $ttl);
+        } catch (\Throwable $e) {
+            // Silencioso: si Apache y CLI difieren en permisos de archivo, continuamos con el cálculo en memoria
+        }
     }
 
     /**
@@ -1174,7 +1205,7 @@ class SystemMonitoringService
     {
         $real = realpath($path) ?: $path;
         if (PHP_OS_FAMILY === 'Windows' && preg_match('/^[A-Za-z]:/', $real, $m)) {
-            return strtoupper($m[0]) . '\\';
+            return strtoupper($m[0]);
         }
 
         return $real === '/' ? '/' : basename($real);
