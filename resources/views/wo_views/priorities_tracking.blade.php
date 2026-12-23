@@ -198,17 +198,6 @@
         </div>
     </div>
 
-    <nav class="tracking-pagination no-print" aria-label="Páginas de seguimiento">
-        <span>{{ $trackingPagination->total() }} OT · Página {{ $trackingPagination->currentPage() }} de {{ $trackingPagination->lastPage() }}</span>
-        <div>
-            @if ($trackingPagination->previousPageUrl())
-                <a class="btns blue" href="{{ $trackingPagination->previousPageUrl() }}">Anterior</a>
-            @endif
-            @if ($trackingPagination->nextPageUrl())
-                <a class="btns blue" href="{{ $trackingPagination->nextPageUrl() }}">Siguiente</a>
-            @endif
-        </div>
-    </nav>
     {{-- Tabla y Encabezado Estilo Excel GIS --}}
     <div class="excel-table-container">
         <div class="excel-header">
@@ -494,7 +483,7 @@
                                                 @if ($stageKey === 'machining' && !empty($stage['operations']))
                                                     <button type="button" class="btns blue tracking-process-button no-print"
                                                         onclick="document.getElementById('tracking-processes-{{ $cl->id }}').showModal()">Ver procesos</button>
-                                                    <dialog id="tracking-processes-{{ $cl->id }}" class="tracking-process-dialog no-print">
+                                                    <dialog id="tracking-processes-{{ $cl->id }}" class="glass-panel priority-documents-dialog tracking-process-dialog no-print">
                                                         <header>
                                                             <h2>OT {{ $wo->id }} · {{ trim($cl->nombre . ' ' . $cl->tamanio) }}</h2>
                                                             <form method="dialog"><button class="btns blue" autofocus>Cerrar</button></form>
@@ -556,6 +545,34 @@
             </tbody>
         </table>
     </div>
+    @if ($trackingPagination->hasPages())
+        <nav class="tracking-pagination no-print" aria-label="Páginas de seguimiento">
+            <span class="tracking-pagination-summary">
+                <strong>{{ $trackingPagination->total() }} OT</strong>
+                Mostrando {{ $trackingPagination->firstItem() }}–{{ $trackingPagination->lastItem() }}
+            </span>
+            <div class="tracking-pagination-controls">
+                @if ($trackingPagination->previousPageUrl())
+                    <a class="btns blue" rel="prev" href="{{ $trackingPagination->previousPageUrl() }}">‹ Anterior</a>
+                @else
+                    <button type="button" class="btns blue" disabled>‹ Anterior</button>
+                @endif
+                @foreach (range(max(1, $trackingPagination->currentPage() - 1), min($trackingPagination->lastPage(), $trackingPagination->currentPage() + 1)) as $pageNumber)
+                    @if ($pageNumber === $trackingPagination->currentPage())
+                        <span class="tracking-pagination-current" aria-current="page" aria-label="Página {{ $pageNumber }}">{{ $pageNumber }}</span>
+                    @else
+                        <a class="tracking-pagination-page" href="{{ $trackingPagination->url($pageNumber) }}" aria-label="Ir a página {{ $pageNumber }}">{{ $pageNumber }}</a>
+                    @endif
+                @endforeach
+                @if ($trackingPagination->nextPageUrl())
+                    <a class="btns blue" rel="next" href="{{ $trackingPagination->nextPageUrl() }}">Siguiente ›</a>
+                @else
+                    <button type="button" class="btns blue" disabled>Siguiente ›</button>
+                @endif
+            </div>
+        </nav>
+    @endif
+
 </div>
 
 <aside class="tracking-legend-drawer no-print" id="tracking-guide">

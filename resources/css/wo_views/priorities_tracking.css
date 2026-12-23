@@ -35,45 +35,52 @@
     justify-content: space-between;
     align-items: center;
     flex-shrink: 0;
-    gap: 12px;
-    margin-bottom: 8px;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+    margin-top: 10px;
+    padding: 10px 16px;
+    border: 1px solid var(--glass-border-white);
+    border-radius: 12px;
+    background: var(--glass-bg-white);
+    box-shadow: 0 3px 12px var(--shadow-blue);
     color: var(--gis-blue);
-    font-weight: 700;
+    font-size: 12px;
 }
 
-.tracking-pagination > div { display: flex; gap: 8px; }
-.tracking-pagination .btns { padding: 6px 12px; }
-
-.tracking-process-dialog {
-    width: min(850px, 92vw);
-    max-height: 85vh;
-    margin: auto;
-    padding: 22px;
-    background: var(--gis-white);
-    color: var(--gis-blue);
-    border: 2px solid var(--gis-blue);
-    border-radius: 14px;
-    text-align: left;
-    font-size: 13px;
-}
-
-.tracking-process-dialog::backdrop {
-    background: var(--glass-bg-dark);
-    backdrop-filter: blur(6px);
-}
-
-.tracking-process-dialog header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 16px;
-    padding: 12px;
+.tracking-pagination-summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.tracking-pagination-summary strong {
+    padding: 5px 10px;
+    border-radius: 8px;
     background: var(--gis-blue);
     color: var(--gis-white);
 }
+.tracking-pagination-controls { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.tracking-pagination .btns { padding: 8px 12px; font-size: 12px; }
+.tracking-pagination .btns:disabled { opacity: .45; cursor: default; box-shadow: none; transform: none; }
+.tracking-pagination-page,
+.tracking-pagination-current {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 32px;
+    min-height: 32px;
+    border: 1px solid var(--gis-blue);
+    border-radius: 8px;
+    color: var(--gis-blue);
+    background: var(--gis-white);
+    text-decoration: none;
+    font-weight: 700;
+}
+.tracking-pagination-current { color: var(--gis-white); background: var(--gis-blue); }
+.tracking-pagination a:focus-visible { outline: 3px solid var(--gis-green); outline-offset: 3px; }
 
-.tracking-process-dialog h2 { font-size: 17px; margin: 0; }
-.tracking-process-dialog p { margin: 16px 0; line-height: 1.5; }
+/* La ventana comparte fondo, encabezado y medidas con Ver archivos. */
+.tracking-process-dialog {
+    text-align: left;
+    font-size: 13px;
+    font-weight: 400;
+}
+.tracking-process-dialog p { line-height: 1.5; }
 .tracking-process-scroll { overflow-x: auto; margin-bottom: 16px; }
 .tracking-process-dialog table { width: 100%; border-collapse: collapse; }
 .tracking-wrapper .tracking-process-dialog td,
