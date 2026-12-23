@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Services\SyncDeletionTracker;
+use App\Services\SystemMonitoringService;
 use GuzzleHttp\Handler\CurlFactory;
 use GuzzleHttp\Handler\CurlHandler;
 use GuzzleHttp\HandlerStack;
@@ -308,6 +309,7 @@ class SaavedraSync extends Command
 
         if (!$dryRun && !$isDevMode) {
             SyncDeletionTracker::markOnline(true);
+            $this->pushNodeTelemetry($cloudUrl, $token);
         }
 
         $elapsed = microtime(true) - $startTime;
@@ -2814,6 +2816,27 @@ class SaavedraSync extends Command
             return round($bytes / 1048576, 2) . ' MB';
         }
         return round($bytes / 1024, 1) . ' KB';
+    }
+
+    /**
+     * Envía un snapshot ligero de disco y tiempos de respuesta del servidor local hacia cPanel
+     * para que el Dashboard de Sistemas pueda consultar el estado local desde la nube.
+     */
+    protected function pushNodeTelemetry(string $cloudUrl, string $token): void
+    {
+        try {
+            $snapshot = app(SystemMonitoringService::class)->buildTelemetrySnapshot();
+
+            Http::withHeaders([
+                'X-Sync-Token' => $token,
+                'Accept' => 'application/json',
+            ])
+                ->withOptions(['verify' => (bool) config('sync.ssl_verify', false)])
+                ->timeout(max(2, (int) config('sync.ping_timeout', 4)))
+                ->post("{$cloudUrl}/api/sync/telemetry", $snapshot);
+        } catch (\Throwable $e) {
+            // Best-effort: jamás interrumpir ni fallar la sincronización por telemetría
+        }
     }
 
     /**

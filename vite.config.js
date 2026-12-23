@@ -22,6 +22,10 @@ export default defineConfig({
                 "resources/css/home.css",
                 "resources/js/home.js",
 
+                //View Sistemas Monitoring Dashboard
+                "resources/css/sistemas/dashboard.css",
+                "resources/js/sistemas/dashboard.js",
+
                 //View login
                 "resources/css/auth/login.css",
                 "resources/js/auth/login.js",

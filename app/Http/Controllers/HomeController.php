@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Models\Orden_trabajo;
+use App\Services\SyncDeletionTracker;
+use App\Services\SystemMonitoringService;
 
 class HomeController extends Controller
 {
@@ -75,9 +77,22 @@ class HomeController extends Controller
                     break;
                 case 10:
                 case 0:
-                    $layout = 'layouts.menu.appAdmin';
-                    $welcomeT = 'Bienvenido a Sistemas';
-                    break;
+                    $monitoringSvc = app(SystemMonitoringService::class);
+                    $isCloudNode = SyncDeletionTracker::isCloudNode();
+                    $isDevNode = $monitoringSvc->isDevEnvironment();
+                    $sistemasMeta = [
+                        'user_name' => trim(implode(' ', array_filter([
+                            auth()->user()->nombre ?? '',
+                            auth()->user()->a_paterno ?? '',
+                            auth()->user()->a_materno ?? '',
+                        ]))),
+                        'node_type' => $isCloudNode ? 'cpanel' : ($isDevNode ? 'dev' : 'local'),
+                        'node_label' => $isCloudNode ? 'cPanel / Nube' : ($isDevNode ? 'Entorno de Pruebas (Dev)' : 'Servidor Local'),
+                        'host' => request()->getHost(),
+                        'cpanel_uapi_configured' => $monitoringSvc->isCpanelUapiConfigured(),
+                    ];
+
+                    return view('sistemas.dashboard', compact('backgroundImage', 'sistemasMeta'));
                 default:
                     $layout = 'layouts.menu.appAdmin';
                     $welcomeT = 'Bienvenido a Administración';
