@@ -9,6 +9,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const state = {
         range: '24h',
+        source: 'auto',
         autoRefresh: true,
         timerId: null,
         isLoading: false,
@@ -37,16 +38,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const tabButtons = Array.from(document.querySelectorAll('.sis-tab-btn'));
 
     const elCardLocal = document.getElementById('cardLocalServer');
+    const elLocalSelectPill = document.getElementById('localSelectPill');
     const elLocalSubtitle = document.getElementById('localSubtitle');
     const elLocalBadge = document.getElementById('localSourceBadge');
     const elLocalPing = document.getElementById('localPingBadge');
     const elLocalBody = document.getElementById('localStorageBody');
 
     const elCardCpanel = document.getElementById('cardCpanelServer');
+    const elCpanelSelectPill = document.getElementById('cpanelSelectPill');
     const elCpanelSubtitle = document.getElementById('cpanelSubtitle');
     const elCpanelBadge = document.getElementById('cpanelSourceBadge');
     const elCpanelPing = document.getElementById('cpanelPingBadge');
     const elCpanelBody = document.getElementById('cpanelStorageBody');
+
+    const elPerfSourceLabel = document.getElementById('perfSourceLabel');
+    const elPerfSourceMeta = document.getElementById('perfSourceMeta');
+    const sourceButtons = Array.from(document.querySelectorAll('[data-source-btn]'));
 
     const elPerfTotalBadge = document.getElementById('perfTotalBadge');
     const elKpiAvgMs = document.getElementById('kpiAvgMs');
@@ -102,6 +109,32 @@ document.addEventListener('DOMContentLoaded', () => {
         return row.repeat(6);
     }
 
+    function showPerformanceSkeletons() {
+        if (elPerfSourceLabel) elPerfSourceLabel.innerHTML = '<span class="sk-inline sk-w-160"></span>';
+        if (elPerfSourceMeta) elPerfSourceMeta.innerHTML = '<span class="sk-inline sk-w-70"></span>';
+
+        if (elKpiAvgMs) {
+            elKpiAvgMs.className = 'sis-kpi-value';
+            elKpiAvgMs.innerHTML = '<span class="sk-light sk-h-28 sk-w-110"></span>';
+        }
+        if (elKpiAvgStatus) elKpiAvgStatus.innerHTML = '<span class="sk-light sk-h-13 sk-w-180"></span>';
+        if (elKpiP95Ms) elKpiP95Ms.innerHTML = '<span class="sk-light sk-h-28 sk-w-110"></span>';
+        if (elKpiMaxMinMs) elKpiMaxMinMs.innerHTML = '<span class="sk-light sk-h-13 sk-w-160"></span>';
+        if (elKpiTotalReq) elKpiTotalReq.innerHTML = '<span class="sk-light sk-h-28 sk-w-90"></span>';
+        if (elKpiDistPills) {
+            elKpiDistPills.innerHTML = `
+                <span class="sk-light sk-h-18 sk-w-70"></span>
+                <span class="sk-light sk-h-18 sk-w-80"></span>
+                <span class="sk-light sk-h-18 sk-w-70"></span>
+            `;
+        }
+
+        if (elPerfTotalBadge) elPerfTotalBadge.innerHTML = '<span class="sk-inline sk-w-70"></span>';
+        if (elChartStage) elChartStage.innerHTML = CHART_SKELETON_HTML;
+        if (elTbodyTopSlow) elTbodyTopSlow.innerHTML = buildTableSkeleton([140, 100, 40, 54, 54, 60]);
+        if (elTbodyRecent) elTbodyRecent.innerHTML = buildTableSkeleton([70, 40, 140, 54, 40, 70]);
+    }
+
     function showPageSkeletons() {
         dashboard.classList.add('is-skeleton-loading');
         if (elLastUpdated) elLastUpdated.innerHTML = '<span class="sk-inline sk-w-140"></span>';
@@ -130,26 +163,30 @@ document.addEventListener('DOMContentLoaded', () => {
         if (elCpanelPing) elCpanelPing.hidden = true;
         if (elCpanelBody) elCpanelBody.innerHTML = NODE_SKELETON_HTML;
 
-        if (elKpiAvgMs) {
-            elKpiAvgMs.className = 'sis-kpi-value';
-            elKpiAvgMs.innerHTML = '<span class="sk-light sk-h-28 sk-w-110"></span>';
+        showPerformanceSkeletons();
+    }
+
+    function updateSelectedSourceUI(activeSource) {
+        const isLocal = activeSource === 'local';
+
+        if (elCardLocal) {
+            elCardLocal.classList.toggle('is-selected', isLocal);
+            elCardLocal.setAttribute('aria-pressed', isLocal ? 'true' : 'false');
         }
-        if (elKpiAvgStatus) elKpiAvgStatus.innerHTML = '<span class="sk-light sk-h-13 sk-w-180"></span>';
-        if (elKpiP95Ms) elKpiP95Ms.innerHTML = '<span class="sk-light sk-h-28 sk-w-110"></span>';
-        if (elKpiMaxMinMs) elKpiMaxMinMs.innerHTML = '<span class="sk-light sk-h-13 sk-w-160"></span>';
-        if (elKpiTotalReq) elKpiTotalReq.innerHTML = '<span class="sk-light sk-h-28 sk-w-90"></span>';
-        if (elKpiDistPills) {
-            elKpiDistPills.innerHTML = `
-                <span class="sk-light sk-h-18 sk-w-70"></span>
-                <span class="sk-light sk-h-18 sk-w-80"></span>
-                <span class="sk-light sk-h-18 sk-w-70"></span>
-            `;
+        if (elCardCpanel) {
+            elCardCpanel.classList.toggle('is-selected', !isLocal);
+            elCardCpanel.setAttribute('aria-pressed', !isLocal ? 'true' : 'false');
+        }
+        if (elLocalSelectPill) {
+            elLocalSelectPill.textContent = isLocal ? '✓ Viendo métricas' : 'Clic para ver métricas';
+        }
+        if (elCpanelSelectPill) {
+            elCpanelSelectPill.textContent = !isLocal ? '✓ Viendo métricas' : 'Clic para ver métricas';
         }
 
-        if (elPerfTotalBadge) elPerfTotalBadge.innerHTML = '<span class="sk-inline sk-w-70"></span>';
-        if (elChartStage) elChartStage.innerHTML = CHART_SKELETON_HTML;
-        if (elTbodyTopSlow) elTbodyTopSlow.innerHTML = buildTableSkeleton([140, 100, 40, 54, 54, 60]);
-        if (elTbodyRecent) elTbodyRecent.innerHTML = buildTableSkeleton([70, 40, 140, 54, 40, 70]);
+        sourceButtons.forEach((btn) => {
+            btn.classList.toggle('is-active', btn.getAttribute('data-source-btn') === activeSource);
+        });
     }
 
     function tickClock() {
@@ -198,7 +235,7 @@ document.addEventListener('DOMContentLoaded', () => {
         return 'none';
     }
 
-    function setLoadingState(loading, withSkeleton = false) {
+    function setLoadingState(loading, skeletonMode = 'none') {
         state.isLoading = loading;
         if (elBtnRefresh) elBtnRefresh.disabled = loading;
         if (elBtnRefreshLabel) elBtnRefreshLabel.textContent = loading ? 'Actualizando...' : 'Actualizar';
@@ -206,8 +243,10 @@ document.addEventListener('DOMContentLoaded', () => {
             elLiveDot.classList.toggle('is-loading', loading);
             if (loading) elLiveDot.classList.remove('is-error');
         }
-        if (loading && withSkeleton) {
+        if (loading && skeletonMode === 'full') {
             showPageSkeletons();
+        } else if (loading && skeletonMode === 'perf') {
+            showPerformanceSkeletons();
         } else if (!loading) {
             dashboard.classList.remove('is-skeleton-loading');
         }
@@ -354,8 +393,39 @@ document.addEventListener('DOMContentLoaded', () => {
         const minMs = Number(summary.min_ms || 0);
         const maxMs = Number(summary.max_ms || 0);
         const status = summary.status || 'ok';
+        const isAvailable = perf.available !== false;
+
+        if (elPerfSourceLabel) {
+            const label = perf.source_label || 'Servidor';
+            const host = perf.source_host ? ` (${perf.source_host})` : '';
+            elPerfSourceLabel.textContent = `${label}${host}`;
+        }
+        if (elPerfSourceMeta) {
+            elPerfSourceMeta.textContent = perf.source_mode || 'En vivo';
+            elPerfSourceMeta.className = 'sis-mini-badge ' + (isAvailable ? 'sis-mini-badge--cyan' : 'sis-mini-badge--warn');
+        }
+
+        if (elBtnPrune) {
+            const canPrune = Boolean(perf.can_prune);
+            elBtnPrune.hidden = !canPrune;
+        }
 
         elPerfTotalBadge.textContent = `${total.toLocaleString('es-MX')} Peticiones`;
+
+        if (!isAvailable) {
+            elKpiAvgMs.textContent = 'Sin datos';
+            elKpiAvgMs.className = 'sis-kpi-value';
+            elKpiAvgStatus.textContent = perf.error || 'Sin reporte de rendimiento disponible para este servidor';
+            elKpiP95Ms.textContent = '—';
+            elKpiMaxMinMs.textContent = 'Mín: — · Máx: —';
+            elKpiTotalReq.textContent = '0';
+            elKpiDistPills.innerHTML = '';
+            elChartStage.innerHTML = `<div class="sis-chart-empty">${escapeHtml(perf.error || 'Sin datos de rendimiento para este servidor.')}</div>`;
+            elTbodyTopSlow.innerHTML = `<tr><td colspan="6" class="sis-empty-cell">${escapeHtml(perf.error || 'Sin rutas disponibles.')}</td></tr>`;
+            state.recentRequests = [];
+            renderRecentTable();
+            return;
+        }
 
         elKpiAvgMs.textContent = total > 0 ? formatMs(avgMs) : 'Sin datos';
         elKpiAvgMs.className = `sis-kpi-value status-${status}`;
@@ -541,13 +611,14 @@ document.addEventListener('DOMContentLoaded', () => {
         `).join('');
     }
 
-    async function fetchMetrics(force = false, silent = false, withSkeleton = false) {
+    async function fetchMetrics(force = false, silent = false, skeletonMode = 'none') {
         if (state.isLoading) return;
-        setLoadingState(true, withSkeleton);
+        setLoadingState(true, skeletonMode);
 
         try {
             const url = new URL(window.routes.sistemasMetrics, window.location.origin);
             url.searchParams.set('range', state.range);
+            url.searchParams.set('source', state.source);
             if (force) url.searchParams.set('force', '1');
 
             const resp = await fetch(url.toString(), {
@@ -562,6 +633,10 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!json.success || !json.data) throw new Error(json.message || 'Respuesta inválida');
 
             const data = json.data;
+            if (data.selected_source) {
+                state.source = data.selected_source;
+                updateSelectedSourceUI(state.source);
+            }
             if (elLastUpdated) {
                 elLastUpdated.textContent = `Actualizado: ${data.generated_at_human || 'ahora'}`;
             }
@@ -583,8 +658,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 window.gisToast('No se pudieron actualizar las métricas del sistema.', 'error');
             }
         } finally {
-            setLoadingState(false, false);
+            setLoadingState(false, 'none');
         }
+    }
+
+    function selectSource(nextSource) {
+        if (!nextSource || nextSource === state.source || state.isLoading) return;
+        state.source = nextSource;
+        updateSelectedSourceUI(nextSource);
+        fetchMetrics(false, true, 'perf');
     }
 
     function scheduleAutoRefresh() {
@@ -595,11 +677,27 @@ document.addEventListener('DOMContentLoaded', () => {
         if (state.autoRefresh) {
             state.timerId = setInterval(() => {
                 if (document.visibilityState === 'visible') {
-                    fetchMetrics(false, true, false);
+                    fetchMetrics(false, true, 'none');
                 }
             }, 60000);
         }
     }
+
+    [elCardLocal, elCardCpanel].forEach((card) => {
+        if (!card) return;
+        const src = card.getAttribute('data-source');
+        card.addEventListener('click', () => selectSource(src));
+        card.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Enter' || ev.key === ' ') {
+                ev.preventDefault();
+                selectSource(src);
+            }
+        });
+    });
+
+    sourceButtons.forEach((btn) => {
+        btn.addEventListener('click', () => selectSource(btn.getAttribute('data-source-btn')));
+    });
 
     rangeButtons.forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -607,7 +705,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!nextRange || nextRange === state.range) return;
             state.range = nextRange;
             rangeButtons.forEach((b) => b.classList.toggle('is-active', b === btn));
-            fetchMetrics(false, true, true);
+            fetchMetrics(false, true, 'perf');
         });
     });
 
@@ -629,7 +727,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (elSearchInput) elSearchInput.addEventListener('input', renderRecentTable);
     if (elOnlySlowCheck) elOnlySlowCheck.addEventListener('change', renderRecentTable);
-    if (elBtnRefresh) elBtnRefresh.addEventListener('click', () => fetchMetrics(true, false, true));
+    if (elBtnRefresh) elBtnRefresh.addEventListener('click', () => fetchMetrics(true, false, 'full'));
 
     if (elAutoRefresh) {
         elAutoRefresh.addEventListener('change', () => {
@@ -674,7 +772,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     if (typeof window.gisToast === 'function') {
                         window.gisToast(json.message || 'Depuración completada.', 'success');
                     }
-                    fetchMetrics(true, true, true);
+                    fetchMetrics(true, true, 'perf');
                 } else if (typeof window.gisToast === 'function') {
                     window.gisToast(json.message || 'Error al depurar registros.', 'error');
                 }
@@ -689,6 +787,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // Carga inicial mostrando skeletons (ya presentes en el HTML)
-    fetchMetrics(false, true, false);
+    fetchMetrics(false, true, 'none');
     scheduleAutoRefresh();
 });

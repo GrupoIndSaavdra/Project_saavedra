@@ -341,6 +341,115 @@
     box-shadow: 0 0 14px var(--card-glow), 0 0 24px var(--card-glow);
 }
 
+.sis-node-card.is-selectable {
+    cursor: pointer;
+}
+
+.sis-node-card.is-selected {
+    box-shadow:
+        0 0 0 2.5px #38d9ff,
+        0 0 28px var(--card-glow),
+        inset 0 0 20px rgba(56, 217, 255, 0.08),
+        0 18px 38px rgba(2, 12, 28, 0.6);
+}
+
+.sis-node-card.is-selectable:not(.is-selected) {
+    opacity: 0.86;
+}
+
+.sis-node-card.is-selectable:not(.is-selected):hover {
+    opacity: 1;
+}
+
+.sis-select-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    color: #cbd5e1;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+}
+
+.sis-node-card.is-selected .sis-select-pill {
+    background: rgba(56, 217, 255, 0.22);
+    border-color: #38d9ff;
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(56, 217, 255, 0.45);
+}
+
+/* ── Barra Indicadora de Origen Activo ────────────────────────────────────── */
+.sis-source-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    padding: 10px 16px;
+    border-radius: 15px;
+    border: 1.4px solid rgba(56, 217, 255, 0.38) !important;
+    box-shadow: 0 8px 24px rgba(1, 25, 54, 0.32);
+    color: #ffffff;
+}
+
+.sis-source-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 9px;
+}
+
+.sis-source-kicker {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    color: #93c5fd;
+}
+
+.sis-source-active-name {
+    font-size: 0.94rem;
+    font-weight: 800;
+    color: #ffffff;
+}
+
+.sis-source-switch {
+    display: inline-flex;
+    background: rgba(6, 20, 38, 0.65);
+    border: 1px solid rgba(147, 197, 253, 0.3);
+    padding: 3px;
+    border-radius: 11px;
+    gap: 4px;
+}
+
+.sis-source-btn {
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    font-size: 0.78rem;
+    font-weight: 700;
+    padding: 6px 13px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+}
+
+.sis-source-btn:hover:not(.is-active) {
+    color: #ffffff;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.sis-source-btn.is-active {
+    background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
+    color: #ffffff;
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.4);
+}
+
 .sis-node-card:hover {
     transform: translateY(-2px);
     box-shadow:

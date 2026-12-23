@@ -1270,9 +1270,11 @@ class SyncController extends Controller
         }
 
         try {
+            $range = (string) $request->query('range', '24h');
+
             return response()->json([
                 'success' => true,
-                'data' => $monitoring->getRemoteApiPayload(),
+                'data' => $monitoring->getRemoteApiPayload($range),
             ]);
         } catch (\Throwable $e) {
             Log::error('[SyncController::serverMetrics] Error al recolectar métricas del servidor', [
@@ -1305,6 +1307,7 @@ class SyncController extends Controller
             'os' => 'nullable|string|max:40',
             'disk' => 'required|array',
             'response_summary' => 'nullable|array',
+            'performance_by_range' => 'nullable|array',
             'reported_at' => 'nullable|string|max:60',
         ]);
 
