@@ -101,6 +101,7 @@ class LogViewPerformance
             'vendor',
             'livewire/livewire.js',
             'livewire/livewire.min.js',
+            'sistemas/monitoring',
         ];
 
         foreach ($ignoredPrefixes as $prefix) {

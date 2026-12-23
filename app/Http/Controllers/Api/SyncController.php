@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Services\SyncDeletionTracker;
+use App\Services\SystemMonitoringService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -1256,6 +1257,74 @@ class SyncController extends Controller
         sort($remaining);
 
         return array_merge($ordered, $remaining);
+    }
+
+    /**
+     * Entrega métricas de disco y resumen de tiempos de respuesta del nodo actual
+     * para el Dashboard de Sistemas (protegido por X-Sync-Token).
+     */
+    public function serverMetrics(Request $request, SystemMonitoringService $monitoring): JsonResponse
+    {
+        if ($authError = $this->validateToken($request)) {
+            return $authError;
+        }
+
+        try {
+            return response()->json([
+                'success' => true,
+                'data' => $monitoring->getRemoteApiPayload(),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('[SyncController::serverMetrics] Error al recolectar métricas del servidor', [
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Error al consultar métricas del servidor.',
+            ], 500);
+        }
+    }
+
+    /**
+     * Recibe y almacena la telemetría periódica del servidor local (Planta Tecámac)
+     * enviada durante saavedra:sync (solo token de producción).
+     */
+    public function receiveTelemetry(Request $request, SystemMonitoringService $monitoring): JsonResponse
+    {
+        if ($authError = $this->validateToken($request, false)) {
+            return $authError;
+        }
+
+        $validated = $request->validate([
+            'node' => 'required|string|max:32',
+            'hostname' => 'nullable|string|max:120',
+            'app_url' => 'nullable|string|max:255',
+            'php_version' => 'nullable|string|max:40',
+            'os' => 'nullable|string|max:40',
+            'disk' => 'required|array',
+            'response_summary' => 'nullable|array',
+            'reported_at' => 'nullable|string|max:60',
+        ]);
+
+        try {
+            $monitoring->saveLocalTelemetry($validated);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Telemetría local registrada.',
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('[SyncController::receiveTelemetry] Error al guardar telemetría local', [
+                'error' => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'No se pudo almacenar la telemetría.',
+            ], 500);
+        }
     }
 
     /**

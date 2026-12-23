@@ -1008,6 +1008,17 @@ Route::middleware(['auth', 'perfil:1,4,5,10'])
         Route::delete('/procesos/{id}', 'destroyProceso')->whereNumber('id')->name('catalogo.procesos.destroy');
     });
 
+/* ===========================
+   Dashboard de Monitoreo — Perfil Sistemas (10 / 0)
+=========================== */
+Route::middleware(['auth', 'perfil:10'])
+    ->prefix('sistemas/monitoring')
+    ->controller(\App\Http\Controllers\SistemasMonitoringController::class)
+    ->group(function () {
+        Route::get('/metrics', 'metrics')->name('sistemas.monitoring.metrics');
+        Route::post('/prune-performance', 'prunePerformanceLogs')->name('sistemas.monitoring.prune');
+    });
+
 /*
 |--------------------------------------------------------------------------
 | Fallback para imágenes legacy sin subdirectorio o con rutas anteriores
