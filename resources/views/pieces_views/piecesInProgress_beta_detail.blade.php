@@ -1,13 +1,15 @@
 @extends('layouts.appMenu')
 
 @section('head')
-    <title>OT {{ $otId }} — Expediente Beta</title>
+    <title>OT {{ $otId }} — Progreso de OT</title>
     <link rel="icon" type="image/x-icon" href="{{ asset('images/logos/favicon.ico') }}?v=3">
     <script>
         window.routes = window.routes || {};
-        window.routes.betaIndex = @json(route('piecesInProgress.beta'));
+        window.routes.betaIndex = @json(route('showPiecesInProgress'));
         window.routes.betaDetailApi = @json(route('piecesInProgress.beta.detail', ['otId' => $otId]));
         window.routes.betaDocumentsApi = @json(route('master.priorities.documents', ['ot' => $otId]));
+        window.routes.finishOrderBase = @json(url('/finishOrder'));
+        window.routes.ptaResultsBase = @json(url('admin/pta/results'));
         window.betaDetailConfig = {
             otId: @json($otId),
             molding: @json($molding),
@@ -43,7 +45,7 @@
         <div class="bdet-top-row">
             <section class="bdet-hero glass-panel-blue" id="bdetHeroCard" data-tier="none">
                 <div class="bdet-hero-top-actions">
-                    <a href="{{ route('piecesInProgress.beta') }}?status={{ $status }}" class="bdet-back-btn">
+                    <a href="{{ route('showPiecesInProgress') }}?status={{ $status }}" class="bdet-back-btn">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
                         <span>Volver a Órdenes de Trabajo</span>
                     </a>
@@ -107,7 +109,7 @@
 
                     <div class="bdet-hero-titles">
                         <div class="bdet-badges-line">
-                            <span class="bdet-pill-beta"><i class="bdet-pill-dot"></i> PROPUESTA BETA · SOLO LECTURA</span>
+                            <span class="bdet-pill-beta"><i class="bdet-pill-dot"></i> SEGUIMIENTO EN TIEMPO REAL</span>
                             @if ($cliente)
                                 <span class="bdet-chip-client">{{ $cliente }}</span>
                             @endif
@@ -207,7 +209,7 @@
         <section id="bdetDocumentsSection" class="bdet-docs-section glass-panel-blue" aria-label="Documentación y archivos de la orden">
             <div class="bdet-docs-header">
                 <div class="bdet-docs-title-group">
-                    <div class="bdet-docs-eyebrow">EXPEDIENTE DOCUMENTAL · SOLO LECTURA</div>
+                    <div class="bdet-docs-eyebrow">EXPEDIENTE DOCUMENTAL</div>
                     <h2 class="bdet-docs-title">
                         Documentación y Archivos
                         <span class="bdet-docs-count" id="bdetDocsTotalBadge">Cargando...</span>

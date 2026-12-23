@@ -1,7 +1,7 @@
 @extends('layouts.appMenu')
 
 @section('head')
-    <title>Progreso de OT — Propuesta Beta</title>
+    <title>Progreso de OT</title>
     <link rel="icon" type="image/x-icon" href="{{ asset('images/logos/favicon.ico') }}?v=3">
     <script>
         window.routes = window.routes || {};
@@ -45,7 +45,7 @@
                     <div class="beta-badge-row">
                         <span class="beta-pill-status">
                             <span class="beta-pill-dot"></span>
-                            PROPUESTA BETA · SOLO LECTURA
+                            SEGUIMIENTO EN TIEMPO REAL
                         </span>
                         <span class="beta-pill-info" id="betaSyncTimestamp"><span class="sk-inline sk-inline--sync"></span></span>
                     </div>
