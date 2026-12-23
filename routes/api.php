@@ -48,4 +48,8 @@ Route::prefix('sync')
     Route::get('/files/manifest', [\App\Http\Controllers\Api\SyncController::class, 'filesManifest']);
     Route::get('/files/download', [\App\Http\Controllers\Api\SyncController::class, 'filesDownload']);
     Route::post('/files/upload', [\App\Http\Controllers\Api\SyncController::class, 'filesUpload']);
+
+    // Métricas de infraestructura y telemetría (Dashboard Sistemas Local <-> cPanel)
+    Route::get('/server-metrics', [\App\Http\Controllers\Api\SyncController::class, 'serverMetrics']);
+    Route::post('/telemetry', [\App\Http\Controllers\Api\SyncController::class, 'receiveTelemetry']);
 });

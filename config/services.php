@@ -58,4 +58,21 @@ return [
         'compras' => env('EMAIL_COMPRAS', env('EMAIL_ANALILIA', 'analilia@grupoindsaavedra.com')),
     ],
 
+    'cpanel' => [
+        'host' => env('CPANEL_HOST', parse_url((string) env('SYNC_CLOUD_URL', 'https://api.grupoindsaavedra.com'), PHP_URL_HOST) ?: ''),
+        'port' => (int) env('CPANEL_PORT', 2083),
+        'user' => env('CPANEL_USER', ''),
+        'api_token' => env('CPANEL_API_TOKEN', ''),
+        'ssl_verify' => (bool) env('CPANEL_SSL_VERIFY', false),
+        'timeout' => (int) env('CPANEL_TIMEOUT', 6),
+        'quota_gb' => (float) env('CPANEL_QUOTA_GB', 0),
+        'home_dir' => env('CPANEL_HOME_DIR', ''),
+    ],
+
+    'monitoring' => [
+        'local_disk_path' => env('MONITORING_LOCAL_DISK_PATH', base_path()),
+        'cache_ttl_seconds' => (int) env('MONITORING_CACHE_TTL', 60),
+        'dir_size_cache_ttl_seconds' => (int) env('MONITORING_DIR_CACHE_TTL', 300),
+    ],
+
 ];
