@@ -52,6 +52,10 @@ export default defineConfig({
                 //Views pieces
                 "resources/css/pieces_views/piecesInProgress_view.css",
                 "resources/js/pieces_views/piecesInProgress_view.js",
+                "resources/css/pieces_views/piecesInProgress_beta.css",
+                "resources/js/pieces_views/piecesInProgress_beta.js",
+                "resources/css/pieces_views/piecesInProgress_beta_detail.css",
+                "resources/js/pieces_views/piecesInProgress_beta_detail.js",
                 "resources/css/pieces_views/priorityManager_view.css",
                 "resources/js/pieces_views/priorityManager_view.js",
 
