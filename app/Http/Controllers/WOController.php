@@ -2841,7 +2841,7 @@ class WOController extends Controller
         $history = $histories->last();
 
         if ($className) {
-            foreach (array_reverse($histories) as $h) {
+            foreach ($histories->reverse() as $h) {
                 $otKey = $h->ot;
                 $history = $h;
 
