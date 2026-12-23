@@ -138,6 +138,17 @@ Route::controller(WOController::class)->group(function () {
         Route::post('/piecesInProgress/priorities', 'savePriorities')->name('savePriorities');               // AJAX: guardar nuevo orden de prioridades
     });
 
+    // ── [PROPUESTA BETA — SOLO LECTURA] Nueva vista Orden de Trabajo en Progreso (aislada) ──
+    Route::middleware(['auth', 'perfil:1,2,3,4,5,6,7,8,10'])
+        ->prefix('piecesInProgress/beta')
+        ->controller(\App\Http\Controllers\PiecesInProgressBetaController::class)
+        ->group(function () {
+            Route::get('/', 'index')->name('piecesInProgress.beta');
+            Route::get('/list', 'list')->name('piecesInProgress.beta.list');
+            Route::get('/ot/{otId}', 'show')->name('piecesInProgress.beta.show');
+            Route::get('/detail/{otId}', 'detail')->name('piecesInProgress.beta.detail');
+        });
+
     Route::get('/wo/remision/{id}/serve', [AlmacenWOController::class, 'serveRemision'])->name('wo.remision.serve');
     Route::post('/wo/remision', [AlmacenWOController::class, 'storeRemision'])->name('wo.remision.store');
     Route::delete('/wo/remision/{id}', [AlmacenWOController::class, 'destroyRemision'])->name('wo.remision.destroy');
