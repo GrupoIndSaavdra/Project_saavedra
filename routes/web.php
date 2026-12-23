@@ -126,7 +126,16 @@ Route::controller(WOController::class)->group(function () {
     Route::get('/destroyWO/{wo}', 'destroy')->name('destroyWO');
     Route::get('/generatePDFWO/{wo}', 'generatePDF')->name('generatePDFWO');
     Route::middleware(['auth', 'perfil:1,2,3,4,5,6,7,8,10'])->group(function () {
-        Route::get('/piecesInProgress', 'showViewPiecesInProgress')->name('showPiecesInProgress');
+        // Nueva vista oficial de Órdenes de Trabajo en Progreso
+        Route::get('/piecesInProgress', [\App\Http\Controllers\PiecesInProgressBetaController::class, 'index'])->name('showPiecesInProgress');
+        Route::get('/piecesInProgress/list', [\App\Http\Controllers\PiecesInProgressBetaController::class, 'list'])->name('piecesInProgress.beta.list');
+        Route::get('/piecesInProgress/ot/{otId}', [\App\Http\Controllers\PiecesInProgressBetaController::class, 'show'])->name('piecesInProgress.beta.show');
+        Route::get('/piecesInProgress/detail/{otId}', [\App\Http\Controllers\PiecesInProgressBetaController::class, 'detail'])->name('piecesInProgress.beta.detail');
+        Route::redirect('/piecesInProgress/beta', '/piecesInProgress', 302)->name('piecesInProgress.beta');
+
+        // Vista anterior oculta (respaldo accesible solo por URL directa)
+        Route::get('/piecesInProgress/legacy', 'showViewPiecesInProgress')->name('showPiecesInProgress.legacy');
+
         Route::get('/finishOrder/{wOrderName}/{className}', 'finishOrder')->name('finishOrder'); //Finalizar pedido
         Route::get('/piecesInProgress/ptaCard/{otId}/{claseId}', 'getPtaCardData')->name('ptaCardData'); // AJAX endpoint para card PTA
         Route::get('/piecesInProgress/fundicionChecklist/{otId}/{className?}', 'getFundicionChecklist')->name('fundicionChecklistData'); // AJAX endpoint para checklist de fundición
@@ -137,17 +146,6 @@ Route::controller(WOController::class)->group(function () {
         Route::get('/piecesInProgress/priorityManager', 'showPriorityManager')->name('showPriorityManager'); // Vista panel de prioridades (perfiles 1 y 3)
         Route::post('/piecesInProgress/priorities', 'savePriorities')->name('savePriorities');               // AJAX: guardar nuevo orden de prioridades
     });
-
-    // ── [PROPUESTA BETA — SOLO LECTURA] Nueva vista Orden de Trabajo en Progreso (aislada) ──
-    Route::middleware(['auth', 'perfil:1,2,3,4,5,6,7,8,10'])
-        ->prefix('piecesInProgress/beta')
-        ->controller(\App\Http\Controllers\PiecesInProgressBetaController::class)
-        ->group(function () {
-            Route::get('/', 'index')->name('piecesInProgress.beta');
-            Route::get('/list', 'list')->name('piecesInProgress.beta.list');
-            Route::get('/ot/{otId}', 'show')->name('piecesInProgress.beta.show');
-            Route::get('/detail/{otId}', 'detail')->name('piecesInProgress.beta.detail');
-        });
 
     Route::get('/wo/remision/{id}/serve', [AlmacenWOController::class, 'serveRemision'])->name('wo.remision.serve');
     Route::post('/wo/remision', [AlmacenWOController::class, 'storeRemision'])->name('wo.remision.store');

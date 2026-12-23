@@ -482,10 +482,13 @@ document.addEventListener("DOMContentLoaded", () => {
                 </div>
 
                 <div class="bdet-readonly-finish">
-                    <button type="button" class="btns blue" disabled title="Deshabilitado en propuesta Beta de solo lectura">
-                        Finalizar pedido
-                    </button>
-                    <small>Deshabilitado en Beta (solo lectura)</small>
+                    ${cls.finalizada
+                        ? `<span class="bdet-finished-pill">✓ Pedido finalizado</span>`
+                        : `<button type="button" class="btns" data-finish-class="${esc(cls.name)}" title="Finalizar pedido de ${esc(cls.name)}">
+                               Finalizar pedido
+                           </button>
+                           <small>Valida piezas completas antes de cerrar</small>`
+                    }
                 </div>
             </div>
         `;
@@ -781,8 +784,9 @@ document.addEventListener("DOMContentLoaded", () => {
             const total = p.totalJuegos || 1;
             const libPct = Math.min(100, Math.round((p.liberadas * 1000) / total) / 10);
             const sinPct = Math.min(100, Math.round((p.sinLiberar * 1000) / total) / 10);
+            const ptaUrl = `${routes.ptaResultsBase || (window.baseUrl + "/admin/pta/results")}/${encodeURIComponent(cfg.otId)}?clase_id=${encodeURIComponent(cls.id)}`;
             ptaHtml = `
-                <article class="bdet-proc-card bdet-proc-card--pta">
+                <article class="bdet-proc-card bdet-proc-card--pta" data-pta-url="${esc(ptaUrl)}" title="Clic para abrir resultados detallados de Soldadura PTA">
                     <div class="bdet-proc-top">
                         <span class="bdet-proc-step">PTA</span>
                         ${icons.aprobado ? `<img src="${esc(icons.aprobado)}" alt="PTA" class="bdet-proc-cotas">` : ""}
@@ -1014,7 +1018,89 @@ document.addEventListener("DOMContentLoaded", () => {
         });
     }
 
+    // ── Finalizar Pedido (Acción Oficial con Fricción Positiva) ─────────────
+    async function handleFinishOrder(btn, className) {
+        if (!btn || btn.dataset.loading === "true") return;
+
+        if (typeof window.gisConfirm === "function") {
+            const confirmResult = await window.gisConfirm({
+                title: `¿Finalizar pedido de ${className}?`,
+                text: "La clase se marcará como terminada y se retirará del progreso de producción. Solo se finalizará si todas las piezas requeridas están completas en todos sus procesos.",
+                confirmButtonText: "Finalizar pedido",
+                confirmButtonColor: "#033966",
+                cancelButtonText: "Cancelar",
+            });
+            if (!confirmResult.isConfirmed) return;
+        }
+
+        btn.dataset.loading = "true";
+        const originalText = btn.textContent;
+        btn.textContent = "Procesando...";
+        btn.disabled = true;
+
+        try {
+            const base = routes.finishOrderBase || `${window.baseUrl || ""}/finishOrder`;
+            const url = `${base}/${encodeURIComponent(cfg.otId)}/${encodeURIComponent(className)}`;
+            const response = await fetch(url, {
+                headers: {
+                    Accept: "application/json",
+                    "X-Requested-With": "XMLHttpRequest",
+                },
+            });
+
+            const data = await response.json().catch(() => ({}));
+            const isError = !response.ok || data.status === "error" || (Array.isArray(data) && data[0] === "error");
+            const mensaje = data.message
+                || (Array.isArray(data) ? data[1] : null)
+                || (isError ? "No se pudo finalizar el pedido debido a un error en el servidor." : "Se ha finalizado el pedido correctamente.");
+
+            if (typeof window.gisAlert === "function") {
+                await window.gisAlert({
+                    title: isError ? "Completar piezas requeridas" : "Pedido finalizado",
+                    text: mensaje,
+                    confirmButtonText: "Entendido",
+                    confirmButtonColor: "#033966",
+                });
+            }
+
+            if (!isError) {
+                const remainingClasses = (state.detailData?.classes || []).filter((c) => c.name !== className && !c.finalizada);
+                if (remainingClasses.length === 0 && routes.betaIndex) {
+                    window.location.href = routes.betaIndex;
+                } else {
+                    await loadAllData(false);
+                }
+            }
+        } catch (err) {
+            console.error("Error al finalizar pedido:", err);
+            if (typeof window.gisAlert === "function") {
+                await window.gisAlert({
+                    title: "Error de comunicación",
+                    text: "No fue posible conectar con el servidor para finalizar el pedido.",
+                    confirmButtonText: "Entendido",
+                    confirmButtonColor: "#033966",
+                });
+            }
+        } finally {
+            btn.textContent = originalText;
+            btn.disabled = false;
+            delete btn.dataset.loading;
+        }
+    }
+
     els.classPanel.addEventListener("click", (e) => {
+        const finishBtn = e.target.closest("[data-finish-class]");
+        if (finishBtn) {
+            handleFinishOrder(finishBtn, finishBtn.dataset.finishClass);
+            return;
+        }
+
+        const ptaCard = e.target.closest(".bdet-proc-card--pta[data-pta-url]");
+        if (ptaCard) {
+            window.location.href = ptaCard.dataset.ptaUrl;
+            return;
+        }
+
         const fileBtn = e.target.closest("[data-open-file]");
         if (fileBtn) {
             openFilePreview(fileBtn.dataset.openFile);

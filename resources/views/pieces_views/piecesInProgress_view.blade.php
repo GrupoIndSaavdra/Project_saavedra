@@ -132,7 +132,7 @@
 
     <script>
         window.routes = window.routes || {};
-        window.routes.showPiecesInProgress = "{{ route('showPiecesInProgress') }}";
+        window.routes.showPiecesInProgress = "{{ route('showPiecesInProgress.legacy') }}";
 
         {{-- Inyectar OTs en progreso (JSON) y IDs en orden de prioridad --}}
         window.wOInProgress = @json($wOInProgress);
