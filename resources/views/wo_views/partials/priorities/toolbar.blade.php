@@ -67,6 +67,7 @@
     </form>
 
     <div class="export-actions">
+        @include('wo_views.partials.priorities.view_switch')
         @if (!$isReadOnly)
             <div id="pm-status-badge" class="pm-table-status-badge no-print"
                 title="Estado de sincronización: Modo Edición Activo">

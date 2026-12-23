@@ -98,6 +98,7 @@ Route::controller(WOController::class)->group(function () {
     });
     Route::middleware(['auth', 'perfil:1,2,3,4,5,6,7,8,10'])->group(function () {
         Route::get('/master/prioridades', 'prioritiesView')->name('master.priorities');
+        Route::get('/master/prioridades/seguimiento', 'prioritiesTrackingView')->name('master.priorities.tracking');
         Route::get('/master/prioridades/archivos/disponibilidad', [PriorityDocumentsController::class, 'availability'])
             ->name('master.priorities.documents.availability');
         Route::get('/master/prioridades/{ot}/archivos', [PriorityDocumentsController::class, 'index'])
