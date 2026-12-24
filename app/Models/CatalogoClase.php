@@ -21,6 +21,9 @@ class CatalogoClase extends Model
 {
     public const CACHE_KEY = 'catalogo_clases_full_v1';
 
+    /** @var \Illuminate\Support\Collection<int, self>|null */
+    protected static ?\Illuminate\Support\Collection $runtimeAllCache = null;
+
     protected $table = 'catalogo_clases';
 
     protected $fillable = [
@@ -76,6 +79,7 @@ class CatalogoClase extends Model
      */
     public static function clearCache(): void
     {
+        static::$runtimeAllCache = null;
         try {
             Cache::store('file')->forget(self::CACHE_KEY);
             Cache::store('file')->forget(CatalogoProceso::CACHE_KEY);
@@ -87,25 +91,31 @@ class CatalogoClase extends Model
     }
 
     /**
-     * Obtiene todas las clases del catálogo con sus procesos (cacheadas en archivo).
+     * Obtiene todas las clases del catálogo con sus procesos (cacheadas en archivo y memoria por petición).
      * Retorna array vacío si la tabla aún no existe (fallback seguro).
      *
      * @return \Illuminate\Support\Collection<int, self>
      */
     public static function getCachedAll()
     {
-        try {
-            if (! Schema::hasTable('catalogo_clases')) {
-                return collect();
-            }
+        if (static::$runtimeAllCache !== null) {
+            return static::$runtimeAllCache;
+        }
 
-            return Cache::store('file')->remember(self::CACHE_KEY, 300, function () {
+        try {
+            static::$runtimeAllCache = Cache::store('file')->remember(self::CACHE_KEY, 300, function () {
+                if (! Schema::hasTable('catalogo_clases')) {
+                    return collect();
+                }
+
                 return static::query()
                     ->with('procesos')
                     ->orderBy('orden', 'asc')
                     ->orderBy('id', 'asc')
                     ->get();
             });
+
+            return static::$runtimeAllCache;
         } catch (\Throwable $e) {
             return collect();
         }
