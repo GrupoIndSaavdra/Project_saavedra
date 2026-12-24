@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CandadoObturador_cnominal;
+use App\Models\CandadoObturador_tolerancia;
 use App\Models\Clase;
 use App\Models\Orden_trabajo;
 use App\Models\ParcialidadOt;
-use App\Models\SystemLog;
 use App\Models\TratamientoTermico;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -235,19 +236,14 @@ class PiecesInProgressBetaController extends Controller
                 ->pluck('total', 'id_clase')
                 ->toArray();
 
-            $cotasLogs = SystemLog::query()
-                ->select(['id_ot', 'clase', 'proceso'])
-                ->where('id_ot', '=', $workOrder->id, 'and')
-                ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-                ->get();
-
-            $cotasLogsMap = [];
-            foreach ($cotasLogs as $cl) {
-                $cotasLogsMap[$cl->id_ot.'_'.$cl->clase.'_'.$cl->proceso] = true;
-            }
-
             /** @var WOController $woController */
             $woController = app(WOController::class);
+            /** @var ProcessesController $processesController */
+            $processesController = app(ProcessesController::class);
+
+            // Pasamos mapa vacío a insertClassesData para evitar queries innecesarias a system_logs;
+            // la existencia de cotas se valida directamente contra las tablas reales *_cnominal / *_tolerancia.
+            $cotasLogsMap = [];
 
             // Planeación por OT (devuelve mapa [clase_id => pasos])
             $planeacionMap = [];
@@ -283,6 +279,8 @@ class PiecesInProgressBetaController extends Controller
                 $stepIndex = 1;
                 $procPercentages = [];
                 $totalBadClass = 0;
+                $requiredCotasCount = 0;
+                $savedCotasCount = 0;
 
                 foreach ($processes as $procName => $procInfo) {
                     $good = (float) ($procInfo['pieces']['good'] ?? 0);
@@ -300,6 +298,18 @@ class PiecesInProgressBetaController extends Controller
                     $accumulatedBad += $bad;
                     $totalBadClass += $bad;
 
+                    // Verificar cotas directamente en tablas *_cnominal / *_tolerancia (sin depender de system_logs)
+                    $cotasStatus = $classModel
+                        ? $this->checkRealCotasStatus($classModel, (string) $procName, $processesController)
+                        : ['requiresCotas' => false, 'hasCotas' => false];
+
+                    if ($cotasStatus['requiresCotas']) {
+                        $requiredCotasCount++;
+                        if ($cotasStatus['hasCotas']) {
+                            $savedCotasCount++;
+                        }
+                    }
+
                     $formattedProcesses[] = [
                         'step' => $stepIndex++,
                         'name' => $procName,
@@ -308,8 +318,8 @@ class PiecesInProgressBetaController extends Controller
                         'bad' => $this->cleanNumber($bad),
                         'goodPercent' => round($goodPct, 1),
                         'badPercent' => round($badPct, 1),
-                        'requiresCotas' => (bool) ($procInfo['requiresCotas'] ?? false),
-                        'hasCotas' => (bool) ($procInfo['hasCotas'] ?? false),
+                        'requiresCotas' => $cotasStatus['requiresCotas'],
+                        'hasCotas' => $cotasStatus['hasCotas'],
                         'endDate' => $procInfo['endDate'] ?? null,
                         'badPieces' => array_values($procInfo['piecesBadData'] ?? []),
                     ];
@@ -368,10 +378,14 @@ class PiecesInProgressBetaController extends Controller
                     ];
                 }
 
-                // Checklist Planeación
+                // Checklist Planeación (sincronizando el paso de cotas con las tablas reales *_cnominal)
                 $planeacionData = null;
-                if ($canSeeChecklists && isset($planeacionMap[$classId])) {
-                    $planeacionData = $planeacionMap[$classId];
+                if ($canSeeChecklists && isset($planeacionMap[$classId]) && is_array($planeacionMap[$classId])) {
+                    $planeacionData = $this->syncPlaneacionCotasStep(
+                        $planeacionMap[$classId],
+                        $savedCotasCount,
+                        $requiredCotasCount
+                    );
                 }
 
                 $completedPieces = $this->computeCompletedPiecesFromProcesses($processes);
@@ -985,5 +999,132 @@ class PiecesInProgressBetaController extends Controller
     private function cleanNumber(float $val): int|float
     {
         return (floor($val) == $val) ? (int) $val : round($val, 1);
+    }
+
+    /**
+     * Verifica la existencia real de cotas nominales y tolerancias directamente en las
+     * tablas *_cnominal / *_tolerancia (sin depender de system_logs).
+     *
+     * @return array{requiresCotas: bool, hasCotas: bool}
+     */
+    private function checkRealCotasStatus(Clase $class, string $processName, ProcessesController $processesController): array
+    {
+        $parts = explode('_', $processName, 2);
+        $rawBase = trim($parts[0]);
+        $subProcess = isset($parts[1]) ? trim($parts[1]) : null;
+
+        $normalizedBase = str_replace(
+            ['á', 'é', 'í', 'ó', 'ú', 'Á', 'É', 'Í', 'Ó', 'Ú'],
+            ['a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U'],
+            $rawBase
+        );
+
+        // Procesos que NO manejan formulario ni tablas de cotas nominales
+        $excluded = [
+            'Soldadura y Soldadura PTA',
+            'Soldadura',
+            'Soldadura PTA',
+            'Asentado',
+            'Rectificado',
+            'Grabado',
+        ];
+
+        if (in_array($normalizedBase, $excluded, true)) {
+            return ['requiresCotas' => false, 'hasCotas' => false];
+        }
+
+        // Procesos que sí manejan tablas *_cnominal en ProcessesController::searchCNominals
+        $supported = [
+            'Cepillado',
+            'Desbaste Exterior',
+            'Revision Laterales',
+            'Primera Operacion',
+            'Primera Operacion Cabeza Soplo',
+            'Segunda Operacion',
+            'Segunda Operacion Cabeza Soplo',
+            'Barreno Maniobra',
+            'Calificado',
+            'Acabado Bombillo',
+            'Acabado Molde',
+            'Barreno Profundidad',
+            'Cavidades',
+            'Copiado',
+            'Off Set',
+            'Palomas',
+            'Rebajes',
+            'Operacion Equipo',
+            'Embudo CM',
+        ];
+
+        if (! in_array($normalizedBase, $supported, true)) {
+            return ['requiresCotas' => false, 'hasCotas' => false];
+        }
+
+        $hasCotas = false;
+
+        if ($normalizedBase === 'Copiado') {
+            $hasCotas = $processesController->searchCNominals($class, 'Copiado', 'Cilindrado') !== null
+                || $processesController->searchCNominals($class, 'Copiado', 'Cavidades') !== null
+                || $processesController->searchCNominals($class, 'Copiado') !== null;
+        } elseif ($normalizedBase === 'Operacion Equipo') {
+            $hasCotas = $processesController->searchCNominals($class, 'Operacion Equipo', $subProcess) !== null;
+
+            // Respaldo case-insensitive para clases Candado Obturador (ej. "52 - CANDADO OBTURADOR")
+            if (! $hasCotas && stripos((string) $class->nombre, 'candado') !== false) {
+                $rawName = (string) $class->nombre;
+                $cleanName = trim(preg_replace('/^\d+\s*-\s*/', '', $rawName));
+                $nameVars = array_unique([
+                    $rawName,
+                    $cleanName,
+                    ucfirst(strtolower($cleanName)),
+                    strtoupper($cleanName),
+                    strtolower($cleanName),
+                ]);
+                $candidates = [];
+                foreach ($nameVars as $nv) {
+                    $candidates[] = "Operacion_Equipo_{$nv}_{$class->id_ot}";
+                    if ($subProcess) {
+                        $sub = str_replace(' ', '_', $subProcess);
+                        $candidates[] = "Operacion_Equipo_{$sub}_{$nv}_{$class->id_ot}";
+                    }
+                }
+                $candidates = array_unique($candidates);
+                $hasNom = CandadoObturador_cnominal::query()->whereIn('id_proceso', $candidates, 'and', false)->exists();
+                $hasTol = CandadoObturador_tolerancia::query()->whereIn('id_proceso', $candidates, 'and', false)->exists();
+                $hasCotas = $hasNom && $hasTol;
+            }
+        } else {
+            $hasCotas = $processesController->searchCNominals($class, $normalizedBase, $subProcess) !== null;
+        }
+
+        return [
+            'requiresCotas' => true,
+            'hasCotas' => $hasCotas,
+        ];
+    }
+
+    /**
+     * Actualiza el paso de "Cotas de OT/Clase subidas" dentro del checklist de Planeación
+     * usando el conteo real obtenido de las tablas *_cnominal / *_tolerancia.
+     */
+    private function syncPlaneacionCotasStep(array $pasos, int $savedCotas, int $requiredCotas): array
+    {
+        foreach ($pasos as $key => $step) {
+            if (! is_array($step) || ! isset($step['label'])) {
+                continue;
+            }
+            if (stripos((string) $step['label'], 'Cotas de OT/Clase') !== false) {
+                if ($requiredCotas === 0) {
+                    $pasos[$key]['label'] = 'Cotas de OT/Clase subidas (Admin) (N/A)';
+                    $pasos[$key]['estado'] = 'no_aplica';
+                } else {
+                    $pasos[$key]['label'] = "Cotas de OT/Clase subidas (Admin) ({$savedCotas}/{$requiredCotas})";
+                    $pasos[$key]['estado'] = ($savedCotas >= $requiredCotas) ? 'completado' : 'pendiente';
+                }
+                break;
+            }
+        }
+
+        return $pasos;
     }
 }
