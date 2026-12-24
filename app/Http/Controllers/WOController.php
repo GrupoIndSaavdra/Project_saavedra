@@ -737,17 +737,13 @@ class WOController extends Controller
             ->get(['id', 'id_clase', 'cantidad', 'archivo'])
             ->groupBy('id_clase');
 
-        $cotasByOtClass = [];
-        SystemLog::query()
-            ->select(['id_ot', 'clase', 'proceso'])
-            ->whereIn('id_ot', $allOtIds, 'and', false)
-            ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-            ->where('proceso', '!=', 'none', 'and')
-            ->distinct()
-            ->get()
-            ->each(function ($row) use (&$cotasByOtClass) {
-                $cotasByOtClass[(string) $row->id_ot][(string) $row->clase][(string) $row->proceso] = true;
-            });
+        $allClasesForCotas = [];
+        foreach ($workOrders as $wo) {
+            foreach ($wo->clases ?? [] as $cl) {
+                $allClasesForCotas[] = $cl;
+            }
+        }
+        $cotasPresenceMap = $this->buildCotasPresenceMap($allClasesForCotas);
 
         $salidasReports = RInternoSalida::query()
             ->whereIn('ot_id', $allOtIds, 'and', false)
@@ -854,19 +850,20 @@ class WOController extends Controller
                     $ttDetail = 'Pendiente (Sin evidencia de tratamiento térmico)';
                 }
 
-                // 4. Programación (Cotas nominales requeridas)
+                // 4. Programación (Cotas nominales requeridas — desde tablas reales *_cnominal)
                 $procesos = $class->relationLoaded('procesos') ? $class->procesos : null;
                 $activeOps = $this->resolveActiveOpsForTracking($class, $procesos);
                 $cotasRequired = 0;
                 $cotasSaved = 0;
-                $classCotas = $cotasByOtClass[$otKey][$className] ?? [];
                 foreach ($activeOps as $opName) {
-                    if (in_array($opName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'], true)) {
+                    if (in_array($opName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado', 'Grabado'], true)) {
                         continue;
                     }
                     $cotasRequired++;
                     $searchProc = explode('_', $opName)[0];
-                    if (! empty($classCotas[$searchProc])) {
+                    $hasCotaForOp = ! empty($cotasPresenceMap[$otKey.'_'.$className.'_'.$opName])
+                        || (! str_starts_with($opName, 'Operacion Equipo_') && ! empty($cotasPresenceMap[$otKey.'_'.$className.'_'.$searchProc]));
+                    if ($hasCotaForOp) {
                         $cotasSaved++;
                     }
                 }
@@ -1019,6 +1016,166 @@ class WOController extends Controller
         }
 
         return $activeOps;
+    }
+
+    /**
+     * Consulta en bloque las 20 tablas reales `*_cnominal` (sin depender de `system_logs`,
+     * que se depura cada domingo) y devuelve un mapa de presencia con llaves:
+     *   "{id_ot}_{nombre_clase}_{opName}" => true
+     *
+     * @param  iterable<int, Clase>  $classes
+     * @return array<string, bool>
+     */
+    public function buildCotasPresenceMap(iterable $classes): array
+    {
+        $classList = [];
+        $missingProcesoIds = [];
+
+        foreach ($classes as $class) {
+            if (! $class instanceof Clase) {
+                continue;
+            }
+            $classList[] = $class;
+            if (! $class->relationLoaded('procesos')) {
+                $missingProcesoIds[] = (int) $class->id;
+            }
+        }
+
+        if (empty($classList)) {
+            return [];
+        }
+
+        $extraProcesos = empty($missingProcesoIds) ? collect() : Procesos::query()
+            ->whereIn('id_clase', array_values(array_unique($missingProcesoIds)), 'and', false)
+            ->get()
+            ->keyBy('id_clase');
+
+        $standardMap = [
+            'Cepillado' => ['cepillado_cnominal', ['Cepillado']],
+            'Desbaste Exterior' => ['desbaste_cnominal', ['Desbaste_Exterior']],
+            'Revision Laterales' => ['revlaterales_cnominal', ['Revision_Laterales']],
+            'Barreno Maniobra' => ['barrenomaniobra_cnominal', ['Barreno_Maniobra']],
+            'Calificado' => ['revcalificado_cnominal', ['Calificado']],
+            'Acabado Bombillo' => ['acabadobombillo_cnominal', ['Acabado_Bombillo']],
+            'Acabado Molde' => ['acabadomolde_cnominal', ['Acabado_Molde']],
+            'Barreno Profundidad' => ['barrenoprofundidad_cnominal', ['Barreno_Profundidad']],
+            'Cavidades' => ['cavidades_cnominal', ['Cavidades']],
+            'Off Set' => ['offset_cnominal', ['Off_Set']],
+            'Palomas' => ['palomas_cnominal', ['Palomas']],
+            'Rebajes' => ['rebajes_cnominal', ['Rebajes']],
+            'Embudo CM' => ['embudocm_cnominal', ['Embudo_CM']],
+            'Primera Operacion Cabeza Soplo' => ['primeraoperacioncabezasoplo_cnominal', ['Primera_Operacion_Cabeza_Soplo', 'Primera_Operacion']],
+            'Segunda Operacion Cabeza Soplo' => ['segundaoperacioncabezasoplo_cnominal', ['Segunda_Operacion_Cabeza_Soplo', 'Segunda_Operacion']],
+        ];
+
+        $skipOps = ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado', 'Grabado'];
+        $candidatesByTable = [];
+        $rawCandidatesByTable = [];
+
+        $register = static function (string $table, string $candidate, string $resKey) use (&$candidatesByTable, &$rawCandidatesByTable): void {
+            $rawCandidatesByTable[$table][] = $candidate;
+            $lower = mb_strtolower($candidate, 'UTF-8');
+            $candidatesByTable[$table][$lower][] = $resKey;
+        };
+
+        foreach ($classList as $class) {
+            $procesos = $class->relationLoaded('procesos') ? $class->procesos : $extraProcesos->get($class->id);
+            $activeOps = $this->resolveActiveOpsForTracking($class, $procesos);
+            if (empty($activeOps)) {
+                continue;
+            }
+
+            $otId = (string) $class->id_ot;
+            $rawName = (string) $class->nombre;
+            $cleanName = trim((string) preg_replace('/^\d+\s*-\s*/', '', $rawName));
+            $isCabezaSoplo = strcasecmp($cleanName, 'Cabeza de Soplo') === 0 || strcasecmp($rawName, 'Cabeza de Soplo') === 0;
+            $isCandado = strcasecmp($cleanName, 'Candado Obturador') === 0
+                || strcasecmp($rawName, 'Candado Obturador') === 0
+                || $class->getBaseType() === 'Candado Obturador';
+
+            $nameVars = array_values(array_unique(array_filter([
+                $rawName,
+                $cleanName,
+                ucfirst(mb_strtolower($cleanName, 'UTF-8')),
+                mb_strtoupper($cleanName, 'UTF-8'),
+                mb_strtolower($cleanName, 'UTF-8'),
+            ], static fn (string $v): bool => $v !== '')));
+
+            foreach ($activeOps as $opName) {
+                if (in_array($opName, $skipOps, true)) {
+                    continue;
+                }
+
+                $resultKey = "{$otId}_{$rawName}_{$opName}";
+
+                if (str_starts_with($opName, 'Operacion Equipo_')) {
+                    $table = $isCandado ? 'candadoobturador_cnominal' : 'pysopesoldadura_cnominal';
+                    $subRaw = substr($opName, strlen('Operacion Equipo_'));
+                    $subUnderscore = str_replace(' ', '_', $subRaw);
+                    $parentKey = "{$otId}_{$rawName}_Operacion Equipo";
+
+                    foreach ($nameVars as $nv) {
+                        $candSub = "Operacion_Equipo_{$subUnderscore}_{$nv}_{$otId}";
+                        $candLegacy = "Operacion_Equipo_{$nv}_{$otId}";
+                        $register($table, $candSub, $resultKey);
+                        $register($table, $candSub, $parentKey);
+                        $register($table, $candLegacy, $resultKey);
+                        $register($table, $candLegacy, $parentKey);
+                    }
+                    continue;
+                }
+
+                if ($opName === 'Copiado') {
+                    foreach ($nameVars as $nv) {
+                        $register('copiado_cnominal', "Copiado_Cilindrado_{$nv}_{$otId}", $resultKey);
+                        $register('copiado_cnominal', "Copiado_Cavidades_{$nv}_{$otId}", $resultKey);
+                        $register('copiado_cnominal', "Copiado_{$nv}_{$otId}", $resultKey);
+                    }
+                    continue;
+                }
+
+                if ($opName === 'Primera Operacion') {
+                    $table = $isCabezaSoplo ? 'primeraoperacioncabezasoplo_cnominal' : 'primeraopesoldadura_cnominal';
+                    $prefixes = $isCabezaSoplo ? ['Primera_Operacion', 'Primera_Operacion_Cabeza_Soplo'] : ['Primera_Operacion'];
+                } elseif ($opName === 'Segunda Operacion') {
+                    $table = $isCabezaSoplo ? 'segundaoperacioncabezasoplo_cnominal' : 'segundaopesoldadura_cnominal';
+                    $prefixes = $isCabezaSoplo ? ['Segunda_Operacion', 'Segunda_Operacion_Cabeza_Soplo'] : ['Segunda_Operacion'];
+                } elseif (isset($standardMap[$opName])) {
+                    [$table, $prefixes] = $standardMap[$opName];
+                } else {
+                    continue;
+                }
+
+                foreach ($prefixes as $prefix) {
+                    foreach ($nameVars as $nv) {
+                        $register($table, "{$prefix}_{$nv}_{$otId}", $resultKey);
+                    }
+                }
+            }
+        }
+
+        $presence = [];
+        foreach ($candidatesByTable as $table => $candMap) {
+            $uniqueCandidates = array_values(array_unique($rawCandidatesByTable[$table]));
+            try {
+                $foundIds = DB::table($table)
+                    ->whereIn('id_proceso', $uniqueCandidates)
+                    ->pluck('id_proceso');
+            } catch (\Throwable $e) {
+                continue;
+            }
+
+            foreach ($foundIds as $foundId) {
+                $lower = mb_strtolower(trim((string) $foundId), 'UTF-8');
+                if (isset($candMap[$lower])) {
+                    foreach ($candMap[$lower] as $resKey) {
+                        $presence[$resKey] = true;
+                    }
+                }
+            }
+        }
+
+        return $presence;
     }
 
     private function normalizeTrackingClassKey(?string $value, bool $stripSize = true): string
@@ -2543,23 +2700,17 @@ class WOController extends Controller
                         $processes[$processName]['piecesBadData'] = $piecesBadData; //Informacion de las piezas malas
                         $processes[$processName]['endDate'] = $this->getDateEndFromProcess($field, $class); //Fecha de termino del proceso
 
-                        // Check if cotas are uploaded for this process
+                        // Check if cotas are uploaded for this process (from real *_cnominal tables)
                         $searchProcess = explode('_', $processName)[0];
-                        if (in_array($processName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'])) {
+                        if (in_array($processName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado', 'Grabado'], true)) {
                             $searchProcess = 'none';
                         }
                         $hasCotas = false;
                         $requiresCotas = ($searchProcess !== 'none');
                         if ($requiresCotas) {
-                            if ($cotasLogsMap !== null) {
-                                $hasCotas = isset($cotasLogsMap[$class->id_ot.'_'.$class->nombre.'_'.$searchProcess]);
-                            } else {
-                                $hasCotas = SystemLog::query()->where('id_ot', '=', $class->id_ot, 'and')
-                                    ->where('clase', '=', $class->nombre, 'and')
-                                    ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-                                    ->where('proceso', '=', $searchProcess, 'and')
-                                    ->exists();
-                            }
+                            $lookupMap = $cotasLogsMap !== null ? $cotasLogsMap : $this->buildCotasPresenceMap([$class]);
+                            $hasCotas = isset($lookupMap[$class->id_ot.'_'.$class->nombre.'_'.$processName])
+                                || (! str_starts_with($processName, 'Operacion Equipo_') && isset($lookupMap[$class->id_ot.'_'.$class->nombre.'_'.$searchProcess]));
                         }
                         $processes[$processName]['requiresCotas'] = $requiresCotas;
                         $processes[$processName]['hasCotas'] = $hasCotas;
@@ -3060,17 +3211,13 @@ class WOController extends Controller
             ->pluck('total', 'id_clase')
             ->toArray();
 
-        $targetOtIds = $workOrders->pluck('id')->toArray();
-        $cotasLogs = empty($targetOtIds) ? collect() : SystemLog::query()
-            ->select(['id_ot', 'clase', 'proceso'])
-            ->whereIn('id_ot', $targetOtIds, 'and', false)
-            ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-            ->get();
-
-        $cotasLogsMap = [];
-        foreach ($cotasLogs as $cl) {
-            $cotasLogsMap[$cl->id_ot.'_'.$cl->clase.'_'.$cl->proceso] = true;
+        $allClassesForCotas = [];
+        foreach ($workOrders as $wo) {
+            foreach ($wo->clases ?? [] as $cl) {
+                $allClassesForCotas[] = $cl;
+            }
         }
+        $cotasLogsMap = $this->buildCotasPresenceMap($allClassesForCotas);
 
         $clasesById = [];
         foreach ($workOrders as $workOrder) {
@@ -3541,7 +3688,7 @@ class WOController extends Controller
         $cacheKey = "wo_planeacion_checklist:{$otIdClean}";
 
         $checklist = \Illuminate\Support\Facades\Cache::store('file')->remember($cacheKey, 45, function () use ($otIdClean) {
-            $ot = Orden_trabajo::with(['moldura', 'clases'])->find($otIdClean);
+            $ot = Orden_trabajo::with(['moldura', 'clases.procesos'])->find($otIdClean);
             if (! $ot) {
                 return [];
             }
@@ -3551,30 +3698,22 @@ class WOController extends Controller
                 return [];
             }
 
-            // Precarga en bloque: 1 query para Procesos + 1 query agregada para SystemLog (elimina 15-50 queries N+1)
-            $procesosByClase = Procesos::query()
-                ->whereIn('id_clase', $activeClases->pluck('id')->all())
-                ->get()
-                ->keyBy('id_clase');
+            // Precarga en bloque: 1 mapa real desde tablas *_cnominal + timestamps históricos opcionales de SystemLog
+            $cotasPresenceMap = $this->buildCotasPresenceMap($activeClases);
 
             $cotaLogs = SystemLog::query()
-                ->selectRaw('clase, proceso, MIN(created_at) as first_created_at')
+                ->selectRaw('clase, MIN(created_at) as first_created_at')
                 ->where('id_ot', '=', $ot->id, 'and')
                 ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
                 ->where('proceso', '!=', 'none', 'and')
                 ->whereIn('clase', $activeClases->pluck('nombre')->all())
-                ->groupBy('clase', 'proceso')
+                ->groupBy('clase')
                 ->get();
 
-            $cotasMap = [];
             $primeraCotaPorClase = [];
             foreach ($cotaLogs as $row) {
-                $cotasMap[$row->clase][$row->proceso] = true;
                 if ($row->first_created_at) {
-                    $ts = Carbon::parse($row->first_created_at);
-                    if (! isset($primeraCotaPorClase[$row->clase]) || $ts->lt($primeraCotaPorClase[$row->clase])) {
-                        $primeraCotaPorClase[$row->clase] = $ts;
-                    }
+                    $primeraCotaPorClase[$row->clase] = Carbon::parse($row->first_created_at);
                 }
             }
 
@@ -3597,7 +3736,7 @@ class WOController extends Controller
                 $procesosTotalesAsignados = 0;
                 $cotasGuardadas = 0;
 
-                $procesosFounded = $procesosByClase->get($clase->id);
+                $procesosFounded = $clase->relationLoaded('procesos') ? $clase->procesos : null;
                 $processesInOrder = [];
                 $baseType = $clase->getBaseType();
                 switch ($baseType) {
@@ -3664,11 +3803,13 @@ class WOController extends Controller
                                     }
                                 }
 
-                                if (! in_array($processName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'])) {
+                                if (! in_array($processName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado', 'Grabado'], true)) {
                                     $procesosActivosParaCotas++;
 
                                     $searchProcess = explode('_', $processName)[0];
-                                    if (! empty($cotasMap[$clase->nombre][$searchProcess])) {
+                                    $hasCotaForProc = ! empty($cotasPresenceMap[$ot->id.'_'.$clase->nombre.'_'.$processName])
+                                        || (! str_starts_with($processName, 'Operacion Equipo_') && ! empty($cotasPresenceMap[$ot->id.'_'.$clase->nombre.'_'.$searchProcess]));
+                                    if ($hasCotaForProc) {
                                         $cotasGuardadas++;
                                     }
                                 }
