@@ -132,7 +132,13 @@ return [
     |
     */
     'backup_path' => env('SYNC_BACKUP_PATH', storage_path('app/backups')),
-    'backup_retention_days' => (int) env('SYNC_BACKUP_RETENTION_DAYS', 15),
+    'backup_secondary_path' => env('SYNC_BACKUP_SECONDARY_PATH', ''),
+    'backup_retention_days' => (int) env('SYNC_BACKUP_RETENTION_DAYS', 60),
+    'backup_min_keep' => (int) env('SYNC_BACKUP_MIN_KEEP', 8),
+    'backup_schedule_day' => env('BACKUP_SCHEDULE_DAY', 'sunday'),
+    'backup_schedule_time' => env('BACKUP_SCHEDULE_TIME', '08:00'),
+    'backup_sync_wait_seconds' => (int) env('BACKUP_SYNC_WAIT_SECONDS', 90),
+    'mysqldump_path' => env('MYSQLDUMP_BINARY_PATH', ''),
 
     /*
     |--------------------------------------------------------------------------
