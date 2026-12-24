@@ -5,7 +5,6 @@
     min-height: 0;
     overflow-y: auto;
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     border-radius: 12px;
     box-shadow: none;
     background-color: transparent;
@@ -13,20 +12,30 @@
 }
 
 .excel-table-container::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 16px;
+    height: 16px;
 }
 .excel-table-container::-webkit-scrollbar-track {
-    background: #f1f1f1;
+    background: rgba(3, 57, 102, 0.14);
+    border-radius: 8px;
+}
+.excel-table-container::-webkit-scrollbar-corner {
+    background: rgba(3, 57, 102, 0.14);
 }
 .excel-table-container::-webkit-scrollbar-thumb {
-    background: var(--gis-blue);
-    border-radius: 4px;
+    background-color: var(--gis-blue);
+    border-radius: 8px;
+    border: 2px solid var(--gis-white);
+    min-height: 44px;
+    min-width: 44px;
 }
-@supports (scrollbar-width: thin) {
+.excel-table-container::-webkit-scrollbar-thumb:hover {
+    background-color: var(--gis-green);
+}
+@supports (-moz-appearance: none) and (scrollbar-width: auto) {
     .excel-table-container {
-        scrollbar-width: thin;
-        scrollbar-color: var(--gis-blue) #f1f1f1;
+        scrollbar-width: auto;
+        scrollbar-color: var(--gis-blue) rgba(3, 57, 102, 0.14);
     }
 }
 

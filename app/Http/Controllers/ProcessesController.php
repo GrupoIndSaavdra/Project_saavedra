@@ -588,6 +588,7 @@ class ProcessesController extends Controller
         try {
             Cache::store('file')->forget('processes_cnominals_work_orders_tree');
             Cache::forget('processes_cnominals_work_orders_tree');
+            Cache::store('file')->forget("wo_planeacion_checklist:{$workOrderId}");
         } catch (\Throwable $e) {
             // Ignorar silenciosamente si el driver no está disponible
         }
