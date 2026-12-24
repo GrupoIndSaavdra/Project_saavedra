@@ -60,9 +60,27 @@ class Kernel extends ConsoleKernel
                     ->everyFiveMinutes();
             }
 
-            // Respaldo Diario de Base de Datos Local — 23:55 todos los días (múltiplo de 5)
-            $this->scheduleSafeCommand($schedule, 'saavedra:backup-local', [], 'backup_local.log', 60)
-                ->dailyAt('23:55');
+            // Respaldo Semanal de Base de Datos Local — Domingos en la mañana (default 08:00, múltiplo de 5)
+            $backupTime = (string) config('sync.backup_schedule_time', '08:00');
+            $backupDayMap = [
+                'sunday' => 0,
+                'monday' => 1,
+                'tuesday' => 2,
+                'wednesday' => 3,
+                'thursday' => 4,
+                'friday' => 5,
+                'saturday' => 6,
+            ];
+            $backupDayKey = strtolower(trim((string) config('sync.backup_schedule_day', 'sunday')));
+            $backupDay = $backupDayMap[$backupDayKey] ?? 0;
+
+            $this->scheduleSafeCommand(
+                $schedule,
+                'saavedra:backup-local',
+                ['--notify' => true, '--source' => 'cron'],
+                'backup_local.log',
+                60
+            )->weeklyOn($backupDay, $backupTime);
         }
 
         // ── Depuración automática cada domingo a las 23:00 ─────────────
