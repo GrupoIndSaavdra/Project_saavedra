@@ -294,41 +294,6 @@
     transform: scale(1.15);
 }
 
-/* Switcher segmentado entre Prioridades y Seguimiento */
-.view-switch-nav {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px;
-    background: rgba(0, 0, 0, 0.24);
-    border: 1.5px solid rgba(255, 255, 255, 0.22);
-    border-radius: 11px;
-    height: 40px;
-    box-sizing: border-box;
-    flex-shrink: 0;
-}
-
-.view-switch-nav .btn-switch-view {
-    height: 32px;
-    padding: 4px 12px;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: rgba(255, 255, 255, 0.85);
-}
-
-.view-switch-nav .btn-switch-view:hover {
-    background: rgba(255, 255, 255, 0.14);
-    color: #ffffff;
-    transform: none;
-}
-
-.view-switch-nav .btn-switch-view[aria-current="page"] {
-    background: var(--gis-green);
-    color: #ffffff;
-    box-shadow: 0 2px 8px var(--shadow-green);
-}
-
 /* ── Responsividad de Toolbar (Laptops, Tablets y Móvil) ────────── */
 @media screen and (max-width: 1580px) {
     .toolbar {
@@ -359,20 +324,10 @@
     .btn-filter,
     .btn-clear,
     .btn-switch-view,
-    .view-switch-nav,
     .pm-table-status-badge {
         height: 36px;
         font-size: 12px;
         padding: 5px 10px;
-    }
-
-    .view-switch-nav {
-        padding: 3px;
-    }
-
-    .view-switch-nav .btn-switch-view {
-        height: 28px;
-        padding: 3px 10px;
     }
 
     .filter-group select#week_range {

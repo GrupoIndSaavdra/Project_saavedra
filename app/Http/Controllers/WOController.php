@@ -531,7 +531,7 @@ class WOController extends Controller
         $startWeekKey = $startWeekParsed['key'] ?? null;
         $endWeekKey = $endWeekParsed['key'] ?? null;
 
-        $query = Orden_trabajo::with(['moldura', 'clases'])
+        $query = Orden_trabajo::with(['moldura', 'clases.procesos'])
             ->whereDoesntHave('clases', function ($q) {
                 $q->where('finalizada', 2);
             })
@@ -648,6 +648,9 @@ class WOController extends Controller
             ->values()
             ->toArray();
 
+        $visibleWorkOrders = collect($groupedWOs)->flatten(1)->values();
+        $trackingByClass = $this->buildPrioritiesInlineTracking($visibleWorkOrders);
+
         return view('wo_views.priorities', compact(
             'groupedWOs',
             'allOts',
@@ -658,224 +661,364 @@ class WOController extends Controller
             'currentWeek',
             'currentYear',
             'currentWeekKey',
-            'castingPfcMap'
+            'castingPfcMap',
+            'trackingByClass'
         ));
     }
 
     /**
-     * Vista Seguimiento de Prioridades: tablero macro por OT y clase (solo consulta)
-     * con el mismo alcance, agrupación semanal y estética de Prioridades.
+     * Calcula en bloque (sin consultas N+1) los 5 checks ejecutivos de Seguimiento por clase
+     * para renderizarlos directamente inline en la tabla principal de Prioridades:
+     * 1. Dibujos (Fundición + Maquinados)
+     * 2. Fundición (Recepción con remisión vs pedido)
+     * 3. Tratamiento Térmico (Evidencia archivo/imagen)
+     * 4. Programación (Cotas nominales requeridas)
+     * 5. Maquinados Tecámac (No iniciado | En proceso | Enviado)
      */
-    public function prioritiesTrackingView(Request $request)
+    private function buildPrioritiesInlineTracking(Collection $workOrders): array
     {
-        $data = $this->prioritiesView($request)->getData();
-        $groupedWOs = $data['groupedWOs'] ?? [];
+        if ($workOrders->isEmpty()) {
+            return [];
+        }
 
-        $orders = collect($groupedWOs)->flatten(1)->unique('id')->values();
-        $perPage = 15;
-        $page = min(max(1, (int) $request->query('page', 1)), max(1, (int) ceil($orders->count() / $perPage)));
-        $trackingPagination = new \Illuminate\Pagination\LengthAwarePaginator(
-            $orders->forPage($page, $perPage)->values(), $orders->count(), $perPage, $page,
-            ['path' => $request->url(), 'query' => $request->except('page')]
-        );
-        $orders = collect($trackingPagination->items());
-        $pageIds = $orders->pluck('id')->all();
-        $data['groupedWOs'] = collect($groupedWOs)->map(fn ($group) => collect($group)->whereIn('id', $pageIds)->values())
-            ->filter(fn ($group) => $group->isNotEmpty());
-        (new \Illuminate\Database\Eloquent\Collection($orders->flatMap(fn ($wo) => $wo->clases)->all()))
-            ->loadMissing('fechasProcesos');
-        $otIds = $orders->pluck('id')->map(fn ($id) => (string) $id)->all();
-        $activeOtSet = array_flip($otIds);
-
+        $activeOtSet = [];
+        $allOtIds = [];
         $allClassIds = [];
-        foreach ($orders as $wo) {
-            foreach (($wo->clases ?? collect()) as $cl) {
+
+        foreach ($workOrders as $wo) {
+            $otKey = (string) $wo->id;
+            $activeOtSet[$otKey] = true;
+            $allOtIds[] = $otKey;
+            foreach ($wo->clases ?? [] as $cl) {
                 $allClassIds[] = (int) $cl->id;
             }
         }
+
+        if (empty($allClassIds)) {
+            return [];
+        }
+
+        $allOtIds = array_values(array_unique($allOtIds));
         $allClassIds = array_values(array_unique($allClassIds));
+
+        $piecesByClass = [];
+        DB::table('piezas')
+            ->whereIn('id_clase', $allClassIds)
+            ->select(['id_clase'])
+            ->distinct()
+            ->get()
+            ->each(function ($row) use (&$piecesByClass) {
+                $piecesByClass[(int) $row->id_clase] = true;
+            });
+
+        $parcialidadesByClass = ParcialidadOt::query()
+            ->selectRaw('id_clase, SUM(cantidad) as total, MAX(CASE WHEN id_remision IS NOT NULL THEN 1 ELSE 0 END) as has_remision')
+            ->whereIn('id_clase', $allClassIds, 'and', false)
+            ->groupBy('id_clase')
+            ->get()
+            ->keyBy('id_clase');
+
+        $remisionesByClass = [];
+        $otHasRemision = [];
+        RemisionOt::query()
+            ->whereIn('id_ot', $allOtIds, 'and', false)
+            ->where('visible', '=', 1, 'and')
+            ->get(['id', 'id_ot', 'id_clase'])
+            ->each(function ($rem) use (&$remisionesByClass, &$otHasRemision) {
+                $otHasRemision[(string) $rem->id_ot] = true;
+                if (! empty($rem->id_clase)) {
+                    $remisionesByClass[(int) $rem->id_clase] = true;
+                }
+            });
+
+        $tratamientosByClass = TratamientoTermico::query()
+            ->whereIn('id_clase', $allClassIds, 'and', false)
+            ->orderByDesc('id')
+            ->get(['id', 'id_clase', 'cantidad', 'archivo'])
+            ->groupBy('id_clase');
+
+        $cotasByOtClass = [];
+        SystemLog::query()
+            ->select(['id_ot', 'clase', 'proceso'])
+            ->whereIn('id_ot', $allOtIds, 'and', false)
+            ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
+            ->where('proceso', '!=', 'none', 'and')
+            ->distinct()
+            ->get()
+            ->each(function ($row) use (&$cotasByOtClass) {
+                $cotasByOtClass[(string) $row->id_ot][(string) $row->clase][(string) $row->proceso] = true;
+            });
+
+        $salidasReports = RInternoSalida::query()
+            ->whereIn('ot_id', $allOtIds, 'and', false)
+            ->withCount('pdfs')
+            ->with(['pdfs' => fn ($q) => $q->reorder()->orderByDesc('version')->orderByDesc('id')->limit(1)])
+            ->get();
+        $salidaIds = $salidasReports->pluck('id')->all();
+        $salidasSentCounts = empty($salidaIds) ? [] : DB::table('r_interno_salidas_piezas')
+            ->whereIn('r_interno_salida_id', $salidaIds)
+            ->whereIn('valor_simple', ['1', '2'])
+            ->selectRaw('r_interno_salida_id, COUNT(*) as sent_count')
+            ->groupBy('r_interno_salida_id')
+            ->pluck('sent_count', 'r_interno_salida_id')
+            ->all();
+        foreach ($salidasReports as $sal) {
+            $sal->setAttribute('sent_count', (int) ($salidasSentCounts[$sal->id] ?? 0));
+        }
+        $salidasMap = $this->indexTrackingReportsByOt($salidasReports, 'clase');
+
+        $allDrawingsMap = $this->buildTrackingDrawingsMap($activeOtSet);
+        $fmt = static fn (float $n): string => rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
+        $publicDiskRoot = storage_path('app/public');
 
         $trackingByClass = [];
 
-        if (! empty($allClassIds)) {
-            $procesosByClass = Procesos::query()
-                ->whereIn('id_clase', $allClassIds, 'and', false)
-                ->get()
-                ->keyBy('id_clase');
-
-            // Limitar las piezas a las OTs de esta página; conservar los campos del conteo existente.
-            $piecesByClass = [];
-            DB::table('piezas')
-                ->whereIn('id_clase', $allClassIds)
-                ->select('piezas.*')
-                ->orderBy('id')
-                ->chunk(1000, function ($rows) use (&$piecesByClass) {
-                    foreach ($rows as $row) {
-                        $piecesByClass[(int) $row->id_clase][] = $row;
-                    }
-                });
-
-            $tratadasByClass = TratamientoTermico::query()
-                ->selectRaw('id_clase, SUM(cantidad) as total')
-                ->whereIn('id_clase', $allClassIds, 'and', false)
-                ->groupBy('id_clase')
-                ->pluck('total', 'id_clase')
-                ->all();
-
-            $entregadasByClass = ParcialidadOt::query()
-                ->selectRaw('id_clase, SUM(cantidad) as total')
-                ->whereIn('id_clase', $allClassIds, 'and', false)
-                ->groupBy('id_clase')
-                ->pluck('total', 'id_clase')
-                ->all();
-
-            $remisionesByOt = [];
-            $remisionesByClass = [];
-            RemisionOt::query()
-                ->whereIn('id_ot', $otIds, 'and', false)
-                ->where('visible', '=', 1, 'and')
-                ->get(['id', 'id_ot', 'id_clase'])
-                ->each(function ($rem) use (&$remisionesByOt, &$remisionesByClass) {
-                    $remisionesByOt[(string) $rem->id_ot] = true;
-                    if (! empty($rem->id_clase)) {
-                        $remisionesByClass[(int) $rem->id_clase] = true;
-                    }
-                });
-
-            $dimensionalMap = $this->indexTrackingReportsByOt(
-                RDimensional::query()->whereIn('ot_id', $otIds, 'and', false)->withCount(['pdfs', 'medidas'])->get(),
-                'clase'
-            );
-
-            $volumetricMap = $this->indexTrackingReportsByOt(
-                RVisual::query()->whereIn('ot_id', $otIds, 'and', false)->withCount(['pdfs', 'medidas'])->get(),
-                'clase'
-            );
-
-            $salidasCollection = RInternoSalida::query()
-                ->whereIn('ot_id', $otIds, 'and', false)
-                ->withCount('pdfs')
-                ->get();
-            $salidaIds = $salidasCollection->pluck('id')->all();
-            $salidasSentCounts = empty($salidaIds) ? [] : DB::table('r_interno_salidas_piezas')
-                ->whereIn('r_interno_salida_id', $salidaIds)
-                ->whereIn('valor_simple', ['1', '2'])
-                ->selectRaw('r_interno_salida_id, COUNT(*) as sent_count')
-                ->groupBy('r_interno_salida_id')
-                ->pluck('sent_count', 'r_interno_salida_id')
-                ->all();
-            foreach ($salidasCollection as $sal) {
-                $sal->setAttribute('sent_count', (int) ($salidasSentCounts[$sal->id] ?? 0));
+        foreach ($workOrders as $wo) {
+            $otKey = (string) $wo->id;
+            $clases = $wo->clases ?? collect();
+            if ($clases->isEmpty()) {
+                continue;
             }
-            $salidasMap = $this->indexTrackingReportsByOt($salidasCollection, 'clase');
 
-            $foundryBundle = $this->preloadTrackingFoundryBundle($activeOtSet);
-            $drawingsMap = $this->buildTrackingDrawingsMap($activeOtSet);
+            $baseTypeCounts = [];
+            foreach ($clases as $c) {
+                $kNoSize = $this->normalizeTrackingClassKey($c->nombre, true);
+                $baseTypeCounts[$kNoSize] = ($baseTypeCounts[$kNoSize] ?? 0) + 1;
+            }
 
-            $cotasMap = [];
-            SystemLog::query()
-                ->select(['id_ot', 'clase', 'proceso'])
-                ->whereIn('id_ot', $otIds, 'and', false)
-                ->where('action', '=', 'Cargo/Modificación Cotas Nominales', 'and')
-                ->where('proceso', '!=', 'none', 'and')
-                ->chunk(1000, function ($rows) use (&$cotasMap) {
-                    foreach ($rows as $row) {
-                        $cotasMap[(string) $row->id_ot][(string) $row->clase][(string) $row->proceso] = true;
+            $otDrawings = $allDrawingsMap[$otKey] ?? [];
+            $hasOtRem = ! empty($otHasRemision[$otKey]);
+
+            foreach ($clases as $class) {
+                $classId = (int) $class->id;
+                $className = (string) $class->nombre;
+                $classLabel = trim($className.' '.$class->tamanio);
+                $keyWithSize = $this->normalizeTrackingClassKey($classLabel, false);
+                $keyWithName = $this->normalizeTrackingClassKey($className, false);
+                $keyNoSize = $this->normalizeTrackingClassKey($className, true);
+                $allowNoSizeFallback = ($baseTypeCounts[$keyNoSize] ?? 0) === 1;
+
+                $ordered = is_numeric($class->pedido) ? (float) $class->pedido : 0.0;
+                $planned = is_numeric($class->piezas) ? (float) $class->piezas : 0.0;
+                $targetFundicion = $ordered > 0 ? $ordered : $planned;
+
+                // 1. Dibujos (Fundición + Maquinados)
+                $drawings = $this->evaluateTrackingDrawingsStage($otDrawings, $keyWithSize, $keyWithName, $keyNoSize, $allowNoSizeFallback);
+                $dibujosTitle = "{$className} · Dibujos: ".$drawings['title'];
+
+                // 2. Fundición (Recepción con remisión vs pedido)
+                $parcRow = $parcialidadesByClass->get($classId);
+                $recibidas = $parcRow ? (float) ($parcRow->total ?? 0) : 0.0;
+                $hasRemision = ($parcRow && (int) ($parcRow->has_remision ?? 0) === 1)
+                    || ! empty($remisionesByClass[$classId])
+                    || $hasOtRem;
+
+                if ($targetFundicion > 0 && $recibidas >= $targetFundicion && $hasRemision) {
+                    $fundStatus = 'done';
+                    $fundIconKey = 'ready';
+                    $fundDetail = "Recibido ({$fmt($recibidas)}/{$fmt($targetFundicion)} pzas con remisión)";
+                } elseif ($recibidas > 0 || $hasRemision) {
+                    $fundStatus = 'progress';
+                    $fundIconKey = 'incompleto';
+                    $fundDetail = $recibidas > 0
+                        ? "Parcial ({$fmt($recibidas)}/".($targetFundicion > 0 ? $fmt($targetFundicion) : '?').' pzas'.($hasRemision ? ', con remisión' : ', falta remisión').')'
+                        : 'Parcial (Remisión registrada, 0 pzas recibidas)';
+                } else {
+                    $fundStatus = 'pending';
+                    $fundIconKey = 'espera';
+                    $fundDetail = $targetFundicion > 0 ? "Pendiente (0/{$fmt($targetFundicion)} pzas)" : 'Pendiente (Sin recepción)';
+                }
+
+                // 3. Tratamiento Térmico (Evidencia archivo/imagen)
+                $ttRecords = $tratamientosByClass->get($classId, collect());
+                $ttWithFile = $ttRecords->first(fn ($t) => ! empty($t->archivo));
+                $ttTotalQty = (float) $ttRecords->sum('cantidad');
+                $ttUrl = null;
+
+                if ($ttWithFile) {
+                    $ttRel = ltrim(str_replace('\\', '/', (string) $ttWithFile->archivo), '/');
+                    if ($ttRel !== '' && is_file($publicDiskRoot.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $ttRel))) {
+                        $ttUrl = route('wo.tratamiento.download', ['id' => $ttWithFile->id]);
                     }
-                });
-
-            foreach ($orders as $wo) {
-                $otKey = (string) $wo->id;
-                $otClases = $wo->clases ?? collect();
-                $baseTypeCounts = [];
-                foreach ($otClases as $c) {
-                    $kNoSize = $this->normalizeTrackingClassKey($c->nombre, true);
-                    $baseTypeCounts[$kNoSize] = ($baseTypeCounts[$kNoSize] ?? 0) + 1;
+                    $ttStatus = 'done';
+                    $ttIconKey = 'ready';
+                    $ttDetail = ($ttTotalQty > 0 ? "Evidencia cargada ({$fmt($ttTotalQty)} pzas)" : 'Evidencia cargada')
+                        .($ttUrl ? ' — Clic para ver evidencia' : '');
+                } elseif ($ttTotalQty > 0) {
+                    $ttStatus = 'progress';
+                    $ttIconKey = 'incompleto';
+                    $ttDetail = "Sin archivo ({$fmt($ttTotalQty)} pzas registradas sin evidencia)";
+                } else {
+                    $ttStatus = 'pending';
+                    $ttIconKey = 'espera';
+                    $ttDetail = 'Pendiente (Sin evidencia de tratamiento térmico)';
                 }
 
-                foreach ($otClases as $class) {
-                    $classId = (int) $class->id;
-                    $className = (string) $class->nombre;
-                    $keyWithSize = $this->normalizeTrackingClassKey(trim($className.' '.$class->tamanio), false);
-                    $keyWithName = $this->normalizeTrackingClassKey($className, false);
-                    $keyNoSize = $this->normalizeTrackingClassKey($className, true);
-                    $allowNoSizeFallback = ($baseTypeCounts[$keyNoSize] ?? 0) === 1;
-
-                    $planned = is_numeric($class->piezas) ? (float) $class->piezas : 0.0;
-                    $ordered = is_numeric($class->pedido) ? (float) $class->pedido : 0.0;
-                    $requiresQualityFormats = RDimensional::resolverCodigoFormato($className) !== 'N/A';
-
-                    $machiningRows = collect($piecesByClass[$classId] ?? []);
-                    $machining = $this->evaluateTrackingMachiningStage(
-                        $class,
-                        $procesosByClass->get($classId),
-                        $machiningRows,
-                        $planned
-                    );
-
-                    $drawings = $this->evaluateTrackingDrawingsStage(
-                        $drawingsMap[$otKey] ?? [],
-                        $keyWithSize,
-                        $keyWithName,
-                        $keyNoSize,
-                        $allowNoSizeFallback
-                    );
-
-                    $foundry = $this->evaluateTrackingFoundryStage(
-                        $otKey,
-                        $className,
-                        $foundryBundle,
-                        $machining['has_pieces'] || (int) $class->finalizada === 1
-                    );
-
-                    $tratadas = (float) ($tratadasByClass[$classId] ?? 0);
-                    $thermal = $this->evaluateTrackingQuantityStage($tratadas, $planned, 'Sin T.T.');
-
-                    $programming = $this->evaluateTrackingProgrammingStage(
-                        $machining['active_ops'],
-                        $cotasMap[$otKey][$className] ?? [],
-                        $drawingsMap[$otKey] ?? [],
-                        $keyWithSize,
-                        $keyWithName,
-                        $keyNoSize,
-                        $allowNoSizeFallback
-                    );
-
-                    $salReport = $this->resolveTrackingReport($salidasMap[$otKey] ?? [], $keyWithSize, $keyWithName, $keyNoSize, $allowNoSizeFallback);
-                    $shippingRaza = $this->evaluateTrackingSalidaRazaStage($salReport, $requiresQualityFormats);
-
-                    $dimReport = $this->resolveTrackingReport($dimensionalMap[$otKey] ?? [], $keyWithSize, $keyWithName, $keyNoSize, $allowNoSizeFallback);
-                    $dimensional = $this->evaluateTrackingDimensionalStage($dimReport, $planned > 0 ? $planned : $ordered, $requiresQualityFormats);
-
-                    $volReport = $this->resolveTrackingReport($volumetricMap[$otKey] ?? [], $keyWithSize, $keyWithName, $keyNoSize, $allowNoSizeFallback);
-                    $volumetric = $this->evaluateTrackingVolumetricStage($volReport, $requiresQualityFormats);
-
-                    $entregadas = (float) ($entregadasByClass[$classId] ?? 0);
-                    $hasRemision = ! empty($remisionesByClass[$classId]) || ! empty($remisionesByOt[$otKey]);
-                    $deliveries = $this->evaluateTrackingDeliveriesStage(
-                        $entregadas,
-                        $ordered > 0 ? $ordered : $planned,
-                        $hasRemision,
-                        (int) $class->finalizada === 1
-                    );
-
-                    // Orden oficial del flujo: Dibujos -> Fundición -> T.T. -> Programación -> Maquinados -> Dimensional -> Volumétrico -> Envío La Raza -> Entregas
-                    $trackingByClass[$classId] = [
-                        'drawings' => $drawings,
-                        'foundry' => $foundry,
-                        'thermal' => $thermal,
-                        'programming' => $programming,
-                        'machining' => $machining['stage'],
-                        'dimensional' => $dimensional,
-                        'volumetric' => $volumetric,
-                        'shipping_raza' => $shippingRaza,
-                        'deliveries' => $deliveries,
-                    ];
+                // 4. Programación (Cotas nominales requeridas)
+                $procesos = $class->relationLoaded('procesos') ? $class->procesos : null;
+                $activeOps = $this->resolveActiveOpsForTracking($class, $procesos);
+                $cotasRequired = 0;
+                $cotasSaved = 0;
+                $classCotas = $cotasByOtClass[$otKey][$className] ?? [];
+                foreach ($activeOps as $opName) {
+                    if (in_array($opName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'], true)) {
+                        continue;
+                    }
+                    $cotasRequired++;
+                    $searchProc = explode('_', $opName)[0];
+                    if (! empty($classCotas[$searchProc])) {
+                        $cotasSaved++;
+                    }
                 }
+
+                if (empty($activeOps)) {
+                    $progStatus = 'pending';
+                    $progIconKey = 'espera';
+                    $progDetail = 'Pendiente (Sin procesos configurados)';
+                } elseif ($cotasRequired === 0 || $cotasSaved >= $cotasRequired) {
+                    $progStatus = 'done';
+                    $progIconKey = 'ready';
+                    $progDetail = $cotasRequired > 0 ? "Completada (Cotas nominales {$cotasSaved}/{$cotasRequired})" : 'Completada (No requiere cotas nominales)';
+                } elseif ($cotasSaved > 0) {
+                    $progStatus = 'progress';
+                    $progIconKey = 'incompleto';
+                    $progDetail = "Parcial (Cotas nominales {$cotasSaved}/{$cotasRequired})";
+                } else {
+                    $progStatus = 'pending';
+                    $progIconKey = 'espera';
+                    $progDetail = "Pendiente (Cotas nominales 0/{$cotasRequired})";
+                }
+
+                // 5. Maquinados Tecámac (3 estados: No iniciado | En proceso | Enviado)
+                $salReport = $this->resolveTrackingReport($salidasMap[$otKey] ?? [], $keyWithSize, $keyWithName, $keyNoSize, $allowNoSizeFallback);
+                $salSent = $salReport ? (int) ($salReport->getAttribute('sent_count') ?? 0) : 0;
+                $salPdfs = $salReport ? (int) ($salReport->pdfs_count ?? 0) : 0;
+                $salTotal = $salReport ? (int) $salReport->total_piezas : 0;
+                $hasMachiningPieces = ! empty($piecesByClass[$classId]);
+
+                $salUrl = null;
+                if ($salReport) {
+                    $latestSalPdf = $salReport->pdfs->first();
+                    $salUrl = $latestSalPdf
+                        ? route('calidad.r_interno_salidas.pdf.download', ['id' => $salReport->id, 'pdf_id' => $latestSalPdf->id])
+                        : route('calidad.r_interno_salidas.show', ['ot' => $otKey, 'clase' => $salReport->clase]);
+                }
+
+                if ($salSent > 0 || $salPdfs > 0 || (int) $class->finalizada === 1) {
+                    $tecStatus = 'done';
+                    $tecIconKey = 'envio_moldes';
+                    $tecShort = 'Enviado';
+                    $tecDetail = 'Enviado — '.($salReport
+                        ? ($salPdfs > 0 ? "Salida PDF ({$salSent}/{$salTotal} pzas)" : "{$salSent}/{$salTotal} pzas enviadas")
+                        : 'Clase finalizada').($salUrl ? ' — Clic para abrir reporte' : '');
+                } elseif ($hasMachiningPieces) {
+                    $tecStatus = 'progress';
+                    $tecIconKey = 'proceso_parcial';
+                    $tecShort = 'En proceso';
+                    $tecDetail = 'En proceso — Maquinado iniciado en Tecámac';
+                    $salUrl = null;
+                } else {
+                    $tecStatus = 'pending';
+                    $tecIconKey = 'espera';
+                    $tecShort = 'No iniciado';
+                    $tecDetail = 'No iniciado — Sin piezas registradas en maquinado';
+                    $salUrl = null;
+                }
+
+                $trackingByClass[$classId] = [
+                    'dibujos' => [
+                        'status' => $drawings['status'],
+                        'icon_key' => $drawings['icon_key'],
+                        'title' => $dibujosTitle,
+                        'url' => null,
+                    ],
+                    'fundicion' => [
+                        'status' => $fundStatus,
+                        'icon_key' => $fundIconKey,
+                        'title' => "{$className} · Fundición: {$fundDetail}",
+                        'url' => null,
+                    ],
+                    'tt' => [
+                        'status' => $ttStatus,
+                        'icon_key' => $ttIconKey,
+                        'title' => "{$className} · T. Térmico: {$ttDetail}",
+                        'url' => $ttUrl,
+                    ],
+                    'programacion' => [
+                        'status' => $progStatus,
+                        'icon_key' => $progIconKey,
+                        'title' => "{$className} · Programación: {$progDetail}",
+                        'url' => null,
+                    ],
+                    'tecamac' => [
+                        'status' => $tecStatus,
+                        'icon_key' => $tecIconKey,
+                        'short' => $tecShort,
+                        'title' => "{$className} · Maq. Tecámac: {$tecDetail}",
+                        'url' => $salUrl,
+                    ],
+                ];
             }
         }
 
-        return view('wo_views.priorities_tracking', array_merge($data, compact('trackingByClass', 'trackingPagination')));
+        return $trackingByClass;
+    }
+
+    private function resolveActiveOpsForTracking(Clase $class, ?Procesos $procesos): array
+    {
+        if (! $procesos) {
+            return [];
+        }
+
+        $baseType = $class->getBaseType();
+        $processesInOrder = match ($baseType) {
+            'Bombillo' => ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'],
+            'Molde' => ['cepillado', 'desbaste_exterior', 'revision_laterales', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades', 'copiado', 'offSet', 'palomas', 'rebajes', 'grabado'],
+            'Corona' => ['cepillado', 'desbaste_exterior', 'pOperacion', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado'],
+            'Obturador', 'Fondo' => ['operacionEquipo', 'soldadura', 'soldaduraPTA'],
+            'Candado Obturador' => ['operacionEquipo'],
+            'Plato' => ['barreno_maniobra', 'operacionEquipo'],
+            'Embudo' => ['operacionEquipo', 'embudoCM'],
+            'Cabeza de Soplo' => ['primeraOperacionCabezaSoplo', 'segundaOperacionCabezaSoplo'],
+            default => $class->getCatalogNativeProcessColumns(),
+        };
+
+        $anyActive = false;
+        foreach ($processesInOrder as $p) {
+            if (($procesos->$p ?? 0) != 0) {
+                $anyActive = true;
+                break;
+            }
+        }
+
+        $defaultFallback = match ($baseType) {
+            'Bombillo' => ['cepillado', 'desbaste_exterior', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoBombillo', 'barreno_profundidad'],
+            'Molde' => ['cepillado', 'desbaste_exterior', 'pOperacion', 'barreno_maniobra', 'sOperacion', 'soldadura', 'soldaduraPTA', 'rectificado', 'asentado', 'calificado', 'acabadoMolde', 'barreno_profundidad', 'cavidades'],
+            default => $processesInOrder,
+        };
+
+        $activeOps = [];
+        $soldaduraAdded = false;
+        foreach ($processesInOrder as $proc) {
+            $isActive = $anyActive ? (($procesos->$proc ?? 0) != 0) : in_array($proc, $defaultFallback, true);
+            if (! $isActive) {
+                continue;
+            }
+            $fields = $proc === 'operacionEquipo' ? ['1 operacion', '2 operacion'] : [$proc];
+            foreach ($fields as $procField) {
+                if (str_contains($proc, 'soldadura')) {
+                    if ($soldaduraAdded) {
+                        continue;
+                    }
+                    $soldaduraAdded = true;
+                }
+                $activeOps[] = count($fields) > 1
+                    ? 'Operacion Equipo_'.$procField
+                    : (str_contains($procField, 'soldadura') ? 'Soldadura y Soldadura PTA' : $this->nombreProceso($procField));
+            }
+        }
+
+        return $activeOps;
     }
 
     private function normalizeTrackingClassKey(?string $value, bool $stripSize = true): string
@@ -967,174 +1110,90 @@ class WOController extends Controller
 
     private function buildTrackingDrawingsMap(array $activeOtSet): array
     {
-        $disk = Storage::disk('local');
+        $baseRoot = storage_path('app');
         $map = [];
 
-        $maquinadosRoots = ['DOCUMENTACION_GIS/DIBUJOS_MAQUINADOS', 'DIBUJOS_GIS'];
-        foreach ($maquinadosRoots as $root) {
-            if (! $disk->exists($root)) {
-                continue;
+        $scanRoot = function (string $relRoot, array $allowedExts, string $bucket, bool $skipReworkFolders, bool $filterFundicionDrawingPaths = false) use ($baseRoot, $activeOtSet, &$map): void {
+            $absRoot = $baseRoot.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $relRoot);
+            if (! is_dir($absRoot)) {
+                return;
             }
-            foreach ($disk->directories($root) as $dir) {
-                $folder = basename($dir);
-                if (preg_match('/_R\d+$/i', $folder)) {
+
+            $entries = @scandir($absRoot);
+            if (! is_array($entries)) {
+                return;
+            }
+
+            $reservedTop = ['dibujos_fundicion', 'dwg_fundicion', 'preordenes', 'formatos_liberacion', 'scar', 'fdrdm', 'fdldm', 'extras', 'escaneados'];
+
+            foreach ($entries as $folder) {
+                if ($folder === '.' || $folder === '..') {
+                    continue;
+                }
+                if ($skipReworkFolders && preg_match('/_R\d+$/i', $folder)) {
                     continue;
                 }
                 $otId = $this->extractOtIdFromTrackingString($folder, $activeOtSet);
                 if ($otId === null) {
                     continue;
                 }
-                foreach ($disk->allFiles($dir) as $path) {
-                    if (strtolower(pathinfo($path, PATHINFO_EXTENSION)) !== 'pdf') {
+
+                $otDir = $absRoot.DIRECTORY_SEPARATOR.$folder;
+                if (! is_dir($otDir)) {
+                    continue;
+                }
+
+                $dirPrefixLen = strlen($otDir) + 1;
+                $iterator = new \RecursiveIteratorIterator(
+                    new \RecursiveDirectoryIterator($otDir, \FilesystemIterator::SKIP_DOTS)
+                );
+
+                foreach ($iterator as $fileInfo) {
+                    if (! $fileInfo->isFile()) {
                         continue;
                     }
-                    $rel = ltrim(substr(str_replace('\\', '/', $path), strlen($dir)), '/');
+                    $ext = strtolower($fileInfo->getExtension());
+                    $fullPath = $fileInfo->getPathname();
+                    $rel = str_replace('\\', '/', substr($fullPath, $dirPrefixLen));
+
+                    if ($filterFundicionDrawingPaths) {
+                        $relLow = strtolower($rel);
+                        if (! str_contains($relLow, 'dibujo') && ! str_contains($relLow, 'dwg_fundicion') && $ext !== 'dwg') {
+                            continue;
+                        }
+                    } elseif (! in_array($ext, $allowedExts, true)) {
+                        continue;
+                    }
+
                     $parts = explode('/', $rel);
-                    $classSeg = count($parts) > 1 ? $parts[0] : 'General';
+                    if ($filterFundicionDrawingPaths) {
+                        $firstSeg = $parts[0] ?? '';
+                        $classSeg = (count($parts) > 1 && ! in_array(strtolower($firstSeg), $reservedTop, true)) ? $firstSeg : 'General';
+                    } else {
+                        $classSeg = count($parts) > 1 ? $parts[0] : 'General';
+                    }
+
                     $normSize = $this->normalizeTrackingClassKey($classSeg, false);
                     $normBase = $this->normalizeTrackingClassKey($classSeg, true);
-                    $map[$otId]['maq'][$normSize] = true;
-                    $map[$otId]['maq_base'][$normBase] = true;
+                    $map[$otId][$bucket][$normSize] = true;
+                    $map[$otId][$bucket.'_base'][$normBase] = true;
                 }
             }
+        };
+
+        foreach (['DOCUMENTACION_GIS/DIBUJOS_MAQUINADOS', 'DIBUJOS_GIS'] as $root) {
+            $scanRoot($root, ['pdf'], 'maq', true, false);
         }
 
-        $fundicionRoots = ['DOCUMENTACION_GIS/DIBUJOS_FUNDICION', 'FUNDICION_GIS'];
-        foreach ($fundicionRoots as $root) {
-            if (! $disk->exists($root)) {
-                continue;
-            }
-            foreach ($disk->directories($root) as $dir) {
-                $folder = basename($dir);
-                if (preg_match('/_R\d+$/i', $folder)) {
-                    continue;
-                }
-                $otId = $this->extractOtIdFromTrackingString($folder, $activeOtSet);
-                if ($otId === null) {
-                    continue;
-                }
-                foreach ($disk->allFiles($dir) as $path) {
-                    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-                    if (! in_array($ext, ['pdf', 'dwg'], true)) {
-                        continue;
-                    }
-                    $rel = ltrim(substr(str_replace('\\', '/', $path), strlen($dir)), '/');
-                    $parts = explode('/', $rel);
-                    $classSeg = count($parts) > 1 ? $parts[0] : 'General';
-                    $normSize = $this->normalizeTrackingClassKey($classSeg, false);
-                    $normBase = $this->normalizeTrackingClassKey($classSeg, true);
-                    $map[$otId]['fund'][$normSize] = true;
-                    $map[$otId]['fund_base'][$normBase] = true;
-                }
-            }
+        foreach (['DOCUMENTACION_GIS/DIBUJOS_FUNDICION', 'FUNDICION_GIS'] as $root) {
+            $scanRoot($root, ['pdf', 'dwg'], 'fund', true, false);
         }
 
         foreach (['DOCUMENTACION_GIS/ALMACEN_FUNDICION', 'DOCUMENTACION_GIS/CALIDAD_FUNDICION'] as $root) {
-            if (! $disk->exists($root)) {
-                continue;
-            }
-            foreach ($disk->directories($root) as $dir) {
-                $otId = $this->extractOtIdFromTrackingString(basename($dir), $activeOtSet);
-                if ($otId === null) {
-                    continue;
-                }
-                foreach ($disk->allFiles($dir) as $path) {
-                    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-                    $rel = ltrim(substr(str_replace('\\', '/', $path), strlen($dir)), '/');
-                    $relLow = strtolower($rel);
-                    if (! str_contains($relLow, 'dibujo') && ! str_contains($relLow, 'dwg_fundicion') && $ext !== 'dwg') {
-                        continue;
-                    }
-                    $parts = explode('/', $rel);
-                    $firstSeg = $parts[0] ?? '';
-                    $reservedTop = ['dibujos_fundicion', 'dwg_fundicion', 'preordenes', 'formatos_liberacion', 'scar', 'fdrdm', 'fdldm', 'extras', 'escaneados'];
-                    $classSeg = (count($parts) > 1 && ! in_array(strtolower($firstSeg), $reservedTop, true)) ? $firstSeg : 'General';
-                    $normSize = $this->normalizeTrackingClassKey($classSeg, false);
-                    $normBase = $this->normalizeTrackingClassKey($classSeg, true);
-                    $map[$otId]['fund'][$normSize] = true;
-                    $map[$otId]['fund_base'][$normBase] = true;
-                }
-            }
-        }
-
-        $cncRoot = 'DOCUMENTACION_GIS/PROGRAMAS_MAQUINADOS';
-        if ($disk->exists($cncRoot)) {
-            foreach ($disk->directories($cncRoot) as $dir) {
-                $folder = basename($dir);
-                if (preg_match('/_R\d+$/i', $folder)) {
-                    continue;
-                }
-                $otId = $this->extractOtIdFromTrackingString($folder, $activeOtSet);
-                if ($otId === null) {
-                    continue;
-                }
-                foreach ($disk->allFiles($dir) as $path) {
-                    $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-                    if (! in_array($ext, ['nc', 'cnc'], true)) {
-                        continue;
-                    }
-                    $rel = ltrim(substr(str_replace('\\', '/', $path), strlen($dir)), '/');
-                    $parts = explode('/', $rel);
-                    $classSeg = count($parts) > 1 ? $parts[0] : 'General';
-                    $normSize = $this->normalizeTrackingClassKey($classSeg, false);
-                    $normBase = $this->normalizeTrackingClassKey($classSeg, true);
-                    $map[$otId]['cnc'][$normSize] = true;
-                    $map[$otId]['cnc_base'][$normBase] = true;
-                }
-            }
+            $scanRoot($root, ['pdf', 'dwg'], 'fund', false, true);
         }
 
         return $map;
-    }
-
-    private function evaluateTrackingProgrammingStage(
-        array $activeOps,
-        array $otClassCotas,
-        array $otDrawings,
-        string $keyWithSize,
-        string $keyWithName,
-        string $keyNoSize,
-        bool $allowNoSizeFallback
-    ): array {
-        if (empty($activeOps)) {
-            return ['status' => 'pending', 'icon' => '○', 'text' => 'Pendiente', 'sub' => 'Sin procesos', 'title' => 'Sin procesos de maquinado asignados'];
-        }
-
-        $cotasRequired = 0;
-        $cotasSaved = 0;
-        foreach ($activeOps as $opName) {
-            if (in_array($opName, ['Soldadura y Soldadura PTA', 'Asentado', 'Rectificado'], true)) {
-                continue;
-            }
-            $cotasRequired++;
-            $searchProc = explode('_', $opName)[0];
-            if (! empty($otClassCotas[$searchProc])) {
-                $cotasSaved++;
-            }
-        }
-
-        $cncBucket = $otDrawings['cnc'] ?? [];
-        $cncBaseBucket = $otDrawings['cnc_base'] ?? [];
-        $hasCnc = ! empty($cncBucket[$keyWithSize])
-            || ! empty($cncBucket[$keyWithName])
-            || ! empty($cncBucket['GENERAL'])
-            || ($allowNoSizeFallback && ! empty($cncBaseBucket[$keyNoSize]));
-
-        $hasCotas = $cotasRequired === 0 || $cotasSaved >= $cotasRequired;
-        $sub = ($cotasRequired > 0 ? "Cotas {$cotasSaved}/{$cotasRequired}" : 'Cotas N/A').' · '.($hasCnc ? 'CNC ✓' : 'CNC ○');
-
-        if ($hasCotas && $hasCnc) {
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => "Programación lista ({$sub})"];
-        }
-        if ($cotasSaved > 0 || $hasCnc) {
-            $short = $cotasSaved > 0 && ! $hasCnc
-                ? ($hasCotas ? 'Falta CNC' : "Cotas {$cotasSaved}/{$cotasRequired}")
-                : 'CNC ✓';
-
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => $short, 'title' => "Programación en proceso: {$sub}"];
-        }
-
-        return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => "Pendiente de programación ({$sub})"];
     }
 
     private function evaluateTrackingDrawingsStage(array $otDrawings, string $keyWithSize, string $keyWithName, string $keyNoSize, bool $allowNoSizeFallback): array
@@ -1150,290 +1209,16 @@ class WOController extends Controller
         $hasFund = $hasClassDrawings($otDrawings['fund'] ?? [], $otDrawings['fund_base'] ?? []);
         $hasMaq = $hasClassDrawings($otDrawings['maq'] ?? [], $otDrawings['maq_base'] ?? []);
 
-        $detail = ($hasFund ? 'Fund ✓' : 'Fund ○').' · '.($hasMaq ? 'Maq ✓' : 'Maq ○');
+        $detail = ($hasFund ? 'Fundición ✓' : 'Fundición ○').' · '.($hasMaq ? 'Maquinados ✓' : 'Maquinados ○');
 
         if ($hasFund && $hasMaq) {
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => 'Dibujos de Fundición y Maquinados disponibles'];
+            return ['status' => 'done', 'icon_key' => 'ready', 'sub' => '', 'title' => 'Completos (Fundición y Maquinados disponibles)'];
         }
         if ($hasFund || $hasMaq) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => $hasFund ? 'Solo Fund.' : 'Solo Maq.', 'title' => 'Dibujos parciales: '.$detail];
+            return ['status' => 'progress', 'icon_key' => 'incompleto', 'sub' => $hasFund ? 'Solo Fundición' : 'Solo Maquinados', 'title' => 'Parciales ('.$detail.')'];
         }
 
-        return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Sin dibujos cargados'];
-    }
-
-    private function preloadTrackingFoundryBundle(array $activeOtSet): array
-    {
-        $histories = [];
-        FundicionHistory::query()
-            ->where('status', '!=', 'inactiva', 'and')
-            ->orderBy('id', 'asc')
-            ->chunk(500, function ($rows) use (&$histories, $activeOtSet) {
-                foreach ($rows as $row) {
-                    $otId = $this->extractOtIdFromTrackingString((string) $row->ot, $activeOtSet);
-                    if ($otId !== null) {
-                        $histories[$otId][] = $row;
-                    }
-                }
-            });
-
-        $scars = [];
-        ScarModelo::query()
-            ->orderByDesc('created_at')
-            ->chunk(500, function ($rows) use (&$scars, $activeOtSet) {
-                foreach ($rows as $row) {
-                    $otId = $this->extractOtIdFromTrackingString((string) $row->ot, $activeOtSet);
-                    if ($otId !== null) {
-                        $scars[(string) $row->ot][mb_strtolower(trim((string) $row->tipo_modelo), 'UTF-8')] ??= $row;
-                    }
-                }
-            });
-
-        $liberaciones = [];
-        LiberacionModeloFundicion::query()
-            ->orderByDesc('created_at')
-            ->chunk(500, function ($rows) use (&$liberaciones, $activeOtSet) {
-                foreach ($rows as $row) {
-                    $otId = $this->extractOtIdFromTrackingString((string) $row->ot, $activeOtSet);
-                    if ($otId !== null) {
-                        $key = mb_strtolower(trim((string) $row->tipo_modelo), 'UTF-8');
-                        if (! isset($liberaciones[(string) $row->ot][$key])) {
-                            $liberaciones[(string) $row->ot][$key] ??= $row;
-                        }
-                    }
-                }
-            });
-
-        $preOrdenes = [];
-        PreOrdenFundicion::query()
-            ->orderByDesc('created_at')
-            ->chunk(500, function ($rows) use (&$preOrdenes, $activeOtSet) {
-                foreach ($rows as $row) {
-                    $otId = $this->extractOtIdFromTrackingString((string) $row->ot, $activeOtSet);
-                    if ($otId !== null) {
-                        $preOrdenes[$otId][] = $row;
-                    }
-                }
-            });
-
-        return compact('histories', 'scars', 'liberaciones', 'preOrdenes');
-    }
-
-    private function evaluateTrackingFoundryStage(string $otId, string $className, array $bundle, bool $alreadyInMachining): array
-    {
-        $histories = $bundle['histories'][$otId] ?? [];
-        if (empty($histories)) {
-            if ($alreadyInMachining) {
-                return ['status' => 'attention', 'icon' => '!', 'sub' => 'Sin registro', 'title' => 'Hay maquinado, pero falta evidencia del flujo de Fundición'];
-            }
-
-            return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Flujo de fundición no iniciado'];
-        }
-
-        $classLow = mb_strtolower(trim($className), 'UTF-8');
-        $history = end($histories);
-        $otKey = (string) $history->ot;
-
-        $liberacion = $bundle['liberaciones'][$otKey][$classLow] ?? null;
-        $scar = $bundle['scars'][$otKey][$classLow] ?? null;
-        $decision = $liberacion ? ($liberacion->decision ?? $liberacion->estado ?? null) : null;
-        $esReproceso = $liberacion && in_array($decision, ['rechazar', 'rechazado', 'mixto'], true);
-        $esReprocesoRegistro = (bool) preg_match('/_R\d+$/i', $otKey);
-
-        $castingPreordenExists = false;
-        $reprocesoPreordenExists = false;
-        foreach (($bundle['preOrdenes'][$otId] ?? []) as $po) {
-            $poOt = (string) $po->ot;
-            $fname = (string) ($po->pdf_filename ?? '');
-            $isCasting = stripos($fname, 'casting') !== false || stripos($fname, 'pfc') !== false;
-            $matchesClass = false;
-            $filas = is_string($po->filas) ? json_decode($po->filas, true) : $po->filas;
-            if (is_array($filas)) {
-                foreach ($filas as $f) {
-                    if (strcasecmp((string) ($f['clase'] ?? ($f['clase_nombre'] ?? '')), $className) === 0) {
-                        $matchesClass = true;
-                        break;
-                    }
-                }
-            }
-            if (! $matchesClass) {
-                continue;
-            }
-            if ($poOt === $otKey && $isCasting) {
-                $castingPreordenExists = true;
-            }
-            if (($esReprocesoRegistro && $poOt === $otKey) || (! $esReprocesoRegistro && str_starts_with($poOt, $otKey.'_R'))) {
-                $reprocesoPreordenExists = true;
-            }
-        }
-
-        $castingEnviado = $history->calidad_revision_status === 'casting_aprobado';
-        $pasoFinalGenerado = $esReproceso ? $reprocesoPreordenExists : $castingPreordenExists;
-
-        if ($esReproceso && ! $reprocesoPreordenExists) {
-            return ['status' => 'attention', 'icon' => '!', 'sub' => $scar ? 'SCAR' : 'Reproceso', 'title' => 'Modelo rechazado / en reproceso'];
-        }
-        if (! $esReproceso && $castingEnviado) {
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => 'Casting aprobado en Calidad Fundición; no confirma recepción física'];
-        }
-        if ($pasoFinalGenerado) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => 'Casting', 'title' => 'Preorden de casting generada, pendiente de envío'];
-        }
-        if ($history->documentos_firmados_cargados || $liberacion !== null) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => 'Calidad OK', 'title' => 'Calidad liberó el modelo, pendiente de casting'];
-        }
-        if ($history->pre_orden_email_sent || $history->documentos_revisados_calidad) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => 'Calidad', 'title' => 'En evaluación de Calidad Fundición'];
-        }
-        if ($history->tiene_modelo || $history->pre_orden_sent || $history->dibujos_vistos_almacen || $history->alert_sent_at !== null) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => 'Almacén', 'title' => 'En revisión/gestión de modelo en Almacén'];
-        }
-
-        return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Pendiente en Almacén Fundición'];
-    }
-
-    private function evaluateTrackingMachiningStage(Clase $class, ?Procesos $procesos, Collection $piezasRows, float $planned): array
-    {
-        // Reutilizar exactamente las operaciones y el conteo de OT en Progreso.
-        $class->setRelation('procesos', $procesos);
-        $class->setRelation('piezas', Pieza::hydrate($piezasRows->map(fn ($row) => (array) $row)->all()));
-        $processes = $this->insertProcessesData($class, []);
-        $duplicates = $piezasRows->groupBy(fn ($row) => $row->proceso.'|'.$row->n_pieza)
-            ->filter(fn ($rows) => $rows->count() > 1);
-        $operations = [];
-        $covered = 0;
-        $rejectedBefore = 0.0;
-        $hasBad = false;
-        foreach ($processes as $name => $process) {
-            $good = (float) $process['pieces']['good'];
-            $bad = (float) $process['pieces']['bad'];
-            $available = max(0.0, $planned - $rejectedBefore);
-            $names = $name === 'Soldadura y Soldadura PTA' ? ['Soldadura', 'Soldadura PTA'] : [$name];
-            $hasDuplicates = $duplicates->contains(fn ($rows) => in_array($rows->first()->proceso, $names, true));
-            $complete = ! $hasDuplicates && $available > 0 && $good + $bad >= $available;
-            $status = $hasDuplicates || $bad > 0 ? 'attention' : ($complete ? 'done' : ($good > 0 ? 'progress' : 'pending'));
-            $operations[] = compact('name', 'good', 'bad', 'available', 'status', 'hasDuplicates');
-            $covered += $complete ? 1 : 0;
-            $hasBad = $hasBad || $bad > 0;
-            $rejectedBefore += $bad;
-        }
-        $total = count($operations);
-        $status = $duplicates->isNotEmpty() || $hasBad ? 'attention'
-            : ($total > 0 && $covered === $total ? 'done' : ($piezasRows->isNotEmpty() ? 'progress' : 'pending'));
-        $icons = ['done' => '✓', 'progress' => '◐', 'attention' => '!', 'pending' => '○'];
-        return [
-            'has_pieces' => $piezasRows->isNotEmpty(),
-            'active_ops' => array_keys($processes),
-            'stage' => [
-                'status' => $status,
-                'icon' => $icons[$status],
-                'sub' => "{$covered}/{$total} procesos",
-                'title' => $duplicates->isNotEmpty() ? 'Hay piezas duplicadas: revisar OT en Progreso'
-                    : ($total ? "{$covered} de {$total} procesos cubiertos; consultar cantidades y bajas" : 'Sin procesos configurados'),
-                'operations' => $operations,
-            ],
-        ];
-    }
-
-    private function evaluateTrackingQuantityStage(float $done, float $target, string $emptyLabel): array
-    {
-        $fmt = static fn (float $n): string => rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
-        if ($target > 0 && $done >= $target) {
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => "Completado: {$fmt($done)} de {$fmt($target)}"];
-        }
-        if ($done > 0) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => "{$fmt($done)}/".($target > 0 ? $fmt($target) : '?'), 'title' => "Avance parcial: {$fmt($done)} de ".($target > 0 ? $fmt($target) : '?')];
-        }
-
-        return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => $emptyLabel];
-    }
-
-    private function evaluateTrackingDimensionalStage($report, float $totalPiezas, bool $required): array
-    {
-        if (! $report) {
-            if (! $required) {
-                return ['status' => 'na', 'icon' => '—', 'sub' => '', 'title' => 'Clase auxiliar sin formato dimensional'];
-            }
-
-            return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Reporte dimensional pendiente'];
-        }
-
-        $pdfs = (int) ($report->pdfs_count ?? 0);
-        $hasExcel = ! empty($report->archivo_excel_ruta);
-        $insp = (int) ($report->cantidad_inspeccionada ?? 0);
-        $medidas = (int) ($report->medidas_count ?? 0);
-
-        if ($report->estado === 'completado') {
-            $detail = $pdfs > 0 ? "PDF v{$pdfs}" : ($hasExcel ? 'Excel cargado' : "{$insp} pzas");
-
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => "Reporte dimensional listo ({$detail})"];
-        }
-        if ($insp > 0 || $medidas > 0 || $pdfs > 0 || $hasExcel) {
-            $detail = $insp > 0 ? "{$insp}/{$totalPiezas} pzas"
-                : ($medidas > 0 ? "{$medidas} med." : 'Con documento');
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => $detail, 'title' => 'Reporte dimensional con captura o documentos; cierre pendiente'];
-        }
-
-        return ['status' => 'progress', 'icon' => '◐', 'sub' => 'Borrador', 'title' => 'Reporte dimensional abierto; generar un archivo no confirma su cierre'];
-    }
-
-    private function evaluateTrackingVolumetricStage($report, bool $required): array
-    {
-        if (! $report) {
-            if (! $required) {
-                return ['status' => 'na', 'icon' => '—', 'sub' => '', 'title' => 'Clase auxiliar sin reporte volumétrico'];
-            }
-
-            return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Reporte volumétrico / inspección visual pendiente'];
-        }
-
-        $pdfs = (int) ($report->pdfs_count ?? 0);
-        $hasFile = ! empty($report->archivo_ruta);
-        $medidas = (int) ($report->medidas_count ?? 0);
-
-        if ($report->estado === 'completado') {
-            $detail = $pdfs > 0 ? "PDF v{$pdfs}" : 'Adjunto cargado';
-
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => "Volumétrico / Insp. visual completado ({$detail})"];
-        }
-
-        return ['status' => 'progress', 'icon' => '◐', 'sub' => $medidas > 0 ? "{$medidas} reg." : ($pdfs > 0 || $hasFile ? 'Con documento' : 'Borrador'), 'title' => 'Volumétrico iniciado; el archivo no confirma cierre de inspección'];
-    }
-
-    private function evaluateTrackingSalidaRazaStage($report, bool $required): array
-    {
-        if (! $report) {
-            if (! $required) {
-                return ['status' => 'na', 'icon' => '—', 'sub' => '', 'title' => 'Clase auxiliar sin salida a La Raza'];
-            }
-
-            return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Sin registro de envío hacia La Raza'];
-        }
-
-        $pdfs = (int) ($report->pdfs_count ?? 0);
-        $sent = (int) ($report->getAttribute('sent_count') ?? 0);
-        $total = (int) $report->total_piezas;
-
-        if ($total > 0 && $sent >= $total) {
-            $detail = $pdfs > 0 ? "PDF · {$sent}/{$total}" : "{$sent}/{$total} pzas";
-
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => 'Captura completa', 'title' => "Reporte de salida capturado ({$detail}); no confirma entrega ni traslado"];
-        }
-
-        return ['status' => 'progress', 'icon' => '◐', 'sub' => "{$sent}/{$total}", 'title' => "Salida a La Raza en captura ({$sent}/{$total} pzas)"];
-    }
-
-    private function evaluateTrackingDeliveriesStage(float $entregadas, float $pedido, bool $hasRemision, bool $isFinished): array
-    {
-        $fmt = static fn (float $n): string => rtrim(rtrim(number_format($n, 2, '.', ''), '0'), '.');
-        if ($pedido > 0 && $entregadas >= $pedido) {
-            return ['status' => 'done', 'icon' => '✓', 'sub' => '', 'title' => $pedido > 0 ? "Entrega completa ({$fmt($entregadas)}/{$fmt($pedido)})" : 'Clase finalizada'];
-        }
-        if ($entregadas > 0 || $hasRemision) {
-            return ['status' => 'progress', 'icon' => '◐', 'sub' => $entregadas > 0 ? "{$fmt($entregadas)}/{$fmt($pedido)}" : 'Remisión', 'title' => 'Entregas parciales registradas'];
-        }
-
-        return ['status' => 'pending', 'icon' => '○', 'sub' => '', 'title' => 'Sin entregas registradas'];
+        return ['status' => 'pending', 'icon_key' => 'espera', 'sub' => '', 'title' => 'Pendientes (Sin dibujos cargados)'];
     }
 
     /**
@@ -1502,7 +1287,7 @@ class WOController extends Controller
         $endWeek = $request->input('end_week');
         $otId = $request->input('ot_id');
 
-        $query = Orden_trabajo::with(['moldura', 'clases'])
+        $query = Orden_trabajo::with(['moldura', 'clases.procesos'])
             ->whereHas('clases', function ($q) {
                 $q->where('finalizada', 2);
             });
@@ -1603,7 +1388,7 @@ class WOController extends Controller
         $endWeek = $request->input('end_week');
         $otId = $request->input('ot_id');
 
-        $query = Orden_trabajo::with(['moldura', 'clases'])
+        $query = Orden_trabajo::with(['moldura', 'clases.procesos'])
             ->whereHas('clases', function ($q) {
                 $q->where('finalizada', 2);
             });
@@ -2180,7 +1965,7 @@ class WOController extends Controller
         $startWeekKey = $startWeekParsed['key'] ?? null;
         $endWeekKey = $endWeekParsed['key'] ?? null;
 
-        $query = Orden_trabajo::with(['moldura', 'clases'])
+        $query = Orden_trabajo::with(['moldura', 'clases.procesos'])
             ->whereDoesntHave('clases', function ($q) {
                 $q->where('finalizada', 2);
             })

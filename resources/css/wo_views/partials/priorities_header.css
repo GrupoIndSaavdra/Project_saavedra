@@ -100,3 +100,10 @@
     margin: 0;
     white-space: nowrap;
 }
+
+/* Fijar el banner superior al viewport mientras la tabla hace scroll horizontal */
+.priorities-wrapper:not(.priorities-disabled-theme) .excel-header {
+    min-width: 0;
+    width: 100%;
+    left: 0;
+}

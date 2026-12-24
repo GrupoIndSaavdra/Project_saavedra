@@ -143,26 +143,50 @@
         </tr>
     </table>
 
+    @php
+        $isDisabledPdf = ($pdfTitle ?? '') === 'PRIORIDADES DESACTIVADAS';
+        $pdfColspan = $isDisabledPdf ? 16 : 15;
+    @endphp
     <table>
         <thead>
-            <tr>
-                <th width="2%">Nº</th>
-                <th width="5%">ORDEN DE<br>TRABAJO</th>
-                <th width="8%">FECHA Y ORDEN<br>DE COMPRA</th>
-                <th width="7%">CLIENTE</th>
-                <th width="14%">NOMBRE DEL PRODUCTO</th>
-                <th width="5.5%">CANTIDADES</th>
-                <th width="8%">PIEZAS</th>
-                <th width="4.5%">FORMA<br>GRABADOS<br>1,2,3,4</th>
-                <th width="6%">PROVEEDOR<br>DE MATERIAL</th>
-                <th width="5.5%">MATERIAL</th>
-                <th width="6%">FECHA<br>FUNDICION</th>
-                <th width="6%">FECHA<br>TECAMAC</th>
-                <th width="4%">Nº DE<br>SEMANA</th>
-                <th width="6%">FECHA<br>MEXICO</th>
-                <th width="6%" style="background-color: #ffeb3b; color: #000;">FECHA<br>PROMETIDA</th>
-                <th width="6.5%">OBSERVACIONES</th>
-            </tr>
+            @if($isDisabledPdf)
+                <tr>
+                    <th width="2%">Nº</th>
+                    <th width="5%">ORDEN DE<br>TRABAJO</th>
+                    <th width="8%">FECHA Y ORDEN<br>DE COMPRA</th>
+                    <th width="7%">CLIENTE</th>
+                    <th width="14%">NOMBRE DEL PRODUCTO</th>
+                    <th width="5.5%">CANTIDADES</th>
+                    <th width="8%">PIEZAS</th>
+                    <th width="4.5%">FORMA<br>GRABADOS<br>1,2,3,4</th>
+                    <th width="6%">PROVEEDOR<br>DE MATERIAL</th>
+                    <th width="5.5%">MATERIAL</th>
+                    <th width="6%">FECHA<br>FUNDICION</th>
+                    <th width="6%">FECHA<br>TECAMAC</th>
+                    <th width="4%">Nº DE<br>SEMANA</th>
+                    <th width="6%">FECHA<br>MEXICO</th>
+                    <th width="6%" style="background-color: #ffeb3b; color: #000;">FECHA<br>PROMETIDA</th>
+                    <th width="6.5%">OBSERVACIONES</th>
+                </tr>
+            @else
+                <tr>
+                    <th width="2.5%">Nº</th>
+                    <th width="5%">ORDEN DE<br>TRABAJO</th>
+                    <th width="14%">NOMBRE DEL PRODUCTO</th>
+                    <th width="9%">PIEZAS</th>
+                    <th width="6%">MATERIAL</th>
+                    <th width="5.5%">CANTIDADES</th>
+                    <th width="7.5%">PROVEEDOR<br>DE MATERIAL</th>
+                    <th width="7%">CLIENTE</th>
+                    <th width="8%">FECHA Y ORDEN<br>DE COMPRA</th>
+                    <th width="6.5%">FECHA<br>FUNDICION</th>
+                    <th width="6%">FECHA<br>TECAMAC</th>
+                    <th width="6%">FECHA<br>MEXICO</th>
+                    <th width="4%">Nº DE<br>SEMANA</th>
+                    <th width="6%" style="background-color: #ffeb3b; color: #000;">FECHA<br>PROMETIDA</th>
+                    <th width="7%">OBSERVACIONES</th>
+                </tr>
+            @endif
         </thead>
         <tbody>
             @php 
@@ -174,7 +198,7 @@
             @endphp
             @if($totalWosCount === 0)
                 <tr>
-                    <td colspan="16" style="padding: 30px 15px; background-color: #ffffff; text-align: center;">
+                    <td colspan="{{ $pdfColspan }}" style="padding: 30px 15px; background-color: #ffffff; text-align: center;">
                         @if(extension_loaded('gd'))
                             <img src="{{ public_path('images/Color_Icons/Generales/calendario.png') }}" width="45" height="auto" style="margin-bottom: 6px;"><br>
                         @endif
@@ -219,7 +243,7 @@
                 @if($showSectionDividers && $sectionKey !== $renderedSectionKey)
                     @php $renderedSectionKey = $sectionKey; @endphp
                     <tr>
-                        <td colspan="16" style="{{ $sectionStyle }} text-align: center; padding: 5px 8px; font-weight: bold; font-size: 11px; letter-spacing: 1px;">
+                        <td colspan="{{ $pdfColspan }}" style="{{ $sectionStyle }} text-align: center; padding: 5px 8px; font-weight: bold; font-size: 11px; letter-spacing: 1px;">
                             {{ $sectionTitle }}
                         </td>
                     </tr>
@@ -228,132 +252,204 @@
                     @php
                         $isInactive = ($wo->clases->where('finalizada', 0)->count() === 0);
                         $rowColor = $isInactive ? '#d6d6d6' : getPastelColorForWeek($semana);
+                        $classSuppliers = $wo->clases->map(function($cl) use ($wo) {
+                            return !empty($cl->proveedor) ? trim($cl->proveedor) : (!empty($wo->proveedor_material) ? trim($wo->proveedor_material) : '');
+                        })->filter();
+                        $uniqueSuppliers = $classSuppliers->unique();
+                        $classFundDates = $wo->clases->map(function($cl) use ($wo) {
+                            return !empty($cl->fecha_entrega_fundicion) ? trim($cl->fecha_entrega_fundicion) : (!empty($wo->fecha_entrega_fundicion) ? trim($wo->fecha_entrega_fundicion) : '');
+                        })->filter();
+                        $uniqueFundDates = $classFundDates->unique();
+                        $classTecDates = $wo->clases->map(function($cl) use ($wo) {
+                            return !empty($cl->entrega_tecamac) ? trim($cl->entrega_tecamac) : (!empty($wo->entrega_tecamac) ? trim($wo->entrega_tecamac) : '');
+                        })->filter();
+                        $uniqueTecDates = $classTecDates->unique();
+                        $classMexDates = $wo->clases->map(function($cl) use ($wo) {
+                            return !empty($cl->fecha_real) ? trim($cl->fecha_real) : (!empty($wo->fecha_real) ? trim($wo->fecha_real) : '');
+                        })->filter();
+                        $uniqueMexDates = $classMexDates->unique();
+                        $pdfWoWeek = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
+                            $wo->semana_entrega_cliente,
+                            $wo->fecha_entrega_cliente,
+                            $activeCurrentYear
+                        );
                     @endphp
                     <tr style="background-color: {{ $rowColor }};">
                         <td><strong>{{ $rowCount++ }}</strong></td>
                         <td><strong>{{ $wo->id }}</strong></td>
-                        <td>
-                            @if($wo->fecha_compra)
-                                {{ \Carbon\Carbon::parse($wo->fecha_compra)->format('d/m/Y') }}<br>
-                            @endif
-                            {{ $wo->orden_compra }}
-                        </td>
-                        <td>{{ $wo->cliente }}</td>
-                        <td><strong>{{ $wo->moldura ? $wo->moldura->nombre : $wo->nombre_producto }}</strong></td>
-                        <td style="padding: 0;">
-                            @if($wo->clases->count() > 0)
-                                @foreach($wo->clases as $cl)
-                                    <div class="subcell-row">{{ $cl->pedido }}</div>
-                                @endforeach
-                            @else
-                                <div class="subcell-row">{{ $wo->cantidad }}</div>
-                            @endif
-                        </td>
-                        <td style="padding: 0; text-transform: uppercase;">
-                            @if($wo->clases->count() > 0)
-                                @foreach($wo->clases as $cl)
-                                    <div class="subcell-row">{{ $cl->nombre }}</div>
-                                @endforeach
-                            @else
-                                <div class="subcell-row">-</div>
-                            @endif
-                        </td>
-                        <td>{{ $wo->forma_grabados }}</td>
-                        @php
-                            $classSuppliers = $wo->clases->map(function($cl) use ($wo) {
-                                return !empty($cl->proveedor) ? trim($cl->proveedor) : (!empty($wo->proveedor_material) ? trim($wo->proveedor_material) : '');
-                            })->filter();
-                            $uniqueSuppliers = $classSuppliers->unique();
-                        @endphp
-                        @if($wo->clases->count() > 0 && $uniqueSuppliers->count() > 1)
-                            <td style="padding: 0;">
-                                @foreach($wo->clases as $cl)
-                                    <div class="subcell-row">{{ !empty($cl->proveedor) ? $cl->proveedor : (!empty($wo->proveedor_material) ? $wo->proveedor_material : '-') }}</div>
-                                @endforeach
-                            </td>
-                        @else
-                            <td>{{ $uniqueSuppliers->first() ?? $wo->proveedor_material ?? '-' }}</td>
-                        @endif
-                        <td style="padding: 0;">
-                            @if($wo->clases->count() > 0)
-                                @foreach($wo->clases as $cl)
-                                    <div class="subcell-row">{{ $cl->material ?? '-' }}</div>
-                                @endforeach
-                            @else
-                                <div class="subcell-row">{{ $wo->material }}</div>
-                            @endif
-                        </td>
-                        @php
-                            $classFundDates = $wo->clases->map(function($cl) use ($wo) {
-                                return !empty($cl->fecha_entrega_fundicion) ? trim($cl->fecha_entrega_fundicion) : (!empty($wo->fecha_entrega_fundicion) ? trim($wo->fecha_entrega_fundicion) : '');
-                            })->filter();
-                            $uniqueFundDates = $classFundDates->unique();
-                        @endphp
-                        @if($wo->clases->count() > 0 && $uniqueFundDates->count() > 1)
-                            <td style="padding: 0;">
-                                @foreach($wo->clases as $cl)
-                                    @php
-                                        $clFundDate = !empty($cl->fecha_entrega_fundicion) ? $cl->fecha_entrega_fundicion : $wo->fecha_entrega_fundicion;
-                                    @endphp
-                                    <div class="subcell-row">{{ safeDateParseDisplay($clFundDate) }}</div>
-                                @endforeach
-                            </td>
-                        @else
-                            @php $singleFundDate = $uniqueFundDates->first() ?? $wo->fecha_entrega_fundicion; @endphp
-                            <td>{{ safeDateParseDisplay($singleFundDate) }}</td>
-                        @endif
-                        @php
-                            $classTecDates = $wo->clases->map(function($cl) use ($wo) {
-                                return !empty($cl->entrega_tecamac) ? trim($cl->entrega_tecamac) : (!empty($wo->entrega_tecamac) ? trim($wo->entrega_tecamac) : '');
-                            })->filter();
-                            $uniqueTecDates = $classTecDates->unique();
-                        @endphp
-                        @if($wo->clases->count() > 0 && $uniqueTecDates->count() > 1)
-                            <td style="padding: 0;">
-                                @foreach($wo->clases as $cl)
-                                    @php
-                                        $clTecDate = !empty($cl->entrega_tecamac) ? $cl->entrega_tecamac : $wo->entrega_tecamac;
-                                    @endphp
-                                    <div class="subcell-row">{{ safeDateParseDisplay($clTecDate) }}</div>
-                                @endforeach
-                            </td>
-                        @else
-                            @php $singleTecDate = $uniqueTecDates->first() ?? $wo->entrega_tecamac; @endphp
-                            <td>{{ safeDateParseDisplay($singleTecDate) }}</td>
-                        @endif
-                        @php
-                            $pdfWoWeek = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
-                                $wo->semana_entrega_cliente,
-                                $wo->fecha_entrega_cliente,
-                                $activeCurrentYear
-                            );
-                        @endphp
-                        <td>
-                            @if($pdfWoWeek)
-                                <strong>{{ $pdfWoWeek['week'] }}</strong>
-                                @if($pdfWoWeek['showYear'])
-                                    <div style="font-size: 6.5px; font-weight: bold; color: #033966; line-height: 1.1;">{{ $pdfWoWeek['year'] }}</div>
+                        @if($isDisabledPdf)
+                            <td>
+                                @if($wo->fecha_compra)
+                                    {{ \Carbon\Carbon::parse($wo->fecha_compra)->format('d/m/Y') }}<br>
                                 @endif
-                            @endif
-                        </td>
-                        @php
-                            $classMexDates = $wo->clases->map(function($cl) use ($wo) {
-                                return !empty($cl->fecha_real) ? trim($cl->fecha_real) : (!empty($wo->fecha_real) ? trim($wo->fecha_real) : '');
-                            })->filter();
-                            $uniqueMexDates = $classMexDates->unique();
-                        @endphp
-                        @if($wo->clases->count() > 0 && $uniqueMexDates->count() > 1)
-                            <td style="padding: 0;">
-                                @foreach($wo->clases as $cl)
-                                    @php
-                                        $clMexDate = !empty($cl->fecha_real) ? $cl->fecha_real : $wo->fecha_real;
-                                    @endphp
-                                    <div class="subcell-row">{{ safeDateParseDisplay($clMexDate) }}</div>
-                                @endforeach
+                                {{ $wo->orden_compra }}
                             </td>
+                            <td>{{ $wo->cliente }}</td>
+                            <td><strong>{{ $wo->moldura ? $wo->moldura->nombre : $wo->nombre_producto }}</strong></td>
+                            <td style="padding: 0;">
+                                @if($wo->clases->count() > 0)
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ $cl->pedido }}</div>
+                                    @endforeach
+                                @else
+                                    <div class="subcell-row">{{ $wo->cantidad }}</div>
+                                @endif
+                            </td>
+                            <td style="padding: 0; text-transform: uppercase;">
+                                @if($wo->clases->count() > 0)
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ $cl->nombre }}</div>
+                                    @endforeach
+                                @else
+                                    <div class="subcell-row">-</div>
+                                @endif
+                            </td>
+                            <td>{{ $wo->forma_grabados }}</td>
+                            @if($wo->clases->count() > 0 && $uniqueSuppliers->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ !empty($cl->proveedor) ? $cl->proveedor : (!empty($wo->proveedor_material) ? $wo->proveedor_material : '-') }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                <td>{{ $uniqueSuppliers->first() ?? $wo->proveedor_material ?? '-' }}</td>
+                            @endif
+                            <td style="padding: 0;">
+                                @if($wo->clases->count() > 0)
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ $cl->material ?? '-' }}</div>
+                                    @endforeach
+                                @else
+                                    <div class="subcell-row">{{ $wo->material }}</div>
+                                @endif
+                            </td>
+                            @if($wo->clases->count() > 0 && $uniqueFundDates->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        @php $clFundDate = !empty($cl->fecha_entrega_fundicion) ? $cl->fecha_entrega_fundicion : $wo->fecha_entrega_fundicion; @endphp
+                                        <div class="subcell-row">{{ safeDateParseDisplay($clFundDate) }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                @php $singleFundDate = $uniqueFundDates->first() ?? $wo->fecha_entrega_fundicion; @endphp
+                                <td>{{ safeDateParseDisplay($singleFundDate) }}</td>
+                            @endif
+                            @if($wo->clases->count() > 0 && $uniqueTecDates->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        @php $clTecDate = !empty($cl->entrega_tecamac) ? $cl->entrega_tecamac : $wo->entrega_tecamac; @endphp
+                                        <div class="subcell-row">{{ safeDateParseDisplay($clTecDate) }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                @php $singleTecDate = $uniqueTecDates->first() ?? $wo->entrega_tecamac; @endphp
+                                <td>{{ safeDateParseDisplay($singleTecDate) }}</td>
+                            @endif
+                            <td>
+                                @if($pdfWoWeek)
+                                    <strong>{{ $pdfWoWeek['week'] }}</strong>
+                                    @if($pdfWoWeek['showYear'])
+                                        <div style="font-size: 6.5px; font-weight: bold; color: #033966; line-height: 1.1;">{{ $pdfWoWeek['year'] }}</div>
+                                    @endif
+                                @endif
+                            </td>
+                            @if($wo->clases->count() > 0 && $uniqueMexDates->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        @php $clMexDate = !empty($cl->fecha_real) ? $cl->fecha_real : $wo->fecha_real; @endphp
+                                        <div class="subcell-row">{{ safeDateParseDisplay($clMexDate) }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                @php $singleMexDate = $uniqueMexDates->first() ?? $wo->fecha_real; @endphp
+                                <td>{{ safeDateParseDisplay($singleMexDate) }}</td>
+                            @endif
                         @else
-                            @php $singleMexDate = $uniqueMexDates->first() ?? $wo->fecha_real; @endphp
-                            <td>{{ safeDateParseDisplay($singleMexDate) }}</td>
+                            <td><strong>{{ $wo->moldura ? $wo->moldura->nombre : $wo->nombre_producto }}</strong></td>
+                            <td style="padding: 0; text-transform: uppercase;">
+                                @if($wo->clases->count() > 0)
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ $cl->nombre }}</div>
+                                    @endforeach
+                                @else
+                                    <div class="subcell-row">-</div>
+                                @endif
+                            </td>
+                            <td style="padding: 0;">
+                                @if($wo->clases->count() > 0)
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ $cl->material ?? '-' }}</div>
+                                    @endforeach
+                                @else
+                                    <div class="subcell-row">{{ $wo->material }}</div>
+                                @endif
+                            </td>
+                            <td style="padding: 0;">
+                                @if($wo->clases->count() > 0)
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ $cl->pedido }}</div>
+                                    @endforeach
+                                @else
+                                    <div class="subcell-row">{{ $wo->cantidad }}</div>
+                                @endif
+                            </td>
+                            @if($wo->clases->count() > 0 && $uniqueSuppliers->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        <div class="subcell-row">{{ !empty($cl->proveedor) ? $cl->proveedor : (!empty($wo->proveedor_material) ? $wo->proveedor_material : '-') }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                <td>{{ $uniqueSuppliers->first() ?? $wo->proveedor_material ?? '-' }}</td>
+                            @endif
+                            <td>{{ $wo->cliente }}</td>
+                            <td>
+                                @if($wo->fecha_compra)
+                                    {{ \Carbon\Carbon::parse($wo->fecha_compra)->format('d/m/Y') }}<br>
+                                @endif
+                                {{ $wo->orden_compra }}
+                            </td>
+                            @if($wo->clases->count() > 0 && $uniqueFundDates->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        @php $clFundDate = !empty($cl->fecha_entrega_fundicion) ? $cl->fecha_entrega_fundicion : $wo->fecha_entrega_fundicion; @endphp
+                                        <div class="subcell-row">{{ safeDateParseDisplay($clFundDate) }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                @php $singleFundDate = $uniqueFundDates->first() ?? $wo->fecha_entrega_fundicion; @endphp
+                                <td>{{ safeDateParseDisplay($singleFundDate) }}</td>
+                            @endif
+                            @if($wo->clases->count() > 0 && $uniqueTecDates->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        @php $clTecDate = !empty($cl->entrega_tecamac) ? $cl->entrega_tecamac : $wo->entrega_tecamac; @endphp
+                                        <div class="subcell-row">{{ safeDateParseDisplay($clTecDate) }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                @php $singleTecDate = $uniqueTecDates->first() ?? $wo->entrega_tecamac; @endphp
+                                <td>{{ safeDateParseDisplay($singleTecDate) }}</td>
+                            @endif
+                            @if($wo->clases->count() > 0 && $uniqueMexDates->count() > 1)
+                                <td style="padding: 0;">
+                                    @foreach($wo->clases as $cl)
+                                        @php $clMexDate = !empty($cl->fecha_real) ? $cl->fecha_real : $wo->fecha_real; @endphp
+                                        <div class="subcell-row">{{ safeDateParseDisplay($clMexDate) }}</div>
+                                    @endforeach
+                                </td>
+                            @else
+                                @php $singleMexDate = $uniqueMexDates->first() ?? $wo->fecha_real; @endphp
+                                <td>{{ safeDateParseDisplay($singleMexDate) }}</td>
+                            @endif
+                            <td>
+                                @if($pdfWoWeek)
+                                    <strong>{{ $pdfWoWeek['week'] }}</strong>
+                                    @if($pdfWoWeek['showYear'])
+                                        <div style="font-size: 6.5px; font-weight: bold; color: #033966; line-height: 1.1;">{{ $pdfWoWeek['year'] }}</div>
+                                    @endif
+                                @endif
+                            </td>
                         @endif
                         <td><strong>{{ safeDateParseDisplay($wo->fecha_entrega_cliente) }}</strong></td>
                         <td>{{ $wo->observaciones_prioridad }}</td>
