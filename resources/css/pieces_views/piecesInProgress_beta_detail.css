@@ -1033,7 +1033,7 @@
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 10px;
 }
 
 .bdet-section-header h2 {
@@ -1043,16 +1043,26 @@
     letter-spacing: 0.05em;
     color: #ffffff;
     margin: 0;
-    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+    padding: 7px 16px;
+    border-radius: 999px;
+    background: rgba(6, 20, 38, 0.8);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(147, 197, 253, 0.32);
+    box-shadow: 0 6px 18px rgba(2, 12, 28, 0.36);
 }
 
 .bdet-section-hint {
-    font-size: 0.76rem;
-    color: #e2e8f0;
-    background: rgba(6, 20, 38, 0.65);
-    padding: 4px 12px;
+    font-size: 0.94rem;
+    font-weight: 700;
+    color: #f1f5f9;
+    background: rgba(6, 20, 38, 0.8);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    padding: 7px 16px;
     border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(147, 197, 253, 0.32);
+    box-shadow: 0 6px 18px rgba(2, 12, 28, 0.36);
 }
 
 .bdet-processes-grid {
