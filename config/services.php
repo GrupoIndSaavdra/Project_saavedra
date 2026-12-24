@@ -75,4 +75,16 @@ return [
         'dir_size_cache_ttl_seconds' => (int) env('MONITORING_DIR_CACHE_TTL', 300),
     ],
 
+    'telegram' => [
+        'enabled' => (bool) env('TELEGRAM_BOT_ENABLED', false),
+        'token' => (string) env('TELEGRAM_BOT_TOKEN', ''),
+        'allowed_chat_ids' => array_values(array_filter(array_map(
+            static fn ($id) => trim((string) $id),
+            explode(',', (string) env('TELEGRAM_ALLOWED_CHAT_IDS', ''))
+        ), static fn ($id) => $id !== '')),
+        'notify_chat_id' => trim((string) env('TELEGRAM_NOTIFY_CHAT_ID', '')),
+        'poll_timeout' => max(5, min(50, (int) env('TELEGRAM_POLL_TIMEOUT', 30))),
+        'ssl_verify' => (bool) env('TELEGRAM_SSL_VERIFY', false),
+    ],
+
 ];

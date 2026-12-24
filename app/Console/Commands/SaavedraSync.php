@@ -174,6 +174,18 @@ class SaavedraSync extends Command
             if (!$dryRun && !$isDevMode) {
                 SyncDeletionTracker::markOffline();
             }
+            if (!$dryRun) {
+                $this->saveLastSyncStatus([
+                    'status' => 'OFFLINE',
+                    'direction' => $direction,
+                    'endpoint' => $cloudUrl,
+                    'ping_ms' => $pingMs,
+                    'offline_window' => SyncDeletionTracker::isOfflineWindowActive(),
+                    'error' => "Sin conexión con {$cloudUrl}",
+                    'finished_at' => now()->toIso8601String(),
+                    'finished_at_human' => now()->format('d/m/Y H:i:s'),
+                ]);
+            }
             $this->line("<fg=yellow>[WARN]</> endpoint_unreachable  rtt={$pingMs}ms  fallback=LOCAL_DB_STANDALONE (offline_window=ACTIVE)");
             $this->logSync("[NET-ERR] Handshake failed against {$cloudUrl} after {$pingMs}ms. Standalone offline window active.", 'warning');
             return self::SUCCESS;
@@ -196,6 +208,8 @@ class SaavedraSync extends Command
 
         // ── 2. PRECARGAR METADATOS LOCALES Y EJECUTAR SINCRONIZACIÓN DE BD ────
         if (!$onlyFiles) {
+            $syncDbLock = !$dryRun ? $this->acquireSyncDbLock() : null;
+            try {
             $this->renderLiveLine('[META] Loading information_schema.COLUMNS and sync_checkpoints into memory...');
             $this->preloadLocalMetadata();
             $this->loadSnapshotHashes();
@@ -289,6 +303,9 @@ class SaavedraSync extends Command
             if (!$dryRun) {
                 $this->saveSnapshotHashes();
             }
+            } finally {
+                $this->releaseSyncDbLock($syncDbLock);
+            }
         }
         $dbElapsed = microtime(true) - $startTime;
 
@@ -354,6 +371,30 @@ class SaavedraSync extends Command
             . "unchanged_tbl={$tablesCleanCount} excluded_tbl={$excludedCount} "
             . "fs_pull={$filesPulled} fs_push={$filesPushed} fs_bytes={$bytesTransferred}"
         );
+
+        if (!$dryRun) {
+            $this->saveLastSyncStatus([
+                'status' => 'OK',
+                'direction' => $direction,
+                'endpoint' => $cloudUrl,
+                'ping_ms' => $pingMs,
+                'offline_window' => SyncDeletionTracker::isOfflineWindowActive(),
+                'tables_inspected' => $this->totalTablesCount,
+                'tables_pulled' => $tablesPulledCount,
+                'tables_pushed' => $tablesPushedCount,
+                'pull_rows' => $totalPulled,
+                'push_rows' => $totalPushed,
+                'del_obeyed' => $totalDeletedLocal,
+                'del_offline_pushed' => $totalDeletedCloudOffline,
+                'fs_pull' => $filesPulled,
+                'fs_push' => $filesPushed,
+                'fs_bytes' => $bytesTransferred,
+                'elapsed_sec' => round($elapsed, 2),
+                'elapsed_human' => $elapsedFormatted,
+                'finished_at' => now()->toIso8601String(),
+                'finished_at_human' => now()->format('d/m/Y H:i:s'),
+            ]);
+        }
 
         return self::SUCCESS;
     }
@@ -2858,6 +2899,76 @@ class SaavedraSync extends Command
             } catch (\Throwable $e2) {
                 // Silencioso
             }
+        }
+    }
+
+    /**
+     * Adquiere un lock cooperativo ligero mientras saavedra:sync escribe en BD,
+     * para que LocalBackupService espere a un punto consistente antes de lanzar mysqldump.
+     *
+     * @return resource|null
+     */
+    protected function acquireSyncDbLock()
+    {
+        try {
+            $lockPath = storage_path('app/saavedra_sync_running.lock');
+            $dir = dirname($lockPath);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            $handle = @fopen($lockPath, 'c+');
+            if (!$handle) {
+                return null;
+            }
+            if (@flock($handle, LOCK_EX | LOCK_NB)) {
+                @ftruncate($handle, 0);
+                @fwrite($handle, json_encode([
+                    'pid' => function_exists('getmypid') ? getmypid() : 0,
+                    'started_at' => now()->toIso8601String(),
+                ]));
+                @fflush($handle);
+                return $handle;
+            }
+            @fclose($handle);
+        } catch (\Throwable $e) {
+            // Nunca interrumpir el sync por un problema de archivo de lock
+        }
+
+        return null;
+    }
+
+    /**
+     * Libera el lock cooperativo de sincronización de BD.
+     *
+     * @param  resource|null  $handle
+     */
+    protected function releaseSyncDbLock($handle): void
+    {
+        if (!is_resource($handle)) {
+            return;
+        }
+        try {
+            @flock($handle, LOCK_UN);
+            @fclose($handle);
+        } catch (\Throwable $e) {
+            // Silencioso
+        }
+    }
+
+    /**
+     * Persiste un resumen compacto del último ciclo de sincronización para consulta rápida (Telegram / Monitoreo).
+     */
+    protected function saveLastSyncStatus(array $payload): void
+    {
+        try {
+            $path = storage_path('app/sync_last_status.json');
+            $dir = dirname($path);
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            @file_put_contents($path, json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        } catch (\Throwable $e) {
+            // Silencioso
         }
     }
 }

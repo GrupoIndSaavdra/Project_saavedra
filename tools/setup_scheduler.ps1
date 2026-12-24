@@ -4,7 +4,8 @@
 
 param(
     [string]$PhpPath = "",
-    [switch]$NoGui
+    [switch]$NoGui,
+    [switch]$RunAsSystem
 )
 
 $ErrorActionPreference = "Stop"
@@ -57,9 +58,23 @@ if (-not $php -or -not (Test-Path $php)) {
 Write-Host "  [+] PHP Detectado: $php" -ForegroundColor Green
 Write-Host "  [+] Directorio:    $projectDir" -ForegroundColor Green
 Write-Host "  [+] Tarea:         Saavedra_Master_Scheduler" -ForegroundColor Green
+Write-Host "  [+] Cuenta:        $(if ($RunAsSystem) { 'NT AUTHORITY\SYSTEM (corre sin sesion iniciada)' } else { 'Usuario actual' })" -ForegroundColor Green
 Write-Host ""
 
 # 3. Construir definicion XML nativa
+$principalBlock = if ($RunAsSystem) {
+@"
+  <Principals>
+    <Principal id="Author">
+      <UserId>S-1-5-18</UserId>
+      <RunLevel>HighestAvailable</RunLevel>
+    </Principal>
+  </Principals>
+"@
+} else {
+""
+}
+
 $xml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -67,6 +82,7 @@ $xml = @"
     <Description>Ejecutor maestro de Laravel Task Scheduler (Project Saavedra - Planta Tecamac)</Description>
     <Author>Grupo Industrial Saavedra</Author>
   </RegistrationInfo>
+$principalBlock
   <Triggers>
     <TimeTrigger>
       <Repetition>
