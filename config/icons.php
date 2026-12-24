@@ -43,6 +43,9 @@ return [
     'bloqueado_maquina' => 'images/Color_Icons/Generales/Bloq-Maqu-Icon.png',
     'desbloqueado_maquina' => 'images/Color_Icons/Generales/Desbloc-Maq-Icon.png',
     'por_liberar' => 'images/Color_Icons/Generales/por_liberar_icon.png',
+    'incompleto' => 'images/Color_Icons/Generales/Incompleto_Icon.png',
+    'proceso_parcial' => 'images/Color_Icons/Generales/proceso_parcial-icon.png',
+    'envio_moldes' => 'images/Color_Icons/Generales/EnvioMoldes.png',
 
     /*
     |--------------------------------------------------------------------------

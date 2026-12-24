@@ -13,8 +13,8 @@
 }
 
 .excel-table-container::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
 }
 .excel-table-container::-webkit-scrollbar-track {
     background: #f1f1f1;
@@ -99,61 +99,93 @@
     width: 48px;
 }
 .col-num {
-    width: 32px;
+    width: 40px;
 }
 .col-ot {
-    width: 68px;
-}
-.col-compra {
-    width: 95px;
-}
-.col-cliente {
-    width: 85px;
-}
-.col-producto {
-    width: 170px;
-}
-.col-cantidades {
-    width: 82px;
-}
-.col-piezas {
-    width: 112px;
-}
-.col-forma {
-    width: 68px;
-}
-.col-prov {
-    width: 96px;
-}
-.col-material {
     width: 84px;
 }
-.col-fecha-fund {
+.col-compra {
+    width: 120px;
+}
+.col-cliente {
+    width: 115px;
+}
+.col-producto {
+    width: 210px;
+}
+.col-cantidades {
     width: 90px;
 }
+.col-piezas {
+    width: 145px;
+}
+.col-forma {
+    width: 88px;
+}
+.col-prov {
+    width: 130px;
+}
+.col-material {
+    width: 105px;
+}
+.col-fecha-fund {
+    width: 110px;
+}
 .col-fecha-tec {
-    width: 86px;
+    width: 105px;
 }
 .col-semana {
-    width: 66px;
+    width: 78px;
 }
 .col-fecha-mex {
-    width: 86px;
+    width: 105px;
 }
 .col-fecha-prom {
-    width: 92px;
+    width: 110px;
 }
 .col-obs {
-    width: 106px;
+    width: 150px;
+}
+.col-tracking {
+    width: 388px;
 }
 .col-documents {
-    width: 96px;
+    width: 115px;
 }
 .col-pzas {
     width: 45px;
 }
 .col-cav {
     width: 45px;
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable {
+    min-width: 2300px;
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) .col-ot {
+    width: 86px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-producto {
+    width: 215px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-piezas {
+    width: 175px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-material {
+    width: 110px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-cantidades {
+    width: 88px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-prov {
+    width: 135px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-fecha-fund {
+    width: 112px;
+}
+.priorities-wrapper:not(.priorities-disabled-theme) .col-obs {
+    width: 155px;
 }
 
 /* ── Mango Lateral de Arrastre ──────────────────────────────────── */
@@ -441,4 +473,235 @@ tr.week-section-divider[data-section="unassigned"] .week-section-count-badge {
 
 tr.pm-table-row.is-section-collapsed {
     display: none;
+}
+
+/* ── Columna Inline de Seguimiento por Clase (Prioridades) ─────── */
+.excel-table th.th-inline-tracking {
+    padding: 0 !important;
+    vertical-align: stretch;
+}
+
+.inline-tracking-th-wrap {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+}
+
+.inline-tracking-th-title {
+    padding: 4px 6px 3px;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.9px;
+    text-align: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.inline-tracking-th-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(108px, 1.55fr);
+    align-items: stretch;
+    flex: 1 1 auto;
+}
+
+.inline-tracking-th-grid > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 2px;
+    font-size: 8.8px;
+    font-weight: 700;
+    letter-spacing: 0.25px;
+    line-height: 1.1;
+    text-align: center;
+    color: var(--gis-white);
+    background: rgba(0, 0, 0, 0.16);
+}
+
+.inline-tracking-th-grid > span:not(:last-child) {
+    border-right: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.subcell-row.inline-tracking-row {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(108px, 1.55fr);
+    align-items: stretch;
+    padding: 0 !important;
+    width: 100%;
+}
+
+.subcell-row.inline-tracking-row.inline-tracking-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--gis-gray);
+}
+
+.inline-tracking-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 3px 2px;
+    min-width: 0;
+}
+
+.inline-tracking-cell:not(:last-child) {
+    border-right: 1px solid rgba(0, 0, 0, 0.22);
+}
+
+.inline-tracking-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    text-decoration: none;
+    box-sizing: border-box;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+}
+
+.inline-tracking-img {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    display: block;
+    flex-shrink: 0;
+}
+
+.inline-tracking-pill.is-icon-only {
+    width: 26px;
+    height: 26px;
+    padding: 2px;
+    border-radius: 6px;
+    border: 1px solid transparent;
+    background: transparent;
+}
+
+.inline-tracking-pill.is-icon-only.is-pending .inline-tracking-img {
+    opacity: 0.68;
+}
+
+.inline-tracking-pill.is-tecamac {
+    width: auto;
+    max-width: 100%;
+    height: 24px;
+    padding: 2px 8px 2px 5px;
+    border-radius: 999px;
+    font-size: 9.8px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+}
+
+.inline-tracking-pill.is-tecamac .inline-tracking-img {
+    width: 16px;
+    height: 16px;
+}
+
+.inline-tracking-pill.is-tecamac.is-done {
+    background-color: rgba(10, 133, 4, 0.12);
+    color: var(--gis-green);
+    border: 1.5px solid var(--gis-green);
+}
+
+.inline-tracking-pill.is-tecamac.is-progress {
+    background-color: rgba(3, 57, 102, 0.1);
+    color: var(--gis-blue);
+    border: 1.5px solid var(--gis-blue);
+}
+
+.inline-tracking-pill.is-tecamac.is-pending {
+    background-color: rgba(255, 255, 255, 0.78);
+    color: var(--gis-gray);
+    border: 1.5px solid rgba(64, 64, 64, 0.35);
+}
+
+.inline-tracking-pill.is-link {
+    cursor: pointer;
+}
+
+.inline-tracking-pill.is-link:hover {
+    transform: translateY(-1px) scale(1.06);
+    opacity: 0.94;
+}
+
+.inline-tracking-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    letter-spacing: 0.1px;
+}
+
+/* ── Columnas Fijas (OT a la izquierda, Archivos a la derecha) ─── */
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable thead th.col-ot {
+    position: sticky;
+    left: 0;
+    z-index: 95;
+    background-color: var(--gis-blue) !important;
+    box-shadow:
+        inset -1px 0 0 0 var(--gis-black),
+        3px 0 6px -2px rgba(0, 0, 0, 0.35),
+        0 -4px 0 0 var(--gis-black),
+        0 2px 4px rgba(0, 0, 0, 0.15);
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable tbody td.cell-ot-val {
+    position: sticky;
+    left: 0;
+    z-index: 20;
+    background-color: inherit;
+    box-shadow:
+        inset -1px 0 0 0 var(--gis-black),
+        3px 0 6px -2px rgba(0, 0, 0, 0.25);
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable.is-selection-mode thead th.col-select {
+    position: sticky;
+    left: 0;
+    z-index: 96;
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable.is-selection-mode tbody td.col-select {
+    position: sticky;
+    left: 0;
+    z-index: 22;
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable.is-selection-mode thead th.col-ot,
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable.is-selection-mode tbody td.cell-ot-val {
+    left: 44px;
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable thead th.col-documents {
+    position: sticky;
+    right: 0;
+    z-index: 95;
+    background-color: var(--gis-blue) !important;
+    box-shadow:
+        inset 1px 0 0 0 var(--gis-black),
+        -3px 0 6px -2px rgba(0, 0, 0, 0.35),
+        0 -4px 0 0 var(--gis-black),
+        0 2px 4px rgba(0, 0, 0, 0.15);
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) #prioritiesTable tbody td.col-documents {
+    position: sticky;
+    right: 0;
+    z-index: 20;
+    background-color: inherit;
+    box-shadow:
+        inset 1px 0 0 0 var(--gis-black),
+        -3px 0 6px -2px rgba(0, 0, 0, 0.25);
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) tr.week-section-divider td.week-section-divider-cell {
+    text-align: left;
+}
+
+.priorities-wrapper:not(.priorities-disabled-theme) .week-section-divider-inner {
+    position: sticky;
+    left: 20px;
+    width: fit-content;
+    justify-content: flex-start;
 }

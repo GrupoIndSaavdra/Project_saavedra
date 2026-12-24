@@ -5,27 +5,27 @@
     <link rel="icon" type="image/x-icon" href="{{ asset('images/logos/favicon.ico') }}?v=3">
     <style>
         /* Reglas críticas en head para fijar geometría y ocultar filas/columnas colapsadas desde el primer pintado */
-        #prioritiesTable { width: 100%; min-width: 1360px; border-collapse: collapse; table-layout: fixed; }
+        #prioritiesTable { width: 100%; min-width: 2300px; border-collapse: collapse; table-layout: fixed; }
         #prioritiesTable:not(.is-selection-mode) .col-select { display: none !important; }
         #prioritiesTable tr.pm-table-row.is-section-collapsed { display: none !important; }
         #prioritiesTable .col-drag { width: 48px; }
-        #prioritiesTable .col-num { width: 32px; }
-        #prioritiesTable .col-ot { width: 68px; }
-        #prioritiesTable .col-compra { width: 95px; }
-        #prioritiesTable .col-cliente { width: 85px; }
-        #prioritiesTable .col-producto { width: 170px; }
-        #prioritiesTable .col-cantidades { width: 82px; }
-        #prioritiesTable .col-piezas { width: 112px; }
-        #prioritiesTable .col-forma { width: 68px; }
-        #prioritiesTable .col-prov { width: 96px; }
-        #prioritiesTable .col-material { width: 84px; }
-        #prioritiesTable .col-fecha-fund { width: 90px; }
-        #prioritiesTable .col-fecha-tec { width: 86px; }
-        #prioritiesTable .col-semana { width: 66px; }
-        #prioritiesTable .col-fecha-mex { width: 86px; }
-        #prioritiesTable .col-fecha-prom { width: 92px; }
-        #prioritiesTable .col-obs { width: 106px; }
-        #prioritiesTable .col-documents { width: 96px; }
+        #prioritiesTable .col-num { width: 40px; }
+        #prioritiesTable .col-ot { width: 86px; }
+        #prioritiesTable .col-producto { width: 215px; }
+        #prioritiesTable .col-piezas { width: 175px; }
+        #prioritiesTable .col-material { width: 110px; }
+        #prioritiesTable .col-cantidades { width: 88px; }
+        #prioritiesTable .col-prov { width: 135px; }
+        #prioritiesTable .col-cliente { width: 115px; }
+        #prioritiesTable .col-compra { width: 120px; }
+        #prioritiesTable .col-fecha-fund { width: 112px; }
+        #prioritiesTable .col-fecha-tec { width: 105px; }
+        #prioritiesTable .col-fecha-mex { width: 105px; }
+        #prioritiesTable .col-semana { width: 78px; }
+        #prioritiesTable .col-fecha-prom { width: 110px; }
+        #prioritiesTable .col-obs { width: 155px; }
+        #prioritiesTable .col-tracking { width: 388px; }
+        #prioritiesTable .col-documents { width: 115px; }
     </style>
     @vite(['resources/css/wo_views/priorities.css', 'resources/js/wo_views/priorities_pdf.js'])
 @endsection
@@ -162,22 +162,33 @@ if (!function_exists('safeDateParseDisplay')) {
                     @endif
                     <th class="col-num">Nº</th>
                     <th class="col-ot">ORDEN DE TRABAJO</th>
-                    <th class="col-compra">FECHA Y ORDEN DE COMPRA CLIENTE</th>
-                    <th class="col-cliente">CLIENTE</th>
                     <th class="col-producto">NOMBRE DEL PRODUCTO</th>
-                    <th class="col-cantidades">CANTIDADES</th>
                     <th class="col-piezas">PIEZAS</th>
-                    <th class="col-forma">FORMA<br>GRABADOS<br>1,2,3,4</th>
-                    <th class="col-prov">PROVEEDOR DE MATERIAL</th>
                     <th class="col-material">MATERIAL</th>
+                    <th class="col-cantidades">CANTIDADES</th>
+                    <th class="col-prov">PROVEEDOR DE MATERIAL</th>
+                    <th class="col-cliente">CLIENTE</th>
+                    <th class="col-compra">FECHA Y ORDEN DE COMPRA CLIENTE</th>
                     <th class="col-fecha-fund">FECHA DE ENTREGA PROVEEDOR FUNDICION</th>
                     <th class="col-fecha-tec">FECHA ENTREGA TECAMAC</th>
-                    <th class="col-semana">N° DE SEMANA</th>
                     <th class="col-fecha-mex">FECHA ENTREGA MEXICO</th>
+                    <th class="col-semana">N° DE SEMANA</th>
                     <th class="col-fecha-prom" style="background-color: yellow;">FECHA PROMETIDA
                         ENTREGA
                     </th>
                     <th class="col-obs text-center">OBSERVACIONES</th>
+                    <th class="col-tracking text-center no-print th-inline-tracking">
+                        <div class="inline-tracking-th-wrap">
+                            <div class="inline-tracking-th-title">SEGUIMIENTO</div>
+                            <div class="inline-tracking-th-grid">
+                                <span title="Dibujos de Fundición y Maquinados">DIBUJOS</span>
+                                <span title="Recepción de material de Fundición con remisión">FUNDICIÓN</span>
+                                <span title="Evidencia cargada de Tratamiento Térmico">T. TÉRMICO</span>
+                                <span title="Cotas nominales capturadas en Programación">PROGRAM.</span>
+                                <span title="Estatus de Maquinados en Tecámac (No iniciado / En proceso / Enviado)">MAQ. TECÁMAC</span>
+                            </div>
+                        </div>
+                    </th>
                     <th class="col-documents text-center no-print">ARCHIVOS</th>
                 </tr>
             </thead>
@@ -386,27 +397,8 @@ if (!function_exists('safeDateParseDisplay')) {
                                 @endif
                                 <td class="text-center font-bold font-large cell-row-num">{{ $rowCount++ }}</td>
                                 <td class="text-center font-bold cell-ot-val">{{ $wo->id }}</td>
-                                <td class="text-center font-bold">
-                                    @if ($wo->fecha_compra)
-                                        {{ \Carbon\Carbon::parse($wo->fecha_compra)->format('d/m/Y') }}<br>
-                                    @endif
-                                    {{ $wo->orden_compra }}
-                                </td>
-                                <td class="text-center font-bold cell-cliente-val">{{ $wo->cliente }}</td>
                                 <td class="text-center font-bold cell-producto-val">
                                     {{ $wo->moldura ? $wo->moldura->nombre : $wo->nombre_producto }}
-                                </td>
-                                <td class="text-center p-0 font-bold cell-subcells"
-                                    style="vertical-align: stretch; height: 1px;">
-                                    <div class="subcell-container">
-                                        @if ($sortedClases->count() > 0)
-                                            @foreach ($sortedClases as $cl)
-                                                <div class="subcell-row font-bold">{{ $cl->pedido }}</div>
-                                            @endforeach
-                                        @else
-                                            <div class="subcell-row font-bold">{{ $wo->cantidad }}</div>
-                                        @endif
-                                    </div>
                                 </td>
                                 <td class="text-center p-0 text-uppercase font-bold cell-subcells"
                                     style="vertical-align: stretch; height: 1px;">
@@ -420,13 +412,30 @@ if (!function_exists('safeDateParseDisplay')) {
                                         @endif
                                     </div>
                                 </td>
-                                @if (!$isReadOnly)
-                                    <td class="text-center" contenteditable="true"
-                                        onblur="autosaveField({{ $wo->id }}, 'forma_grabados', this)">
-                                        {!! renderEditableTextOrIcon($wo->forma_grabados, false) !!}</td>
-                                @else
-                                    <td class="text-center">{!! renderEditableTextOrIcon($wo->forma_grabados, true) !!}</td>
-                                @endif
+                                <td class="text-center p-0 cell-materials font-bold cell-subcells"
+                                    style="vertical-align: stretch; height: 1px;">
+                                    <div class="subcell-container">
+                                        @if ($sortedClases->count() > 0)
+                                            @foreach ($sortedClases as $cl)
+                                                <div class="subcell-row font-bold">{{ $cl->material ?? '-' }}</div>
+                                            @endforeach
+                                        @else
+                                            <div class="subcell-row font-bold">{{ $wo->material }}</div>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="text-center p-0 font-bold cell-subcells"
+                                    style="vertical-align: stretch; height: 1px;">
+                                    <div class="subcell-container">
+                                        @if ($sortedClases->count() > 0)
+                                            @foreach ($sortedClases as $cl)
+                                                <div class="subcell-row font-bold">{{ $cl->pedido }}</div>
+                                            @endforeach
+                                        @else
+                                            <div class="subcell-row font-bold">{{ $wo->cantidad }}</div>
+                                        @endif
+                                    </div>
+                                </td>
                                 @php
                                     $supplierBlocks = [];
                                     if ($sortedClases->count() > 0) {
@@ -539,17 +548,12 @@ if (!function_exists('safeDateParseDisplay')) {
                                         </td>
                                     @endif
                                 @endif
-                                <td class="text-center p-0 cell-materials font-bold cell-subcells"
-                                    style="vertical-align: stretch; height: 1px;">
-                                    <div class="subcell-container">
-                                        @if ($sortedClases->count() > 0)
-                                            @foreach ($sortedClases as $cl)
-                                                <div class="subcell-row font-bold">{{ $cl->material ?? '-' }}</div>
-                                            @endforeach
-                                        @else
-                                            <div class="subcell-row font-bold">{{ $wo->material }}</div>
-                                        @endif
-                                    </div>
+                                <td class="text-center font-bold cell-cliente-val">{{ $wo->cliente }}</td>
+                                <td class="text-center font-bold">
+                                    @if ($wo->fecha_compra)
+                                        {{ \Carbon\Carbon::parse($wo->fecha_compra)->format('d/m/Y') }}<br>
+                                    @endif
+                                    {{ $wo->orden_compra }}
                                 </td>
                                 @php
                                     $fundDateBlocks = [];
@@ -752,28 +756,6 @@ if (!function_exists('safeDateParseDisplay')) {
                                     @endif
                                 @endif
                                 @php
-                                    $woWeekDisplay = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
-                                        $wo->semana_entrega_cliente,
-                                        $wo->fecha_entrega_cliente,
-                                        $activeCurrentYear
-                                    );
-                                @endphp
-                                <td class="text-center font-large font-bold cell-semana {{ !$isReadOnly ? 'cell-semana-editable' : '' }}"
-                                    data-week-code="{{ $woWeekDisplay['code'] ?? '' }}"
-                                    data-week-num="{{ $woWeekDisplay['week'] ?? '' }}"
-                                    data-week-year="{{ $woWeekDisplay['year'] ?? '' }}"
-                                    @if (!$isReadOnly)
-                                        title="Clic para cambiar semana y año"
-                                        onclick="openDirectWeekModal(this, '{{ $wo->id }}')"
-                                    @endif>
-                                    @if ($woWeekDisplay)
-                                        <span class="week-num-val">{{ $woWeekDisplay['week'] }}</span>
-                                        @if ($woWeekDisplay['showYear'])
-                                            <span class="week-year-badge">{{ $woWeekDisplay['year'] }}</span>
-                                        @endif
-                                    @endif
-                                </td>
-                                @php
                                     $classMexDates = $sortedClases
                                         ->map(function ($cl) use ($wo) {
                                             return !empty($cl->fecha_real)
@@ -850,6 +832,28 @@ if (!function_exists('safeDateParseDisplay')) {
                                         </td>
                                     @endif
                                 @endif
+                                @php
+                                    $woWeekDisplay = \App\Models\Orden_trabajo::formatPriorityWeekDisplay(
+                                        $wo->semana_entrega_cliente,
+                                        $wo->fecha_entrega_cliente,
+                                        $activeCurrentYear
+                                    );
+                                @endphp
+                                <td class="text-center font-large font-bold cell-semana {{ !$isReadOnly ? 'cell-semana-editable' : '' }}"
+                                    data-week-code="{{ $woWeekDisplay['code'] ?? '' }}"
+                                    data-week-num="{{ $woWeekDisplay['week'] ?? '' }}"
+                                    data-week-year="{{ $woWeekDisplay['year'] ?? '' }}"
+                                    @if (!$isReadOnly)
+                                        title="Clic para cambiar semana y año"
+                                        onclick="openDirectWeekModal(this, '{{ $wo->id }}')"
+                                    @endif>
+                                    @if ($woWeekDisplay)
+                                        <span class="week-num-val">{{ $woWeekDisplay['week'] }}</span>
+                                        @if ($woWeekDisplay['showYear'])
+                                            <span class="week-year-badge">{{ $woWeekDisplay['year'] }}</span>
+                                        @endif
+                                    @endif
+                                </td>
                                 <td class="text-center font-bold">
                                     {{ safeDateParseDisplay($wo->fecha_entrega_cliente) }}
                                 </td>
@@ -860,7 +864,59 @@ if (!function_exists('safeDateParseDisplay')) {
                                 @else
                                     <td class="text-center">{!! renderEditableTextOrIcon($wo->observaciones_prioridad, true) !!}</td>
                                 @endif
-                                <td class="text-center no-print">
+                                <td class="p-0 cell-subcells col-tracking no-print">
+                                    <div class="subcell-container">
+                                        @if ($sortedClases->count() > 0)
+                                            @foreach ($sortedClases as $cl)
+                                                @php
+                                                    $clTrack = $trackingByClass[$cl->id] ?? null;
+                                                    $stagesOrder = ['dibujos', 'fundicion', 'tt', 'programacion', 'tecamac'];
+                                                @endphp
+                                                <div class="subcell-row inline-tracking-row">
+                                                    @foreach ($stagesOrder as $stageKey)
+                                                        @php
+                                                            $st = $clTrack[$stageKey] ?? [
+                                                                'status' => 'pending',
+                                                                'icon_key' => 'espera',
+                                                                'short' => $stageKey === 'tecamac' ? 'No iniciado' : null,
+                                                                'title' => $cl->nombre . ' · Sin datos',
+                                                                'url' => null,
+                                                            ];
+                                                            $isTecStage = $stageKey === 'tecamac';
+                                                            $pillClasses = 'inline-tracking-pill is-' . $st['status'] . ($isTecStage ? ' is-tecamac' : ' is-icon-only');
+                                                            $iconAlt = $st['short'] ?? $st['status'];
+                                                        @endphp
+                                                        <div class="inline-tracking-cell">
+                                                            @if (!empty($st['url']))
+                                                                <a href="{{ $st['url'] }}" target="_blank" rel="noopener noreferrer"
+                                                                    class="{{ $pillClasses }} is-link"
+                                                                    title="{{ $st['title'] }}">
+                                                                    <img src="{{ icon($st['icon_key']) }}" alt="{{ $iconAlt }}" class="inline-tracking-img" loading="lazy">
+                                                                    @if ($isTecStage && !empty($st['short']))
+                                                                        <span class="inline-tracking-text">{{ $st['short'] }}</span>
+                                                                    @endif
+                                                                </a>
+                                                            @else
+                                                                <span class="{{ $pillClasses }}"
+                                                                    title="{{ $st['title'] }}">
+                                                                    <img src="{{ icon($st['icon_key']) }}" alt="{{ $iconAlt }}" class="inline-tracking-img" loading="lazy">
+                                                                    @if ($isTecStage && !empty($st['short']))
+                                                                        <span class="inline-tracking-text">{{ $st['short'] }}</span>
+                                                                    @endif
+                                                                </span>
+                                                            @endif
+                                                        </div>
+                                                    @endforeach
+                                                </div>
+                                            @endforeach
+                                        @else
+                                            <div class="subcell-row inline-tracking-row inline-tracking-empty">
+                                                <span>—</span>
+                                            </div>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td class="text-center no-print col-documents">
                                     @php
                                         $canViewPriorityDocs = in_array($userPerfil, ['1', '2', '3', '4', '5', '6', '7', '8', '10', '0'], true);
                                     @endphp
